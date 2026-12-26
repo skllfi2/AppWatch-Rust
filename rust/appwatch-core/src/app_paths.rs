@@ -175,4 +175,31 @@ mod tests {
         assert!(paths.config_directory.exists());
         assert!(paths.apps_root.exists());
     }
+
+    #[test]
+    fn portable_mode_sets_all_paths() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("portable.flag"), b"").unwrap();
+        let paths = AppPaths::resolve(dir.path()).unwrap();
+        assert!(paths.portable);
+        assert_eq!(paths.data_root, dir.path().join("Data"));
+        assert_eq!(paths.config_directory, dir.path().join("Data").join("Config"));
+        assert_eq!(paths.config_file, dir.path().join("Data").join("Config").join("config.json"));
+        assert_eq!(paths.apps_root, dir.path().join("Data").join("Apps"));
+        assert_eq!(paths.versions_root, dir.path().join("Data").join("Versions"));
+        assert_eq!(paths.logs_root, dir.path().join("Data").join("logs"));
+    }
+
+    #[test]
+    fn ensure_dirs_creates_all_directories() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("portable.flag"), b"").unwrap();
+        let paths = AppPaths::resolve(dir.path()).unwrap();
+        assert!(paths.ensure_dirs().is_ok());
+        assert!(paths.data_root.exists());
+        assert!(paths.config_directory.exists());
+        assert!(paths.apps_root.exists());
+        assert!(paths.versions_root.exists());
+        assert!(paths.logs_root.exists());
+    }
 }
