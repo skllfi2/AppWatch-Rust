@@ -208,3 +208,67 @@ async fn journal_store_upsert_nonexistent_then_load_empty() {
     let journal = store.load().await.unwrap();
     assert!(journal.pending.is_empty());
 }
+
+#[test]
+fn app_state_has_empty_progress_map_initially() {
+    let s = AppState::new();
+    assert!(s.update_progress.lock().unwrap().is_empty());
+}
+
+#[test]
+fn get_update_progress_returns_error_when_no_progress() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::GetUpdateProgress {
+        key: "UnknownApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+}
+
+#[test]
+fn get_update_progress_returns_progress_when_set() {
+    let mut s = AppState::new();
+    s.tracked_apps.push(tracked_app_available("TestApp"));
+
+    // Manually set progress (simulating what dispatch/engine would do)
+    {
+        let mut progress = s.update_progress.lock().unwrap();
+        progress.insert(
+            "TestApp".to_string(),
+            UpdateProgress {
+                key: "TestApp".to_string(),
+                stage: UpdateStage::Downloading,
+                fraction: 0.5,
+            },
+        );
+    }
+
+    // Dispatch GetUpdateProgress
+    let result = s.dispatch(HostCommand::GetUpdateProgress {
+        key: "TestApp".to_string(),
+    });
+
+    assert!(matches!(result, appwatch_ui::CommandResult::Data { .. }));
+    if let appwatch_ui::CommandResult::Data { value } = result {
+        assert!(value.contains("TestApp"));
+        assert!(value.contains("0")); // UpdateStage::Downloading as u32 = 0
+        assert!(value.contains("0.50"));
+    }
+}
+
+#[test]
+fn dispatch_check_app_updates_sets_checking_progress() {
+    let mut s = AppState::new();
+    s.tracked_apps.push(tracked_app_available("TestApp"));
+
+    let result = s.dispatch(HostCommand::CheckAppUpdates {
+        key: "TestApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+
+    // Progress should be set to checking stage
+    let progress = s.update_progress.lock().unwrap();
+    assert!(progress.contains_key("TestApp"));
+    let p = progress.get("TestApp").unwrap();
+    assert_eq!(p.stage, UpdateStage::Downloading); // checking maps to downloading for progress purposes
+    assert_eq!(p.fraction, 0.0);
+}
