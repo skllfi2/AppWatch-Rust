@@ -548,11 +548,11 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 ## Phase 5: Integration & Distribution (Week 21-24)
 
 ### T-036: End-to-end update flow
-- **File:** `rust/appwatch-ui/src/main.rs` + integration tests
+- **File:** `rust/appwatch-infra/tests/e2e_update_engine_flow.rs`
 - **Source:** `AppWatch.Infrastructure/UpdateEngine.cs`
 - **End state:** `replace`
-- **Status:** `[ ]` Not started
-- **Tests:** check → download → verify SHA-256 → apply (portable replace), rollback on health-check failure
+- **Status:** `[x]` Done — 6 comprehensive integration tests covering complete update flow
+- **Tests:** check → download → verify SHA-256 → apply (portable replace), rollback on health-check failure, version archiving, sequential updates, multi-file rollback
 - **Depends on:** All T-001 through T-035, T-058
 
 ### T-037: Background check cycle
