@@ -286,4 +286,50 @@ mod tests {
         let p = default_priority(UpdateKind::Installer, UpdateStrategy::SilentInstaller);
         assert_eq!(p, vec![".msi", ".exe"]);
     }
+
+    #[test]
+    fn flavor_rank_stable_highest() {
+        assert_eq!(flavor_rank("app-stable.zip"), 3);
+        assert_eq!(flavor_rank("app-beta.zip"), 2);
+        assert_eq!(flavor_rank("app-nightly.zip"), 1);
+        assert_eq!(flavor_rank("app-debug.zip"), 0);
+    }
+
+    #[test]
+    fn asset_arch_rank_universal() {
+        assert_eq!(asset_arch_rank("app-universal.zip", SystemArchitecture::X86_64), 2);
+        assert_eq!(asset_arch_rank("app-universal.zip", SystemArchitecture::Aarch64), 2);
+    }
+
+    #[test]
+    fn asset_arch_rank_compatible_subarch() {
+        // x86 is compatible sub-arch for x86_64
+        assert_eq!(asset_arch_rank("app-x86.zip", SystemArchitecture::X86_64), 1);
+    }
+
+    #[test]
+    fn is_windows_compatible_windows_files() {
+        assert!(is_windows_compatible("app.exe"));
+        assert!(is_windows_compatible("app.msi"));
+        assert!(is_windows_compatible("app.zip"));
+        assert!(is_windows_compatible("app-7z.7z"));
+    }
+
+    #[test]
+    fn choose_for_strategy_uses_app_priority() {
+        let candidates = vec![
+            asset("app-x64.zip"),
+            asset("app-x64.exe"),
+        ];
+        let priority = vec![".exe".to_string(), ".zip".to_string()];
+        let chosen = AssetSelector::choose_for_strategy(
+            &candidates,
+            SystemArchitecture::X86_64,
+            UpdateKind::Installer,
+            UpdateStrategy::Auto,
+            Some(&priority),
+        );
+        assert!(chosen.is_some());
+        assert_eq!(chosen.unwrap().name, "app-x64.exe");
+    }
 }

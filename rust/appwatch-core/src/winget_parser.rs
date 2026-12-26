@@ -199,4 +199,37 @@ PowerShell                      Microsoft.PowerShell         7.4.0        7.4.1 
         let filtered = WingetUpgradeFilter::filter_for_app(&upgrades, &app2);
         assert!(filtered.is_empty());
     }
+
+    #[test]
+    fn parse_winget_upgrades_with_spaces_in_name() {
+        let output = "Visual Studio Code   Microsoft.VisualStudioCode   1.85.0   1.86.0   winget\n";
+        let upgrades = parse_winget_upgrades(output);
+        assert_eq!(upgrades.len(), 1);
+        assert_eq!(upgrades[0].name, "Visual Studio Code");
+        assert_eq!(upgrades[0].package_id, "Microsoft.VisualStudioCode");
+    }
+
+    #[test]
+    fn parse_winget_upgrades_invalid_line_skipped() {
+        let output = "Short line\nName   Id   Version   Available   Source\n";
+        let upgrades = parse_winget_upgrades(output);
+        // "Short line" has less than 5 parts, should be skipped.
+        // The header line should also be skipped.
+        assert!(upgrades.is_empty());
+    }
+
+    #[test]
+    fn winget_upgrade_filter_empty_skipped_set() {
+        let upgrades = vec![ParsedWingetUpgrade {
+            name: "Git".to_string(),
+            package_id: "Git.Git".to_string(),
+            current_version: Some("2.45.0".to_string()),
+            available_version: Some("2.46.0".to_string()),
+            source: "winget".to_string(),
+        }];
+
+        let skipped = HashSet::new();
+        let filtered = WingetUpgradeFilter::filter(&upgrades, &skipped);
+        assert_eq!(filtered.len(), 1);
+    }
 }
