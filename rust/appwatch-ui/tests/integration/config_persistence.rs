@@ -168,3 +168,33 @@ fn tracked_app_defaults_enabled_and_consent_off() {
     assert!(!app.auto_apply_consent);
     assert!(app.ignore_prereleases);
 }
+
+#[test]
+fn app_config_check_interval_hours_default() {
+    let config = AppConfig::default();
+    assert_eq!(config.check_interval_hours, 6);
+}
+
+#[test]
+fn app_config_language_default_is_ru() {
+    let config = AppConfig::default();
+    assert_eq!(config.language, "ru");
+}
+
+#[test]
+fn app_config_theme_default_is_system() {
+    let config = AppConfig::default();
+    assert_eq!(config.theme, appwatch_core::models::AppTheme::System);
+}
+
+#[test]
+fn tracked_app_defaults_auto_detect_version() {
+    let app = TrackedApp::new("TestApp".to_string(), "owner".to_string(), "repo".to_string());
+    assert!(app.auto_detect_version);
+}
+
+#[test]
+fn tracked_app_defaults_launch_after_update_false() {
+    let app = TrackedApp::new("TestApp".to_string(), "owner".to_string(), "repo".to_string());
+    assert!(!app.launch_after_update);
+}

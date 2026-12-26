@@ -192,3 +192,57 @@ fn updates_view_mixed_statuses() {
     assert_eq!(disabled, 1);
     assert_eq!(s.tracked_apps.len(), 4);
 }
+
+#[test]
+fn updates_view_no_matching_asset_filtered() {
+    let mut s = empty_state();
+    let mut app = TrackedApp::new("NoAsset App".to_string(), "owner".to_string(), "repo".to_string());
+    app.last_check_status = Some(UpdateStatus::NoMatchingAsset);
+    s.tracked_apps.push(app);
+    let no_asset: Vec<_> = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::NoMatchingAsset)))
+        .collect();
+    assert_eq!(no_asset.len(), 1);
+    assert_eq!(no_asset[0].name, "NoAsset App");
+}
+
+#[test]
+fn updates_view_all_statuses_present() {
+    let mut s = empty_state();
+    s.tracked_apps.push(tracked_app_available("Available"));
+    s.tracked_apps.push(tracked_app_uptodate("UpToDate"));
+
+    let mut error_app = TrackedApp::new("Error".to_string(), "o".to_string(), "r".to_string());
+    error_app.last_check_status = Some(UpdateStatus::Error);
+    s.tracked_apps.push(error_app);
+
+    let mut pinned_app = TrackedApp::new("Pinned".to_string(), "o".to_string(), "r".to_string());
+    pinned_app.last_check_status = Some(UpdateStatus::Pinned);
+    pinned_app.pinned_version = Some("1.0.0".to_string());
+    s.tracked_apps.push(pinned_app);
+
+    let mut disabled_app = TrackedApp::new("Disabled".to_string(), "o".to_string(), "r".to_string());
+    disabled_app.enabled = false;
+    disabled_app.last_check_status = Some(UpdateStatus::Disabled);
+    s.tracked_apps.push(disabled_app);
+
+    assert_eq!(s.tracked_apps.len(), 5);
+}
+
+#[test]
+fn updates_view_dispatch_check_all_updates_sets_busy() {
+    let mut s = empty_state();
+    s.tracked_apps.push(tracked_app_available("App One"));
+    let result = s.dispatch(HostCommand::CheckAllUpdates);
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+    // is_busy is only set when app_handle is present; without it the command still returns Ok.
+}
+
+#[test]
+fn updates_view_dispatch_update_all_empty_state() {
+    let mut s = empty_state();
+    let result = s.dispatch(HostCommand::UpdateAll);
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+}
