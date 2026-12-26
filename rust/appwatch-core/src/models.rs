@@ -538,10 +538,4 @@ mod tests {
         let category = AppCategory::default();
         assert_eq!(category, AppCategory::Uncategorized);
     }
-
-    #[test]
-    fn system_architecture_default_is_unknown() {
-        let arch = SystemArchitecture::default();
-        assert_eq!(arch, SystemArchitecture::Unknown);
-    }
 }

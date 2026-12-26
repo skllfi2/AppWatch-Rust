@@ -114,4 +114,27 @@ mod tests {
         assert!(gate.try_acquire("").is_none());
         assert!(gate.try_acquire("   ").is_none());
     }
+
+    #[test]
+    fn multiple_apps_can_lock_concurrently() {
+        let gate = UpdateGate::new();
+        let _r1 = gate.try_acquire("App1").unwrap();
+        let _r2 = gate.try_acquire("App2").unwrap();
+        let _r3 = gate.try_acquire("App3").unwrap();
+        // All different apps should be able to lock.
+    }
+
+    #[test]
+    fn release_allows_reacquire() {
+        let gate = UpdateGate::new();
+        let r1 = gate.try_acquire("App1").unwrap();
+        drop(r1);
+        let r2 = gate.try_acquire("App1");
+        assert!(r2.is_some());
+    }
+
+    #[test]
+    fn new_creates_gate() {
+        let _gate = UpdateGate::new();
+    }
 }

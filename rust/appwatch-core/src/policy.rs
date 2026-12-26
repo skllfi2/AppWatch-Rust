@@ -88,4 +88,28 @@ mod tests {
         assert!(!fresh.auto_apply_consent); // safe-by-default invariant
         assert!(!should_auto_apply(&cfg, &fresh));
     }
+
+    #[test]
+    fn all_flags_off_returns_false() {
+        let cfg = make_config();
+        let app = make_app();
+        // cfg.auto_apply_updates is false by default in make_config
+        assert!(!should_auto_apply(&cfg, &app));
+    }
+
+    #[test]
+    fn config_on_app_off_returns_false() {
+        let mut cfg = make_config();
+        cfg.auto_apply_updates = true;
+        let mut app = make_app();
+        app.enabled = false;
+        assert!(!should_auto_apply(&cfg, &app));
+    }
+
+    #[test]
+    fn config_off_app_on_returns_false() {
+        let cfg = make_config(); // auto_apply_updates = false
+        let app = make_app();    // enabled = true, consent = true
+        assert!(!should_auto_apply(&cfg, &app));
+    }
 }

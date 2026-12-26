@@ -81,4 +81,29 @@ mod tests {
                 .contains("invalid")
         );
     }
+
+    #[test]
+    fn refusal_reason_for_certificate_mismatch() {
+        let reason = InstallerTrustLevel::CertificateMismatch.refusal_reason();
+        assert!(reason.contains("CRITICAL"));
+        assert!(reason.contains("pinned"));
+    }
+
+    #[test]
+    fn refusal_reason_for_unsupported_file() {
+        let reason = InstallerTrustLevel::UnsupportedFile.refusal_reason();
+        assert!(reason.contains("unsupported"));
+    }
+
+    #[test]
+    fn refusal_reason_for_trusted_signature() {
+        let reason = InstallerTrustLevel::TrustedSignature.refusal_reason();
+        assert!(reason.contains("unknown"));
+    }
+
+    #[test]
+    fn can_run_unsupported_file_with_consent() {
+        assert!(!can_run(InstallerTrustLevel::UnsupportedFile, false));
+        assert!(can_run(InstallerTrustLevel::UnsupportedFile, true));
+    }
 }
