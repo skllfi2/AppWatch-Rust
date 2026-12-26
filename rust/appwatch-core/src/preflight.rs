@@ -109,4 +109,12 @@ mod tests {
         assert!(ok);
         assert!(reason.is_none());
     }
+
+    #[test]
+    fn check_disk_space_nonexistent_path_returns_error() {
+        let (ok, reason) = check_disk_space("C:\\nonexistent\\path\\that\\does\\not\\exist", 100);
+        assert!(!ok);
+        assert!(reason.is_some());
+        assert!(reason.unwrap().contains("volume root"));
+    }
 }

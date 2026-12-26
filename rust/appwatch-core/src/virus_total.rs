@@ -132,8 +132,56 @@ mod tests {
     }
 
     #[test]
-    fn parse_vt_response_missing_stats_returns_none() {
-        let json = r#"{"data": {"attributes": {}}}"#;
+    fn parse_vt_response_malicious_unsafe() {
+        let json = r#"{
+            "data": {
+                "attributes": {
+                    "last_analysis_stats": {
+                        "malicious": 5,
+                        "suspicious": 0,
+                        "harmless": 60,
+                        "undetected": 1
+                    }
+                }
+            }
+        }"#;
+        let report = parse_vt_response(json, "MAL1").unwrap();
+        assert!(report.is_known);
+        assert!(!report.is_safe());
+        assert_eq!(report.malicious_count, 5);
+    }
+
+    #[test]
+    fn parse_vt_response_null_stats_fields() {
+        let json = r#"{
+            "data": {
+                "attributes": {
+                    "last_analysis_stats": {
+                        "malicious": null,
+                        "suspicious": null,
+                        "harmless": null,
+                        "undetected": null
+                    }
+                }
+            }
+        }"#;
+        let report = parse_vt_response(json, "NULL").unwrap();
+        assert_eq!(report.malicious_count, 0);
+        assert_eq!(report.suspicious_count, 0);
+        assert_eq!(report.harmless_count, 0);
+        assert_eq!(report.undetected_count, 0);
+        assert!(report.is_safe());
+    }
+
+    #[test]
+    fn parse_vt_response_missing_data_returns_none() {
+        let json = r#"{}"#;
+        assert!(parse_vt_response(json, "ABC").is_none());
+    }
+
+    #[test]
+    fn parse_vt_response_missing_attributes_returns_none() {
+        let json = r#"{"data": {}}"#;
         assert!(parse_vt_response(json, "ABC").is_none());
     }
 
@@ -147,5 +195,24 @@ mod tests {
         let report = VirusTotalReport::default();
         assert!(report.is_safe());
         assert!(!report.is_known);
+    }
+
+    #[test]
+    fn permalink_uses_lowercase_hash() {
+        let json = r#"{
+            "data": {
+                "attributes": {
+                    "last_analysis_stats": {
+                        "malicious": 0,
+                        "suspicious": 0,
+                        "harmless": 1,
+                        "undetected": 0
+                    }
+                }
+            }
+        }"#;
+        let report = parse_vt_response(json, "ABCDEF").unwrap();
+        assert!(report.permalink.as_deref().unwrap().contains("abcdef"));
+        assert!(!report.permalink.as_deref().unwrap().contains("ABCDEF"));
     }
 }
