@@ -227,4 +227,37 @@ mod tests {
         assert!(store.save(&config).await.is_ok());
         assert!(path.exists());
     }
+
+    #[tokio::test]
+    async fn path_returns_config_path() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.json");
+        let store = JsonConfigStore::new(&path);
+        assert_eq!(store.path(), path);
+    }
+
+    #[tokio::test]
+    async fn new_creates_store() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("config.json");
+        let _store = JsonConfigStore::new(&path);
+    }
+
+    #[tokio::test]
+    async fn deduplicate_empty_config() {
+        let mut config = AppConfig::default();
+        let removed = JsonConfigStore::deduplicate_tracked_apps(&mut config);
+        assert_eq!(removed, 0);
+        assert!(config.tracked_apps.is_empty());
+    }
+
+    #[tokio::test]
+    async fn deduplicate_no_dupes() {
+        let mut config = AppConfig::default();
+        config.tracked_apps.push(TrackedApp::new("App1".to_string(), "o1".to_string(), "r1".to_string()));
+        config.tracked_apps.push(TrackedApp::new("App2".to_string(), "o2".to_string(), "r2".to_string()));
+        let removed = JsonConfigStore::deduplicate_tracked_apps(&mut config);
+        assert_eq!(removed, 0);
+        assert_eq!(config.tracked_apps.len(), 2);
+    }
 }

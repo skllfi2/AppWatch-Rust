@@ -259,4 +259,37 @@ mod tests {
         let journal = store.load().await.unwrap();
         assert!(journal.pending.is_empty());
     }
+
+    #[tokio::test]
+    async fn path_returns_journal_file() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("journal.json");
+        let store = UpdateJournalStore::new(&path);
+        assert_eq!(store.path(), path);
+    }
+
+    #[tokio::test]
+    async fn new_creates_store() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("journal.json");
+        let _store = UpdateJournalStore::new(&path);
+    }
+
+    #[tokio::test]
+    async fn remove_nonexistent_pending() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("journal.json");
+        let store = UpdateJournalStore::new(&path);
+        // Removing nonexistent pending should not error.
+        assert!(store.remove_pending("Nonexistent").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn load_empty_journal() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("journal.json");
+        let store = UpdateJournalStore::new(&path);
+        let journal = store.load().await.unwrap();
+        assert!(journal.pending.is_empty());
+    }
 }

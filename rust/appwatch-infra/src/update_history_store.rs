@@ -230,4 +230,28 @@ mod tests {
         assert!(!loaded[0].success);
         assert_eq!(loaded[0].detail, Some("Install failed".to_string()));
     }
+
+    #[tokio::test]
+    async fn path_returns_history_file() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("history.json");
+        let store = UpdateHistoryStore::new(&path);
+        assert_eq!(store.path(), path);
+    }
+
+    #[tokio::test]
+    async fn new_creates_store() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("history.json");
+        let _store = UpdateHistoryStore::new(&path);
+    }
+
+    #[tokio::test]
+    async fn clear_empty_history() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("history.json");
+        let store = UpdateHistoryStore::new(&path);
+        // Clearing empty history should not error.
+        assert!(store.clear().await.is_ok());
+    }
 }

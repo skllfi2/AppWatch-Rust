@@ -383,4 +383,46 @@ mod tests {
         assert_eq!(list[1].version, "1.0.0");
     }
 
+    #[tokio::test]
+    async fn root_returns_versions_root() {
+        let dir = TempDir::new().unwrap();
+        let store = VersionStore::new(dir.path());
+        assert_eq!(store.root(), dir.path());
+    }
+
+    #[tokio::test]
+    async fn new_creates_store() {
+        let dir = TempDir::new().unwrap();
+        let _store = VersionStore::new(dir.path());
+    }
+
+    #[tokio::test]
+    async fn prune_empty_app() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+        let removed = store.prune("nonexistent", 5).await.unwrap();
+        assert!(removed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn archive_creates_unique_directories() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+
+        let app_name = "test-app";
+        let src1 = root.path().join("src1");
+        let src2 = root.path().join("src2");
+        std::fs::create_dir_all(&src1).unwrap();
+        std::fs::create_dir_all(&src2).unwrap();
+        std::fs::write(src1.join("file.txt"), b"v1").unwrap();
+        std::fs::write(src2.join("file.txt"), b"v2").unwrap();
+
+        let arch1 = store.archive(app_name, "1.0.0", &src1).await.unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let arch2 = store.archive(app_name, "2.0.0", &src2).await.unwrap();
+
+        assert_ne!(arch1, arch2);
+        assert!(arch1.exists());
+        assert!(arch2.exists());
+    }
 }
