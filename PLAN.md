@@ -2,6 +2,16 @@
 
 Based on SPEC.md and CONSTITUTION.md.
 
+## Current status (2026-12-26)
+
+Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_VS_CSHARP.md` for the full diff matrix).
+
+- **Wave 1 (Core)**: ~45–50% of modules ported — models, decision engine, policy, gate, trust policy, version/checksum/markdown parsers, asset content, profile manager all ported and tested.
+- **Wave 2 (Infra)**: ~35–40% ported — FileStore, VersionStore, history/journal stores, GitHub/GitLab/GitVerse/Feed clients, config store, catalog (basic), background monitor (basic), UpdateEngine (partial). SelfUpdateService is a stub.
+- **Wave 3 (Platform)**: ~45% — all services implemented but most not wired to UI (tray, toast not connected).
+- **Wave 4 (UI)**: ~15–20% — main navigation, tracked apps, catalog, updates, package tools, history, about views ported; settings, winget, dialogs partial; localization partially connected.
+- **Wave 5 (Packaging/CI)**: win-zip x64 built; MSIX not built; code signing not configured; CI pipeline implemented.
+
 ## Wave 1: Domain Core (appwatch-core) — Weeks 1-4
 
 ### Wave 1.1: Data Models

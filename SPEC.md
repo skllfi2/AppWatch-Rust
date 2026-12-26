@@ -9,38 +9,72 @@ Full port of AppWatch from C#/.NET + WinUI 3 to Rust + Rune.
 **Target language:** Rust 2024 edition  
 **Primary platform:** Windows 10/11 (x64)
 
-## Modules to Port
+## Module porting status
 
-| Module | Source | Target | End State | Priority |
-|--------|--------|--------|-----------|----------|
-| Domain models | `AppWatch.Core/Domain/Models/` | `rust/appwatch-core/src/models.rs` | `replace` | P0 |
-| UpdateDecisionEngine | `AppWatch.Core/Domain/UpdateDecisionEngine.cs` | `rust/appwatch-core/src/decision_engine.rs` | `replace` | P0 |
-| UpdatePolicy | `AppWatch.Core/Domain/UpdatePolicy.cs` | `rust/appwatch-core/src/policy.rs` | `replace` | P0 |
-| UpdateGate | `AppWatch.Core/Domain/UpdateGate.cs` | `rust/appwatch-core/src/gate.rs` | `replace` | P0 |
-| InstallerTrustPolicy | `AppWatch.Core/Domain/InstallerTrustPolicy.cs` | `rust/appwatch-core/src/trust_policy.rs` | `replace` | P0 |
-| VersionParser | `AppWatch.Core/Domain/VersionParser.cs` | `rust/appwatch-core/src/version_parser.rs` | `replace` | P0 |
-| ChecksumParser | `AppWatch.Core/Domain/ChecksumParser.cs` | `rust/appwatch-core/src/checksum_parser.rs` | `replace` | P0 |
-| MarkdownCleaner | `AppWatch.Core/Domain/MarkdownCleaner.cs` | `rust/appwatch-core/src/markdown_cleaner.rs` | `replace` | P0 |
-| AssetContent | `AppWatch.Core/Domain/AssetContent.cs` | `rust/appwatch-core/src/asset_content.rs` | `replace` | P0 |
-| ProfileManager | `AppWatch.Core/Domain/ProfileManager.cs` | `rust/appwatch-core/src/profile_manager.rs` | `replace` | P0 |
-| FileStore | `AppWatch.Infrastructure/System/FileStore.cs` | `rust/appwatch-infra/src/file_store.rs` | `replace` | P1 |
-| VersionStore | `AppWatch.Infrastructure/System/VersionStore.cs` | `rust/appwatch-infra/src/version_store.rs` | `replace` | P1 |
-| GitHubApiClient | `AppWatch.Infrastructure/GitHub/GitHubApiClient.cs` | `rust/appwatch-infra/src/github_client.rs` | `replace` | P1 |
-| WingetService | `AppWatch.Infrastructure/WingetService.cs` | `rust/appwatch-infra/src/winget.rs` | `bindings` | P1 |
-| ProcessService | `AppWatch.Infrastructure/System/ProcessService.cs` | `rust/appwatch-platform/src/process.rs` | `replace` | P1 |
-| InstallerTrustService | `AppWatch.Infrastructure/System/InstallerTrustService.cs` | `rust/appwatch-platform/src/trust.rs` | `replace` | P1 |
-| ElevationService | `AppWatch.Infrastructure/System/ElevationService.cs` | `rust/appwatch-platform/src/elevation.rs` | `replace` | P1 |
-| AutostartService | `AppWatch.Infrastructure/AutostartService.cs` | `rust/appwatch-platform/src/autostart.rs` | `replace` | P1 |
-| AppLauncher | `AppWatch.Infrastructure/System/AppLauncher.cs` | `rust/appwatch-platform/src/launcher.rs` | `replace` | P1 |
-| BackgroundMonitor | `AppWatch.Infrastructure/BackgroundMonitor.cs` | `rust/appwatch-infra/src/background_monitor.rs` | `replace` | P2 |
-| SelfUpdateService | `AppWatch.Infrastructure/SelfUpdateService.cs` | `rust/appwatch-infra/src/self_update.rs` | `keep C#` | P2 |
-| CatalogService | `AppWatch.App/Catalog/CatalogService.cs` | `rust/appwatch-infra/src/catalog.rs` | `replace` | P2 |
-| MainViewModel | `AppWatch.App/ViewModels/MainViewModel.cs` | `rust/appwatch-ui/src/main_state.rs` | `replace` | P2 |
-| SettingsViewModel | `AppWatch.App/ViewModels/SettingsViewModel.cs` | `rust/appwatch-ui/src/settings_state.rs` | `replace` | P2 |
-| All 28 Views | `AppWatch.App/Views/*.xaml(.cs)` | `rust/appwatch-ui/src/views/*.rs` | `replace` | P2 |
-| Localization | `AppWatch.App/Localization/*.json` | `rust/appwatch-ui/src/localization.rs` | `replace` | P2 |
-| Theme/Styles | `AppWatch.App/Styles/`, `Themes/` | `rust/appwatch-ui/src/theme.rs` | `replace` | P2 |
-| UI Lane A (JS plugins) | `AppWatch.App/Views/*.Dialog.xaml(.cs)` | `rust/appwatch-ui/plugins/` | `add` | P2 |
+Status key: `replace` = ported to Rust, `bindings` = thin wrapper around CLI/tool, `keep C#` = C# shim retained, `stub` = placeholder only, `missing` = not ported.
+
+| Module | Source | Target | End State | Priority | Status |
+|---|---|---|---|---|---|
+| TrackedApp model | `AppWatch.Core/Domain/Models/TrackedApp.cs` | `rust/appwatch-core/src/models.rs` | `replace` | P0 | ✅ Ported |
+| AppConfig model | `AppWatch.Core/Domain/Models/AppConfig.cs` | `rust/appwatch-core/src/models.rs` | `replace` | P0 | ✅ Ported |
+| ReleaseInfo / ReleaseAsset | `AppWatch.Core/Domain/Models/ReleaseInfo.cs` | `rust/appwatch-core/src/models.rs` | `replace` | P0 | ✅ Ported |
+| UpdateKind / UpdateStrategy / UpdateStatus | `AppWatch.Core/Domain/Models/*.cs` | `rust/appwatch-core/src/models.rs` | `replace` | P0 | ✅ Ported |
+| UpdateDecisionEngine | `AppWatch.Core/Domain/UpdateDecisionEngine.cs` | `rust/appwatch-core/src/decision_engine.rs` | `replace` | P0 | ✅ Ported |
+| UpdatePolicy | `AppWatch.Core/Domain/UpdatePolicy.cs` | `rust/appwatch-core/src/policy.rs` | `replace` | P0 | ✅ Ported |
+| UpdateGate | `AppWatch.Core/Domain/UpdateGate.cs` | `rust/appwatch-core/src/gate.rs` | `replace` | P0 | ✅ Ported |
+| InstallerTrustPolicy | `AppWatch.Core/Domain/InstallerTrustPolicy.cs` | `rust/appwatch-core/src/trust_policy.rs` | `replace` | P0 | ✅ Ported |
+| VersionParser | `AppWatch.Core/Domain/VersionParser.cs` | `rust/appwatch-core/src/version_parser.rs` | `replace` | P0 | ✅ Ported |
+| ChecksumParser | `AppWatch.Core/Domain/ChecksumParser.cs` | `rust/appwatch-core/src/checksum_parser.rs` | `replace` | P0 | ✅ Ported |
+| MarkdownCleaner | `AppWatch.Core/Domain/MarkdownCleaner.cs` | `rust/appwatch-core/src/markdown_cleaner.rs` | `replace` | P0 | ✅ Ported |
+| AssetContent | `AppWatch.Core/Domain/AssetContent.cs` | `rust/appwatch-core/src/asset_content.rs` | `replace` | P0 | ✅ Ported |
+| ProfileManager | `AppWatch.Core/Domain/ProfileManager.cs` | `rust/appwatch-core/src/profile_manager.rs` | `replace` | P0 | ✅ Ported |
+| VersionDetector | `AppWatch.Core/Domain/VersionDetection/VersionDetector.cs` | `rust/appwatch-core/src/version_detector.rs` | `replace` | P1 | ✅ Ported |
+| AssetSelector | `AppWatch.Core/Domain/AssetSelection/AssetSelector.cs` | `rust/appwatch-core/src/asset_selector.rs` | `replace` | P1 | ⚠️ Partial |
+| AppPaths | `AppWatch.Core/Domain/AppPaths.cs` | `rust/appwatch-core/src/app_paths.rs` | `replace` | P1 | ⚠️ Partial |
+| UpdateSourceRegistry | `AppWatch.Core/Domain/UpdateSourceRegistry.cs` | `rust/appwatch-core/src/update_sources.rs` | `replace` | P1 | ⚠️ Partial |
+| FileStore | `AppWatch.Infrastructure/System/FileStore.cs` | `rust/appwatch-infra/src/file_store.rs` | `replace` | P1 | ✅ Ported |
+| VersionStore | `AppWatch.Infrastructure/System/VersionStore.cs` | `rust/appwatch-infra/src/version_store.rs` | `replace` | P1 | ✅ Ported |
+| UpdateHistoryStore | `AppWatch.Infrastructure/UpdateHistoryStore.cs` | `rust/appwatch-infra/src/update_history_store.rs` | `replace` | P1 | ✅ Ported |
+| UpdateJournalStore | `AppWatch.Infrastructure/UpdateJournalStore.cs` | `rust/appwatch-infra/src/update_journal_store.rs` | `replace` | P1 | ✅ Ported |
+| GitHub API Client | `AppWatch.Infrastructure/GitHub/GitHubApiClient.cs` | `rust/appwatch-infra/src/github_client.rs` | `replace` | P1 | ✅ Ported |
+| GitLab API Client | `AppWatch.Infrastructure/Git/GitLabApiClient.cs` | `rust/appwatch-infra/src/sources/gitlab.rs` | `replace` | P1 | ✅ Ported |
+| GitVerse API Client | `AppWatch.Infrastructure/Git/GitVerseApiClient.cs` | `rust/appwatch-infra/src/sources/gitverse.rs` | `replace` | P1 | ✅ Ported |
+| Feed client | `AppWatch.Core/Domain/FeedWebReleaseClient.cs` | `rust/appwatch-infra/src/sources/feed.rs` | `replace` | P1 | ✅ Ported |
+| WingetService | `AppWatch.Infrastructure/WingetService.cs` | `rust/appwatch-infra/src/winget.rs` | `bindings` | P1 | ⚠️ Simplified parser |
+| JsonConfigStore | `AppWatch.Infrastructure/Config/JsonConfigStore.cs` | `rust/appwatch-infra/src/config_store.rs` | `replace` | P1 | ✅ Ported |
+| CatalogService | `AppWatch.App/Catalog/CatalogService.cs` | `rust/appwatch-infra/src/catalog.rs` | `replace` | P2 | ⚠️ Basic |
+| BackgroundMonitor | `AppWatch.Infrastructure/BackgroundMonitor.cs` | `rust/appwatch-infra/src/background_monitor.rs` | `replace` | P2 | ⚠️ Basic |
+| UpdateEngine | `AppWatch.Infrastructure/UpdateEngine.cs` | `rust/appwatch-infra/src/update_engine.rs` | `replace` | P2 | ⚠️ Partial |
+| SelfUpdateService | `AppWatch.Infrastructure/SelfUpdateService.cs` | `rust/appwatch-infra/src/self_update.rs` | `stub` | P2 | ❌ Stub |
+| ProcessService | `AppWatch.Infrastructure/System/ProcessService.cs` | `rust/appwatch-platform/src/process.rs` | `replace` | P1 | ✅ Ported |
+| ElevationService | `AppWatch.Infrastructure/System/ElevationService.cs` | `rust/appwatch-platform/src/elevation.rs` | `replace` | P1 | ✅ Ported |
+| AutostartService | `AppWatch.Infrastructure/AutostartService.cs` | `rust/appwatch-platform/src/autostart.rs` | `replace` | P1 | ✅ Ported |
+| AppLauncher | `AppWatch.Infrastructure/System/AppLauncher.cs` | `rust/appwatch-platform/src/launcher.rs` | `replace` | P1 | ✅ Ported |
+| InstallerTrustService | `AppWatch.Infrastructure/System/InstallerTrustService.cs` | `rust/appwatch-platform/src/trust.rs` | `replace` | P1 | ✅ Ported |
+| TrayService | `AppWatch.App/Platform/TrayService.cs` | `rust/appwatch-platform/src/tray.rs` | `replace` | P2 | ⚠️ Not wired to UI |
+| ToastService | `AppWatch.Infrastructure/BackgroundMonitor.cs` (IToastService) | `rust/appwatch-platform/src/notifications.rs` | `replace` | P2 | ⚠️ Not wired to UI |
+| MainViewModel | `AppWatch.App/ViewModels/MainViewModel.cs` | `rust/appwatch-ui/src/main_state.rs` | `replace` | P2 | ⚠️ Partial |
+| SettingsViewModel | `AppWatch.App/ViewModels/SettingsViewModel.cs` | `rust/appwatch-ui/src/settings_state.rs` | `replace` | P2 | ⚠️ Partial |
+| MainWindow view | `AppWatch.App/Views/MainWindow.xaml(.cs)` | `rust/appwatch-ui/src/views/main.rs` | `replace` | P2 | ⚠️ |
+| TrackedAppsPage view | `AppWatch.App/Views/TrackedAppsPage.xaml(.cs)` | `rust/appwatch-ui/src/views/tracked_apps.rs` | `replace` | P2 | ⚠️ |
+| CatalogPage view | `AppWatch.App/Views/CatalogPage.xaml(.cs)` | `rust/appwatch-ui/src/views/catalog.rs` | `replace` | P2 | ✅ |
+| WingetPage view | `AppWatch.App/Views/WingetPage.xaml(.cs)` | `rust/appwatch-ui/src/views/winget.rs` | `replace` | P2 | ⚠️ Demo data |
+| UpdatesPage view | `AppWatch.App/Views/UpdatesPage.xaml(.cs)` | `rust/appwatch-ui/src/views/updates.rs` | `replace` | P2 | ✅ |
+| PackageToolsPage view | `AppWatch.App/Views/PackageToolsPage.xaml(.cs)` | `rust/appwatch-ui/src/views/package_tools.rs` | `replace` | P2 | ✅ |
+| HistoryPage view | `AppWatch.App/Views/HistoryPage.xaml(.cs)` | `rust/appwatch-ui/src/views/history.rs` | `replace` | P2 | ✅ |
+| AboutPage view | `AppWatch.App/Views/AboutPage.xaml(.cs)` | `rust/appwatch-ui/src/views/about.rs` | `replace` | P2 | ✅ |
+| SettingsPage view | `AppWatch.App/Views/SettingsPage.xaml(.cs)` | `rust/appwatch-ui/src/views/settings.rs` | `replace` | P2 | ⚠️ ~15% |
+| AppDetailsDialog view | `AppWatch.App/Views/AppDetailsDialog.xaml(.cs)` | `rust/appwatch-ui/src/views/app_details.rs` | `replace` | P2 | ⚠️ |
+| AddEditAppDialog view | `AppWatch.App/Views/AddEditAppDialog.xaml(.cs)` | `rust/appwatch-ui/src/views/dialogs.rs` | `replace` | P2 | ⚠️ |
+| BatchImportDialog view | `AppWatch.App/Views/BatchImportDialog.xaml(.cs)` | `rust/appwatch-ui/src/views/dialogs.rs` | `replace` | P2 | ⚠️ |
+| SystemScannerDialog view | `AppWatch.App/Views/SystemScannerDialog.cs` | `rust/appwatch-ui/src/views/dialogs.rs` | `replace` | P2 | ⚠️ |
+| OnboardingDialog view | `AppWatch.App/Views/OnboardingDialog.xaml(.cs)` | `rust/appwatch-ui/src/views/onboarding.rs` | `replace` | P2 | ⚠️ |
+| RollbackVersionDialog view | `AppWatch.App/Views/RollbackVersionDialog.xaml(.cs)` | `rust/appwatch-ui/src/views/dialogs.rs` | `replace` | P2 | ⚠️ |
+| SelfUpdateDialog view | `AppWatch.App/Views/SelfUpdateDialog.xaml.cs` | `rust/appwatch-ui/src/views/dialogs.rs` | `replace` | P2 | ⚠️ |
+| ImportFromStarsDialog view | `AppWatch.App/Views/ImportFromStarsDialog.xaml.cs` | — | `missing` | P2 | ❌ Not ported |
+| Localization | `AppWatch.App/Localization/en.json`, `ru.json` | `rust/appwatch-ui/src/localization.rs` | `replace` | P2 | ⚠️ Partial keys |
+| Theme/Styles | `AppWatch.App/Styles/`, `Themes/` | `rust/appwatch-ui/src/theme.rs` | `replace` | P2 | ⚠️ |
+| UI Lane A (JS plugins) | `AppWatch.App/Views/*.Dialog.xaml(.cs)` | `rust/appwatch-ui/plugins/` | `add` | P2 | ✅ Scaffolded |
 
 ## Requirements
 
@@ -111,7 +145,7 @@ Full port of AppWatch from C#/.NET + WinUI 3 to Rust + Rune.
 ## Risks
 
 | Risk | Mitigation |
-|------|------------|
+|---|---|
 | Rune pre-release API instability | Pin specific dev rev; don't auto-update; monitor via automation |
 | No system tray in Rune | Implement via `windows` crate Win32 API |
 | No Windows toast in Rune | Implement via `windows` crate Win32 API |

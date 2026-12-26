@@ -29,17 +29,19 @@ AppWatch-Rust/
 
 ## Status
 
-| Wave | Module | Status |
-|------|--------|--------|
-| 1 | `appwatch-core` — domain models, decision engine, policy, gate, trust policy | ✅ Implemented |
-| 1 | `appwatch-core` — version parser, checksum parser, markdown cleaner, asset content, profile manager | ✅ Implemented |
-| 2 | `appwatch-infra` — file store, version store, GitHub client, config store, catalog, background monitor, self-update, update engine | ✅ Implemented |
-| 3 | `appwatch-platform` — process service, trust service, elevation, autostart, launcher, tray, notifications | ✅ Implemented |
-| 4 | `appwatch-ui` — Rune views (main, tracked apps, catalog, winget, settings, dialogs, app details) + components | ✅ Implemented |
-| 4.5 | UI Lane A — JS PsychoScript plugins (add-edit-app, batch-import, system-scanner, settings-*) + contract.json | ✅ Implemented |
-| 5 | Packaging (rune bundle → win-zip) | ✅ Implemented (`scripts/package.ps1`) |
-| 5 | Code signing (Authenticode) | 📋 Ready (`scripts/sign.ps1`, requires PFX) |
-| 5 | CI/CD pipeline | ✅ Implemented (`.github/workflows/ci.yml`) |
+Porting progress vs original C# AppWatch (`github.com/skllfi2/AppWatch`, master, pushed 2026-12-21). Overall implementation coverage: **~25–30%** (see `docs/DIFF_VS_CSHARP.md` for the full diff matrix).
+
+| Wave | Module | Status | Coverage |
+|------|--------|--------|----------|
+| 1 | `appwatch-core` — domain models, decision engine, policy, gate, trust policy | ✅ Implemented | ~45–50% of Core modules ported |
+| 1 | `appwatch-core` — version parser, checksum parser, markdown cleaner, asset content, profile manager | ✅ Implemented | |
+| 2 | `appwatch-infra` — file store, version store, GitHub client, config store, catalog, background monitor, update engine | ⚠️ Partial | ~35–40% of Infra modules ported |
+| 3 | `appwatch-platform` — process service, trust service, elevation, autostart, launcher, tray, notifications | ⚠️ Partial | ~45% (services exist, not wired to UI) |
+| 4 | `appwatch-ui` — Rune views (main, tracked apps, catalog, winget, settings, dialogs, app details) + components | ⚠️ Partial | ~15–20% of UI functionality |
+| 4.5 | UI Lane A — JS PsychoScript plugins (add-edit-app, batch-import, system-scanner, settings-*) + contract.json | ✅ Scaffolded | Not loaded by Rune host |
+| 5 | Packaging (rune bundle → win-zip) | ✅ Implemented (`scripts/package.ps1`) | win-zip x64 only |
+| 5 | Code signing (Authenticode) | 📋 Ready (`scripts/sign.ps1`, requires PFX) | Not configured |
+| 5 | CI/CD pipeline | ✅ Implemented (`.github/workflows/ci.yml`) | check, test, clippy, fmt |
 
 ## Build
 

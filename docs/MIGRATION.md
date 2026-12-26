@@ -38,6 +38,12 @@ This document describes the migration from the original C# AppWatch (WinUI 3) to
 | `MarkdownCleaner` | `markdown_cleaner::MarkdownCleaner` | ✅ Full port |
 | `AssetContent` | `asset_content::AssetContent` | ✅ Full port |
 | `ProfileManager` | `profile_manager::ProfileManager` | ✅ Full port |
+| `VersionDetector` | `version_detector.rs` | ✅ Full port |
+| `AssetSelector` | `asset_selector.rs` | ⚠️ Partial |
+| `AppPaths` | `app_paths.rs` | ⚠️ Partial |
+| `UpdateSourceRegistry` | `update_sources.rs` | ⚠️ Partial |
+
+Not ported: `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBlacklistFilter`, `ShimService`, `StarsImportHeuristics`, `SystemAdoptionScanner`, `PathMacroResolver`, `BackgroundCheckOrder`, `CheckSchedule`, `CatalogMerger`, `CatalogSearch`, `ConsoleToolRunner`, `VersionArchive`, `VirusTotalClient`, `AssetSelection/*`, `WingetOutputParser`, `WingetUpgradeFilter`, `ETagReleaseCache`, `DownloadMirrors`, `ObservableCollectionExtensions`.
 
 ### Infrastructure
 
@@ -45,13 +51,18 @@ This document describes the migration from the original C# AppWatch (WinUI 3) to
 |----------|------------|--------|
 | `FileStore` | `file_store::FileStore` | ✅ Full port |
 | `VersionStore` | `version_store::VersionStore` | ✅ Full port |
+| `UpdateHistoryStore` | `update_history_store::UpdateHistoryStore` | ✅ Full port |
+| `UpdateJournalStore` | `update_journal_store::UpdateJournalStore` | ✅ Full port |
 | `GitHubApiClient` | `github_client::GitHubClient` | ✅ Full port |
-| `WingetService` | `winget::WingetService` | ✅ Full port |
+| `GitLabApiClient` | `sources::gitlab::GitLabClient` | ✅ Full port |
+| `GitVerseApiClient` | `sources::gitverse::GitVerseClient` | ✅ Full port |
+| `FeedWebReleaseClient` | `sources::feed::FeedClient` | ✅ Full port |
+| `WingetService` | `winget::WingetService` | ⚠️ Simplified parser |
 | `JsonConfigStore` | `config_store::JsonConfigStore` | ✅ Full port |
-| `CatalogService` | `catalog::CatalogService` | ✅ Full port |
-| `BackgroundMonitor` | `background_monitor::BackgroundMonitor` | ✅ Full port |
-| `SelfUpdateService` | `self_update::SelfUpdateService` | ⚠️ Stub (delegates to C# shim) |
-| `UpdateEngine` | `update_engine::UpdateEngine` | ✅ Full port |
+| `CatalogService` | `catalog::CatalogService` | ⚠️ Basic |
+| `BackgroundMonitor` | `background_monitor::BackgroundMonitor` | ⚠️ Basic |
+| `SelfUpdateService` | `self_update::SelfUpdateService` | ❌ Stub |
+| `UpdateEngine` | `update_engine::UpdateEngine` | ⚠️ Partial |
 
 ### Platform
 
@@ -61,21 +72,38 @@ This document describes the migration from the original C# AppWatch (WinUI 3) to
 | `ElevationService` | `elevation::ElevationService` | ✅ Full port |
 | `AutostartService` | `autostart::AutostartService` | ✅ Full port |
 | `AppLauncher` | `launcher::AppLauncher` | ✅ Full port |
-| `InstallerTrustService` | `trust::InstallerTrustService` | ✅ Full port (via PowerShell) |
-| `TrayService` | `tray::TrayService` | ✅ Full port |
-| `ToastService` | `notifications::NotificationsService` | ✅ Full port |
+| `InstallerTrustService` | `trust::InstallerTrustService` | ✅ Full port |
+| `TrayService` | `tray::TrayService` | ⚠️ Not wired to UI |
+| `ToastService` | `notifications::NotificationsService` | ⚠️ Not wired to UI |
+| `SoundService` | `sound::SoundService` | ✅ Stub |
+| `SingleInstance` | `single_instance::SingleInstance` | ✅ Full port |
+| `IconExtractor` | `icons::IconExtractor` | ✅ Stub |
+| `ThemeService` | `theme::ThemeService` | ✅ Stub |
+| `ShortcutService` | `shortcuts::ShortcutService` | ✅ Stub |
+| `DialogService` | `dialog_service::DialogService` | ✅ Stub |
+| `NativeSystemBridge` | `native_bridge::NativeBridge` | ✅ Stub |
 
 ### UI Views
 
 | C# View | Rust Module | Status |
 |---------|------------|--------|
-| `MainWindow` / `MainViewModel` | `views::main_view` | ✅ Full port |
-| `TrackedAppsPage` | `views::tracked_apps` | ✅ Full port |
+| `MainWindow` / `MainViewModel` | `views::main_view` + `main_state.rs` | ⚠️ Partial |
+| `TrackedAppsPage` | `views::tracked_apps` | ⚠️ Partial |
 | `CatalogPage` | `views::catalog` | ✅ Full port |
-| `WingetPage` | `views::winget` | ✅ Full port |
-| `SettingsPage` | `views::settings` | ✅ Full port |
-| `AppDetailsDialog` | `views::app_details` | ✅ Full port |
-| `AddEditDialog` / `BatchImportDialog` / ... | `views::dialogs` | ✅ Full port |
+| `WingetPage` | `views::winget` | ⚠️ Demo data |
+| `UpdatesPage` | `views::updates` | ✅ Full port |
+| `PackageToolsPage` | `views::package_tools` | ✅ Full port |
+| `HistoryPage` | `views::history` | ✅ Full port |
+| `AboutPage` | `views::about` | ✅ Full port |
+| `SettingsPage` | `views::settings` | ⚠️ ~15% |
+| `AppDetailsDialog` | `views::app_details` | ⚠️ Partial |
+| `AddEditDialog` | `views::dialogs` | ⚠️ Partial |
+| `BatchImportDialog` | `views::dialogs` | ⚠️ Partial |
+| `SystemScannerDialog` | `views::dialogs` | ⚠️ Partial |
+| `OnboardingDialog` | `views::onboarding` | ⚠️ Partial |
+| `RollbackVersionDialog` | `views::dialogs` | ⚠️ Partial |
+| `SelfUpdateDialog` | `views::dialogs` | ⚠️ Partial |
+| `ImportFromStarsDialog` | — | ❌ Not ported |
 
 ## Key Behavioral Changes
 
@@ -115,6 +143,12 @@ This document describes the migration from the original C# AppWatch (WinUI 3) to
 
 **Rust**: Unpackaged ZIP distribution via `scripts/package.ps1`. MSIX not planned for v1.
 
+### 7. Paths
+
+**C#**: `AppPaths` centralizes `%LocalAppData%\AppWatchData\{Apps,Versions,logs}`, `%AppData%\AppWatch\config.json`, portable mode via `portable.flag`, legacy path migration.
+
+**Rust**: `app_paths.rs` partially ported; portable mode and legacy migration not implemented.
+
 ## Breaking Changes
 
 | Area | C# Behavior | Rust Behavior |
@@ -123,6 +157,7 @@ This document describes the migration from the original C# AppWatch (WinUI 3) to
 | Packaging | MSIX available | ZIP only (v1) |
 | Trust API | Native WinVerifyTrust | PowerShell wrapper |
 | Config location | `%APPDATA%\AppWatch` | Same (via config_store) |
+| Portable mode | `portable.flag` supported | Not implemented |
 
 ## Compatibility
 
@@ -141,14 +176,14 @@ This document describes the migration from the original C# AppWatch (WinUI 3) to
 | `AppWatch.Platform.Tests` | `appwatch-platform` unit tests | 18 |
 | `AppWatch.UITests` | N/A (Rune UI — manual testing) | 0 |
 
-**Total: 120 tests, 0 failures**
+**Total: 120 tests, 0 failures** (original: ~505 test cases)
 
 ## Rollback Plan
 
 If issues arise with the Rust port:
 
 1. Keep C# build as fallback
-2. Config JSON is format-compatible
+2. Config JSON is format-compatible — v1 Rust can read C# v2 config
 3. Version archives can be shared between C# and Rust
 4. Profile manifests are interoperable
 

@@ -4,6 +4,17 @@ Generated from PLAN.md using spec-kit task decomposition methodology.
 
 Each task is atomic, testable, and maps to a spec-kit unit.
 
+## Current status (2026-12-26)
+
+Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_VS_CSHARP.md`).
+
+- **Phase 1 (Core)**: T-001 through T-012 ported; Gate 1 passed for ported modules.
+- **Phase 2 (Infra)**: T-013 through T-018 ported; Gate 2 partial — download+verify+apply integration not fully wired.
+- **Phase 3 (Platform)**: T-019 through T-025 ported; Gate 3 partial — services implemented but tray/toast not wired to UI.
+- **Phase 4 (UI)**: T-026 through T-035 ported; Gate 4 partial — headless render works for main views, but localization not fully connected, demo data in some views.
+- **Phase 4.5 (UI Lane A)**: T-042 through T-047 scaffolded; plugins not loaded by Rune host.
+- **Phase 5 (Integration/Distribution)**: T-036 through T-041 not started — end-to-end flow, packaging (win-zip only), CI/CD implemented, code signing not configured.
+
 ## Phase 1: Domain Core (Week 1-4)
 
 ### T-001: Port TrackedApp model

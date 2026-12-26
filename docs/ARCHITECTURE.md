@@ -11,69 +11,99 @@ appwatch-platform — Windows platform APIs (registry, tray, elevation, trust)
 appwatch-ui      — Rune-based user interface
 ```
 
+Porting status is tracked per module (see `docs/DIFF_VS_CSHARP.md` for the full diff matrix).
+
 ## Crate Responsibilities
 
 ### appwatch-core (Domain Layer)
 
 Pure Rust, no UI or OS dependencies. Contains:
 
-| Module | Responsibility |
-|--------|---------------|
-| `models` | TrackedApp, AppConfig, ReleaseInfo, UpdateStatus, UpdateStrategy, etc. |
-| `decision_engine` | Update decision logic — evaluate releases against pinned/skipped/quarantine rules |
-| `policy` | UpdatePolicy — consent gate for auto-applying updates |
-| `gate` | UpdateGate — per-app update lock to prevent concurrent updates |
-| `trust_policy` | InstallerTrustPolicy — Authenticode signature gating |
-| `version_parser` | Semantic version parsing and comparison |
-| `checksum_parser` | SHA-256 checksum parsing (GNU/BSD formats) |
-| `markdown_cleaner` | Lightweight markdown → plain text for release notes |
-| `asset_content` | Archive vs single-file classification |
-| `profile_manager` | Export/import manifests with secret filtering |
+| Module | Responsibility | Status |
+|--------|---------------|--------|
+| `models` | TrackedApp, AppConfig, ReleaseInfo, UpdateStatus, UpdateStrategy, etc. | ✅ ~90% |
+| `decision_engine` | Update decision logic — evaluate releases against pinned/skipped/quarantine rules | ✅ Ported |
+| `policy` | UpdatePolicy — consent gate for auto-applying updates | ✅ Ported |
+| `gate` | UpdateGate — per-app update lock to prevent concurrent updates | ✅ Ported |
+| `trust_policy` | InstallerTrustPolicy — Authenticode signature gating | ✅ Ported |
+| `version_parser` | Semantic version parsing and comparison | ✅ Ported |
+| `checksum_parser` | SHA-256 checksum parsing (GNU/BSD formats) | ✅ Ported |
+| `markdown_cleaner` | Lightweight markdown → plain text for release notes | ✅ Ported |
+| `asset_content` | Archive vs single-file classification | ✅ Ported |
+| `profile_manager` | Export/import manifests with secret filtering | ✅ Ported |
+| `version_detector` | Version detection heuristics | ✅ Ported |
+| `asset_selector` | Asset selection by strategy | ⚠️ Partial |
+| `app_paths` | Application filesystem directory management | ⚠️ Partial |
+| `update_sources` | Update source registry | ⚠️ Partial |
+
+Missing from original (not ported): `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBlacklistFilter`, `ShimService`, `StarsImportHeuristics`, `SystemAdoptionScanner`, `PathMacroResolver`, `BackgroundCheckOrder`, `CheckSchedule`, `CatalogMerger`, `CatalogSearch`, `ConsoleToolRunner`, `VersionArchive`, `VirusTotalClient`, `AssetSelection/*`, `WingetOutputParser`, `WingetUpgradeFilter`, `ETagReleaseCache`, `DownloadMirrors`, `ObservableCollectionExtensions`.
 
 ### appwatch-infra (Infrastructure Layer)
 
-| Module | Responsibility |
-|--------|---------------|
-| `file_store` | SHA-256 verify, zip extraction, path-traversal protection, atomic replace with rollback |
-| `version_store` | Archive backup, list newest-first, rollback, prune keeps N |
-| `github_client` | GitHub API releases, assets, ETag caching, retry/mirror downloads, rate-limit tracking |
-| `winget` | Winget CLI wrapper, exit code mapping, package upgrades |
-| `config_store` | Atomic JSON config (tmp + rename), corruption recovery, deduplication |
-| `catalog` | Seed/user/remote catalog entries, source enable/disable/remove |
-| `background_monitor` | Scheduled update checks, rate-limit aware, event broadcasting |
-| `self_update` | AppWatch self-update via UpdateEngine |
-| `update_engine` | Full update flow: check → download → verify SHA-256 → apply → rollback |
+| Module | Responsibility | Status |
+|--------|---------------|--------|
+| `file_store` | SHA-256 verify, zip extraction, path-traversal protection, atomic replace with rollback | ✅ Ported |
+| `version_store` | Archive backup, list newest-first, rollback, prune keeps N | ✅ Ported |
+| `update_history_store` | Update history in `history.json`, up to 500 entries | ✅ Ported |
+| `update_journal_store` | Journal of pending operations in `journal.json` | ✅ Ported |
+| `github_client` | GitHub API releases, assets, ETag caching, retry/mirror downloads, rate-limit tracking | ✅ Ported |
+| `sources/gitlab` | GitLab releases API client | ✅ Ported |
+| `sources/gitverse` | GitVerse (Gitee) releases API client | ✅ Ported |
+| `sources/feed` | Generic web/feed release client | ✅ Ported |
+| `winget` | Winget CLI wrapper, exit code mapping, package upgrades | ⚠️ Simplified parser |
+| `config_store` | Atomic JSON config (tmp + rename), corruption recovery, deduplication | ✅ Ported |
+| `catalog` | Seed/user/remote catalog entries, source enable/disable/remove | ⚠️ Basic |
+| `background_monitor` | Scheduled update checks, rate-limit aware, event broadcasting | ⚠️ Basic |
+| `self_update` | AppWatch self-update via UpdateEngine | ❌ Stub |
+| `update_engine` | Full update flow: check → download → verify SHA-256 → apply → rollback | ⚠️ Partial |
+
+Missing from original: `ExternalUpdateSourceProvider`, `PackageToolUpdateSourceProvider`, `WingetUpdateSourceProvider`, `NativeMethods.g.cs`, `NativeSystemBridge`, `ArchitectureDetector`, `PackageToolScanner`, `SystemVersionResolver`, `GitHubStarsService`, `InstalledAppScanner`, `PackageToolScanner`, `CatalogMonitor`, `AppImportCoordinator`.
 
 ### appwatch-platform (Platform Layer)
 
 Windows-specific APIs:
 
-| Module | Responsibility |
-|--------|---------------|
-| `process` | Process enumeration, check, kill via ToolHelp32 API |
-| `elevation` | is_elevated via OpenProcessToken/GetTokenInformation, run_elevated via ShellExecuteW "runas" |
-| `autostart` | HKCU\Run registry read/write via Win32 Registry API |
-| `launcher` | Process launch via std::process::Command (CreateProcessW) |
-| `trust` | Authenticode verification via PowerShell Get-AuthenticodeSignature |
-| `tray` | System tray icon via Shell_NotifyIconW with context menu |
-| `notifications` | Balloon toast notifications via Shell_NotifyIconW NIF_INFO |
+| Module | Responsibility | Status |
+|--------|---------------|--------|
+| `process` | Process enumeration, check, kill via ToolHelp32 API | ✅ Ported |
+| `elevation` | is_elevated via OpenProcessToken/GetTokenInformation, run_elevated via ShellExecuteW "runas" | ✅ Ported |
+| `autostart` | HKCU\Run registry read/write via Win32 Registry API | ✅ Ported |
+| `launcher` | Process launch via std::process::Command (CreateProcessW) | ✅ Ported |
+| `trust` | Authenticode verification via PowerShell Get-AuthenticodeSignature | ✅ Ported |
+| `tray` | System tray icon via Shell_NotifyIconW with context menu | ⚠️ Not wired to UI |
+| `notifications` | Balloon toast notifications via Shell_NotifyIconW NIF_INFO | ⚠️ Not wired to UI |
+| `sound` | Sound service stub | ✅ Stub |
+| `single_instance` | Named mutex for single instance | ✅ Ported |
+| `icons` | Icon extractor stub | ✅ Stub |
+| `theme` | Theme service stub | ✅ Stub |
+| `shortcuts` | Shortcut service stub | ✅ Stub |
+| `dialog_service` | Dialog service stub | ✅ Stub |
+| `native_bridge` | Native system bridge stub | ✅ Stub |
+| `system_scanner` | System scanner stub | ✅ Stub |
 
 ### appwatch-ui (Presentation Layer)
 
 Rune-based UI with:
 
-| Module | Responsibility |
-|--------|---------------|
-| `lib.rs` | AppState — all UI state (tracked apps, catalog, winget, settings, theme, language) |
-| `views/main.rs` | Shell navigation sidebar (Apps / Catalog / Winget / Settings / About) |
-| `views/tracked_apps.rs` | App cards with version status and update buttons |
-| `views/catalog.rs` | Catalog browsing with install buttons |
-| `views/winget.rs` | WinGet package upgrades with select/upgrade |
-| `views/settings.rs` | Language, theme, auto-check, auto-apply, GitHub PAT toggles |
-| `views/dialogs.rs` | Add/Edit, Batch Import, System Scanner, Self-Update, About dialogs |
-| `views/app_details.rs` | Release notes, version history, rollback, pin/skip controls |
-| `localization.rs` | en/ru string lookup with hot switching |
-| `theme.rs` | System/Dark/Light theme management |
+| Module | Responsibility | Status |
+|--------|---------------|--------|
+| `lib.rs` | AppState — all UI state, service wiring, host commands | ✅ Wired |
+| `views/main.rs` | Shell navigation sidebar (Apps / Catalog / Winget / Settings / About) | ⚠️ 5 of 7 items |
+| `views/tracked_apps.rs` | App cards with version status and update buttons | ⚠️ Partial |
+| `views/catalog.rs` | Catalog browsing with install buttons | ✅ Ported |
+| `views/winget.rs` | WinGet package upgrades with select/upgrade | ⚠️ Demo data |
+| `views/updates.rs` | Updates summary with QuickCheck / Update All | ✅ Ported |
+| `views/package_tools.rs` | Scoop / Choco / Global packages | ✅ Ported |
+| `views/history.rs` | Update journal with filters | ✅ Ported |
+| `views/about.rs` | Version, platform, paths, license, links | ✅ Ported |
+| `views/settings.rs` | Language, theme, auto-check, auto-apply, GitHub PAT | ⚠️ ~15% |
+| `views/app_details.rs` | Release notes, version history, rollback, pin/skip | ⚠️ Partial |
+| `views/dialogs.rs` | Add/Edit, Batch Import, System Scanner, Self-Update, About dialogs | ⚠️ Partial |
+| `views/onboarding.rs` | Onboarding dialog | ⚠️ Partial |
+| `localization.rs` | en/ru string lookup with hot switching | ⚠️ Partial keys |
+| `theme.rs` | System/Dark/Light theme management | ⚠️ Partial |
+
+Missing views from original: `ImportFromStarsDialog`.
 
 ## Security Model
 
