@@ -462,18 +462,18 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **Tests:** tracked_apps loaded from config, catalog from real source, settings persisted — verified by 59 UI integration tests + 242 total workspace tests
 - **Depends on:** T-017, T-029, T-030, T-031, T-032, T-033
 
-### T-067: Full localization (en/ru, 516+516 keys)
+### T-067: Full localization (en/ru)
 - **File:** `rust/appwatch-ui/assets/i18n/en.json`, `rust/appwatch-ui/assets/i18n/ru.json`
-- **Status:** `[ ]` Not started — partial keys only
-- **Tests:** all view strings lookup, language switch at runtime
+- **Status:** `[x]` Done — 570 keys in each (516 in original), all keys synchronized (parity test passes), all keys used in code exist in both dictionaries (coverage test passes)
+- **Tests:** t069_en_ru_key_parity, t070_state_starts_in_configured_language, t070_hot_language_switch_changes_text_for_all_view_families
 - **Depends on:** T-028
 
 ### T-068: ImportFromStarsDialog
-- **File:** `rust/appwatch-ui/src/views/dialogs.rs` (new)
+- **File:** `rust/appwatch-ui/src/views/dialogs.rs`, `rust/appwatch-ui/src/lib.rs`
 - **Source:** `AppWatch.App/Views/ImportFromStarsDialog.xaml.cs`
 - **End state:** `add`
-- **Status:** `[ ]` Not started — not ported
-- **Tests:** import starred GitHub repos as catalog entries
+- **Status:** `[x]` Done — `import_stars_dialog` rendered, `HostCommand::ImportFromStars` dispatches GitHub starred repos import, `submit_import_stars_dialog` collects username
+- **Tests:** import_from_stars_sets_status (9 tests in all_gaps + dialogs_masters)
 - **Depends on:** T-018, T-034
 
 ---
@@ -614,11 +614,11 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **Depends on:** T-050, T-053
 
 ### T-071: VirusTotal integration
-- **File:** `rust/appwatch-core/src/virus_total_client.rs` (new)
+- **File:** `rust/appwatch-core/src/virus_total.rs`, `rust/appwatch-infra/src/virus_total_client.rs`
 - **Source:** `AppWatch.Core/Domain/VirusTotalClient.cs`
-- **Status:** `[ ]` Not started
-- **Tests:** file scan submission, result retrieval
-- **Depends on:** T-013 (FileStore)
+- **Status:** `[x]` Done — `VirusTotalReport` type + `parse_vt_response` in core (5 tests), `VirusTotalClient` HTTP client in infra (2 tests)
+- **Tests:** parse_vt_response_with_stats/missing_stats/empty/safe, client_with_key/client_without_key
+- **Depends on:** None
 
 ### T-072: Portable mode (`portable.flag`)
 - **File:** `rust/appwatch-core/src/app_paths.rs`

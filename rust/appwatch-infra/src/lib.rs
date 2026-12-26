@@ -14,4 +14,5 @@ pub mod update_engine;
 pub mod update_history_store;
 pub mod update_journal_store;
 pub mod version_store;
+pub mod virus_total_client;
 pub mod winget;
