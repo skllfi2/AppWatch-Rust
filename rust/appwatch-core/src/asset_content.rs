@@ -57,4 +57,34 @@ mod tests {
         assert!(is_archive("APP.ZIP"));
         assert!(is_single_executable("APP.EXE"));
     }
+
+    #[test]
+    fn tar_gz_variants() {
+        assert!(is_archive("app.tar.gz"));
+        assert!(is_archive("app.TAR.GZ"));
+        assert!(!is_archive("app.tar"));
+    }
+
+    #[test]
+    fn not_archive_for_common_extensions() {
+        assert!(!is_archive("app.exe"));
+        assert!(!is_archive("app.msi"));
+        assert!(!is_archive("app.dmg"));
+        assert!(!is_archive("app.deb"));
+        assert!(!is_archive("app.rpm"));
+    }
+
+    #[test]
+    fn not_single_executable_for_common_extensions() {
+        assert!(!is_single_executable("app.zip"));
+        assert!(!is_single_executable("app.7z"));
+        assert!(!is_single_executable("app.tar.gz"));
+        assert!(!is_single_executable("app.dmg"));
+    }
+
+    #[test]
+    fn empty_string_is_neither() {
+        assert!(!is_archive(""));
+        assert!(!is_single_executable(""));
+    }
 }

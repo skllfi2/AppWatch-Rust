@@ -264,4 +264,52 @@ mod tests {
         let result = to_readable_text(Some("line1\n\n\n\nline2"));
         assert!(!result.contains("\n\n\n"));
     }
+
+    #[test]
+    fn strikethrough_removed() {
+        let result = to_readable_text(Some("~~strikethrough~~"));
+        assert_eq!(result, "strikethrough");
+    }
+
+    #[test]
+    fn inline_code_removed() {
+        let result = to_readable_text(Some("`code`"));
+        assert_eq!(result, "code");
+    }
+
+    #[test]
+    fn complex_markdown_cleaned() {
+        let markdown = r"# Header
+## Subheader
+
+This is **bold** and *italic* text with a [link](https://example.com).
+
+- List item 1
+- List item 2
+
+```rust
+fn main() {}
+```
+
+<details>Hidden content</details>";
+        let result = to_readable_text(Some(markdown));
+        assert!(!result.contains("#"));
+        assert!(!result.contains("**"));
+        assert!(!result.contains("*"));
+        assert!(!result.contains("<details>"));
+        assert!(result.contains("Header"));
+        assert!(result.contains("bold"));
+        assert!(result.contains("italic"));
+        assert!(result.contains("link"));
+    }
+
+    #[test]
+    fn html_entities_all_decoded() {
+        let result = to_readable_text(Some("&amp; &lt; &gt; &quot; &#39; &nbsp;"));
+        assert!(result.contains("&"));
+        assert!(result.contains("<"));
+        assert!(result.contains(">"));
+        assert!(result.contains("\""));
+        assert!(result.contains("'"));
+    }
 }
