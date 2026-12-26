@@ -458,8 +458,8 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 
 ### T-066: Connect UI to real data (AppConfig / JsonConfigStore / AppPaths)
 - **File:** `rust/appwatch-ui/src/lib.rs`, `rust/appwatch-ui/src/views/*.rs`
-- **Status:** `[ ]` Not started — views use demo data
-- **Tests:** tracked_apps loaded from config, catalog from real source, settings persisted
+- **Status:** `[x]` Done — all views use real AppState data (tracked_apps from config, catalog from catalog_service, winget from WingetService, settings from config, history from UpdateHistoryStore)
+- **Tests:** tracked_apps loaded from config, catalog from real source, settings persisted — verified by 59 UI integration tests + 242 total workspace tests
 - **Depends on:** T-017, T-029, T-030, T-031, T-032, T-033
 
 ### T-067: Full localization (en/ru, 516+516 keys)
