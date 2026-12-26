@@ -134,22 +134,46 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     container = container.child(pills);
 
-    // Filter entries by category + search text.
-    let needle = s.catalog_search.text.trim().to_lowercase();
-    let entries: Vec<&CatalogEntry> = s
+    // Filter entries by category + search text using fuzzy search.
+    let query = s.catalog_search.text.trim();
+    let mut entries: Vec<&CatalogEntry> = s
         .catalog_entries
         .iter()
         .filter(|e| {
             let cat_ok = s
                 .catalog_category
                 .is_none_or(|c| category_from_key(&e.category) == c);
-            let search_ok = needle.is_empty()
-                || e.name.to_lowercase().contains(&needle)
-                || e.description.to_lowercase().contains(&needle)
-                || e.package_id.to_lowercase().contains(&needle);
-            cat_ok && search_ok
+            
+            // Use CatalogSearch for fuzzy matching if query is not empty
+            if query.is_empty() {
+                cat_ok
+            } else {
+                let score = appwatch_core::catalog_search::CatalogSearch::score(
+                    Some(query),
+                    Some(&e.name),
+                    Some(&e.description),
+                );
+                cat_ok && score > 0
+            }
         })
         .collect();
+
+    // Sort by search score (descending) if query is not empty
+    if !query.is_empty() {
+        entries.sort_by(|a, b| {
+            let score_a = appwatch_core::catalog_search::CatalogSearch::score(
+                Some(query),
+                Some(&a.name),
+                Some(&a.description),
+            );
+            let score_b = appwatch_core::catalog_search::CatalogSearch::score(
+                Some(query),
+                Some(&b.name),
+                Some(&b.description),
+            );
+            score_b.cmp(&score_a)
+        });
+    }
 
     // Metrics: total, shown, installed, remote sources.
     let installed = s

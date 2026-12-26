@@ -161,7 +161,10 @@ impl BackgroundMonitor {
         let config_guard = config.read().await;
         let apps_guard = apps.lock().await;
 
-        for app in apps_guard.iter() {
+        // Use BackgroundCheckOrder to prioritize apps for rate-limit awareness
+        let prioritized_apps = appwatch_core::background_check_order::BackgroundCheckOrder::prioritize(&apps_guard);
+
+        for app in prioritized_apps.iter() {
             if !app.enabled {
                 continue;
             }

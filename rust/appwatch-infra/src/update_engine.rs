@@ -118,6 +118,7 @@ pub type UpdateEngineResult<T> = Result<T, UpdateEngineError>;
 /// Orchestrates the complete update flow for a single app.
 pub struct UpdateEngine {
     github_client: GitHubClient,
+    feed_web_client: appwatch_core::feed_web_client::FeedWebReleaseClient,
     file_store: FileStore,
     version_store: VersionStore,
     staging_root: PathBuf,
@@ -144,6 +145,7 @@ impl UpdateEngine {
     ) -> Self {
         Self {
             github_client,
+            feed_web_client: appwatch_core::feed_web_client::FeedWebReleaseClient::new(),
             file_store,
             version_store,
             staging_root: staging_root.into(),
@@ -169,6 +171,7 @@ impl UpdateEngine {
     ) -> Self {
         Self {
             github_client,
+            feed_web_client: appwatch_core::feed_web_client::FeedWebReleaseClient::new(),
             file_store,
             version_store,
             staging_root: staging_root.into(),
@@ -180,19 +183,51 @@ impl UpdateEngine {
 
     /// Check for updates for the given app.
     ///
-    /// Fetches releases from GitHub, evaluates using the decision engine,
-    /// and returns an [`UpdateCheckResult`].
+    /// Fetches releases from GitHub or web feeds (depending on update_kind),
+    /// evaluates using the decision engine, and returns an [`UpdateCheckResult`].
     pub async fn check_for_updates(
         &mut self,
         app: &TrackedApp,
         config: &AppConfig,
         arch: SystemArchitecture,
     ) -> UpdateEngineResult<UpdateCheckResult> {
-        let releases = self
-            .github_client
-            .get_releases_async(&app.repo_owner, &app.repo_name)
-            .await
-            .map_err(UpdateEngineError::GitHub)?;
+        let releases = if app.update_kind == appwatch_core::models::UpdateKind::FeedOrWeb {
+            // Use FeedWebReleaseClient for FeedOrWeb apps
+            let url = app
+                .feed_or_web_url
+                .as_ref()
+                .ok_or_else(|| UpdateEngineError::NoUpdateAvailable {
+                    app_name: app.name.clone(),
+                })?;
+
+            let custom_regex = app.web_version_regex.as_deref();
+            let download_template = app.download_url_template.as_deref();
+
+            match self
+                .feed_web_client
+                .get_latest_release(url, custom_regex, download_template)
+                .await
+            {
+                Ok(Some(release)) => vec![release],
+                Ok(None) => vec![],
+                Err(e) => {
+                    return Ok(UpdateCheckResult {
+                        app: app.clone(),
+                        status: UpdateStatus::Error,
+                        new_release: None,
+                        chosen_asset: None,
+                        detail: Some(format!("Feed/web fetch failed: {}", e)),
+                        strategy: app.strategy,
+                    });
+                }
+            }
+        } else {
+            // Use GitHub client for other app types
+            self.github_client
+                .get_releases_async(&app.repo_owner, &app.repo_name)
+                .await
+                .map_err(UpdateEngineError::GitHub)?
+        };
 
         if releases.is_empty() {
             return Ok(UpdateCheckResult {

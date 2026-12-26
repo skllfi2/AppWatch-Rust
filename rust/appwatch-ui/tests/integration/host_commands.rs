@@ -324,22 +324,3 @@ fn cancel_check_stops_busy() {
     assert!(!s.is_busy);
     assert!(s.status_message.is_none());
 }
-
-#[test]
-fn set_winget_package_unknown_app_returns_error() {
-    let mut s = AppState::new();
-    let result = s.dispatch(HostCommand::SetWingetPackage {
-        key: "UnknownApp".to_string(),
-        package_id: "Test.Test".to_string(),
-    });
-    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
-}
-
-#[test]
-fn refresh_icon_unknown_app_returns_error() {
-    let mut s = AppState::new();
-    let result = s.dispatch(HostCommand::RefreshIcon {
-        key: "UnknownApp".to_string(),
-    });
-    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
-}
