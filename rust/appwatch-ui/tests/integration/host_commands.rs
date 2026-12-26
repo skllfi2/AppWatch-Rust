@@ -287,3 +287,59 @@ fn update_app_sets_busy() {
     assert!(matches!(result, appwatch_ui::CommandResult::Ok));
     assert!(s.is_busy);
 }
+
+#[test]
+fn install_app_unknown_app_returns_error() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::InstallApp {
+        key: "UnknownApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+}
+
+#[test]
+fn uninstall_app_unknown_app_returns_error() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::UninstallApp {
+        key: "UnknownApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+}
+
+#[test]
+fn launch_app_unknown_app_returns_error() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::LaunchApp {
+        key: "UnknownApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+}
+
+#[test]
+fn cancel_check_stops_busy() {
+    let mut s = AppState::new();
+    s.is_busy = true;
+    let result = s.dispatch(HostCommand::CancelCheck);
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+    assert!(!s.is_busy);
+    assert!(s.status_message.is_none());
+}
+
+#[test]
+fn set_winget_package_unknown_app_returns_error() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::SetWingetPackage {
+        key: "UnknownApp".to_string(),
+        package_id: "Test.Test".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+}
+
+#[test]
+fn refresh_icon_unknown_app_returns_error() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::RefreshIcon {
+        key: "UnknownApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+}
