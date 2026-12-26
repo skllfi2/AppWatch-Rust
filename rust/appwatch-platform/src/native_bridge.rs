@@ -45,4 +45,20 @@ mod tests {
         let analyzer = PeAnalyzer::new();
         assert!(analyzer.get_version_info("nonexistent.exe").is_none());
     }
+
+    #[test]
+    fn pe_version_info_struct_has_required_fields() {
+        let info = PeVersionInfo {
+            file_version: "1.0.0.0".to_string(),
+            product_version: "1.0.0.0".to_string(),
+        };
+        assert_eq!(info.file_version, "1.0.0.0");
+        assert_eq!(info.product_version, "1.0.0.0");
+    }
+
+    #[test]
+    fn get_version_info_with_empty_path() {
+        let analyzer = PeAnalyzer::new();
+        assert!(analyzer.get_version_info("").is_none());
+    }
 }

@@ -257,4 +257,21 @@ mod tests {
         // Scan should not panic and return a Vec (possibly empty).
         let _ = apps.len();
     }
+
+    #[test]
+    fn uninstall_keys_count_is_three() {
+        assert_eq!(UNINSTALL_KEYS.len(), 3);
+    }
+
+    #[test]
+    fn installed_app_struct_has_required_fields() {
+        let app = InstalledApp {
+            name: "Test App".to_string(),
+            version: Some("1.0.0".to_string()),
+            publisher: Some("Test Publisher".to_string()),
+            install_location: Some(PathBuf::from("C:\\Program Files\\TestApp")),
+        };
+        assert_eq!(app.name, "Test App");
+        assert_eq!(app.version, Some("1.0.0".to_string()));
+    }
 }

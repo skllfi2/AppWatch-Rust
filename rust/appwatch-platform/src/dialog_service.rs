@@ -256,4 +256,26 @@ mod tests {
         assert_eq!(storage.entries.len(), 1);
         assert_eq!(storage.specs().len(), 1);
     }
+
+    #[test]
+    fn wide_empty_string_is_null_terminator_only() {
+        let w = wide("");
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0], 0);
+    }
+
+    #[test]
+    fn wide_unicode_string() {
+        let w = wide("тест");
+        // "тест" is 4 Cyrillic chars, each is 1 u16 in UTF-16, plus null terminator
+        assert_eq!(w.len(), 5);
+        assert_eq!(w.last(), Some(&0));
+    }
+
+    #[test]
+    fn filter_storage_multiple_entries() {
+        let storage = FilterStorage::parse("A|*.a|B|*.b|C|*.c");
+        assert_eq!(storage.entries.len(), 3);
+        assert_eq!(storage.specs().len(), 3);
+    }
 }
