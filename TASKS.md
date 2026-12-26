@@ -4,16 +4,19 @@ Generated from PLAN.md using spec-kit task decomposition methodology.
 
 Each task is atomic, testable, and maps to a spec-kit unit.
 
+Status markers: `[x]` done, `[~]` partial/in progress, `[ ]` not started.
+
 ## Current status (2026-12-26)
 
 Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_VS_CSHARP.md`).
 
-- **Phase 1 (Core)**: T-001 through T-012 ported; Gate 1 passed for ported modules.
-- **Phase 2 (Infra)**: T-013 through T-018 ported; Gate 2 partial — download+verify+apply integration not fully wired.
-- **Phase 3 (Platform)**: T-019 through T-025 ported; Gate 3 partial — services implemented but tray/toast not wired to UI.
-- **Phase 4 (UI)**: T-026 through T-035 ported; Gate 4 partial — headless render works for main views, but localization not fully connected, demo data in some views.
-- **Phase 4.5 (UI Lane A)**: T-042 through T-047 scaffolded; plugins not loaded by Rune host.
-- **Phase 5 (Integration/Distribution)**: T-036 through T-041 not started — end-to-end flow, packaging (win-zip only), CI/CD implemented, code signing not configured.
+- **Phase 1 (Core)**: T-001 through T-012 done; T-049 through T-055 new (missing modules)
+- **Phase 2 (Infra)**: T-013 through T-018 done/partial; T-056 through T-059 new
+- **Phase 3 (Platform)**: T-019 through T-025 done/partial; T-060 through T-061 new (UI wiring)
+- **Phase 4 (UI)**: T-026 through T-035 done/partial; T-062 through T-068 new
+- **Phase 5 (Integration/Distribution)**: T-036 through T-041 not started/partial; T-069 through T-079 new
+
+---
 
 ## Phase 1: Domain Core (Week 1-4)
 
@@ -21,6 +24,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/models.rs`
 - **Source:** `AppWatch.Core/Domain/Models/TrackedApp.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** `TrackedApp::new()` sets safe defaults; `auto_apply_consent=false`, `allow_unsigned_installer=false`, `enabled=true`, `ignore_prereleases=true`
 - **Depends on:** None
 
@@ -28,6 +32,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/models.rs`
 - **Source:** `AppWatch.Core/Domain/Models/AppConfig.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** `AppConfig::default()` has `schema_version=2`, `auto_apply_updates=false`, `release_quarantine_hours=2`
 - **Depends on:** T-001
 
@@ -35,6 +40,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/models.rs`
 - **Source:** `AppWatch.Core/Domain/Models/ReleaseInfo.cs`, `UpdateKind.cs`, `UpdateStrategy.cs`, `UpdateStatus.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** Enum serialization roundtrip
 - **Depends on:** None
 
@@ -42,6 +48,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/decision_engine.rs`
 - **Source:** `AppWatch.Core/Domain/UpdateDecisionEngine.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** up-to-date, update available, pinned, disabled, no matching asset, quarantine
 - **Depends on:** T-001, T-002, T-003
 
@@ -49,6 +56,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/policy.rs`
 - **Source:** `AppWatch.Core/Domain/UpdatePolicy.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** default off, per-app consent off, all flags on, null config/app throws
 - **Depends on:** T-001
 
@@ -56,6 +64,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/gate.rs`
 - **Source:** `AppWatch.Core/Domain/UpdateGate.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** acquire/release, double-acquire returns None, case-insensitive app key
 - **Depends on:** None
 
@@ -63,6 +72,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/trust_policy.rs`
 - **Source:** `AppWatch.Core/Domain/InstallerTrustPolicy.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** all 9 trust level + consent combinations from C# tests
 - **Depends on:** None
 
@@ -70,6 +80,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/version_parser.rs`
 - **Source:** `AppWatch.Core/Domain/VersionParser.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** various version formats, `is_newer()` comparison
 - **Depends on:** None
 
@@ -77,6 +88,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/checksum_parser.rs`
 - **Source:** `AppWatch.Core/Domain/ChecksumParser.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** GNU, BSD, single hash formats; `find_checksum_in_release_body()`; `find_companion_checksum_asset()`
 - **Depends on:** None
 
@@ -84,6 +96,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/markdown_cleaner.rs`
 - **Source:** `AppWatch.Core/Domain/MarkdownCleaner.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** headers, links, images, HTML tags, HTML entities
 - **Depends on:** None
 
@@ -91,6 +104,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/asset_content.rs`
 - **Source:** `AppWatch.Core/Domain/AssetContent.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** zip/7z/tar.gz = archive; exe/msi = single file
 - **Depends on:** None
 
@@ -98,10 +112,87 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/profile_manager.rs`
 - **Source:** `AppWatch.Core/Domain/ProfileManager.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** manifest export/import, dedupe, secrets excluded, path macro expansion
 - **Depends on:** T-001
 
 **Gate 1:** `rust-anything gate` for appwatch-core; `diff` vs C# N/N for all recorded cases
+
+---
+
+## Phase 1.1: Missing Core Modules (NEW — from diff analysis)
+
+### T-049: Port AppPaths (complete)
+- **File:** `rust/appwatch-core/src/app_paths.rs`
+- **Source:** `AppWatch.Core/Domain/AppPaths.cs`
+- **End state:** `replace`
+- **Status:** `[~]` Partial — file exists but incomplete
+- **Tests:** `%LocalAppData%\AppWatchData\{Apps,Versions,logs}`, portable mode via `portable.flag`, legacy path migration
+- **Depends on:** None
+
+### T-050: Port Preflight
+- **File:** `rust/appwatch-core/src/preflight.rs` (new)
+- **Source:** `AppWatch.Core/Domain/Preflight.cs`
+- **End state:** `add`
+- **Status:** `[ ]` Not started
+- **Tests:** `CheckDiskSpace` — sufficient/insufficient space, volume not ready
+- **Depends on:** None
+
+### T-051: Port UpdateHealthCheck
+- **File:** `rust/appwatch-core/src/update_health_check.rs` (new)
+- **Source:** `AppWatch.Core/Domain/UpdateHealthCheck.cs`
+- **End state:** `add`
+- **Status:** `[ ]` Not started
+- **Tests:** `VerifyStartupAsync` — healthy process, process exited, process did not start
+- **Depends on:** T-019 (ProcessService), T-023 (AppLauncher)
+
+### T-052: Port UpdateErrorHints
+- **File:** `rust/appwatch-core/src/update_error_hints.rs` (new)
+- **Source:** `AppWatch.Core/Domain/UpdateErrorHints.cs`
+- **End state:** `add`
+- **Status:** `[ ]` Not started
+- **Tests:** error hint generation for common failure modes
+- **Depends on:** None
+
+### T-053: Port RepositoryBlacklistFilter
+- **File:** `rust/appwatch-core/src/repository_blacklist_filter.rs` (new)
+- **Source:** `AppWatch.Core/Domain/RepositoryBlacklistFilter.cs`
+- **End state:** `add`
+- **Status:** `[ ]` Not started
+- **Tests:** blacklisted repo filtering
+- **Depends on:** None
+
+### T-054: Port PathMacroResolver
+- **File:** `rust/appwatch-core/src/path_macro_resolver.rs` (new)
+- **Source:** `AppWatch.Core/Domain/PathMacroResolver.cs`
+- **End state:** `add`
+- **Status:** `[ ]` Not started
+- **Tests:** macro expansion/contraction
+- **Depends on:** T-049
+
+### T-055: Port VersionArchive
+- **File:** `rust/appwatch-core/src/version_archive.rs` (new)
+- **Source:** `AppWatch.Core/Domain/VersionArchive.cs`
+- **End state:** `add`
+- **Status:** `[ ]` Not started
+- **Tests:** `NewestFirst` ordering, `PickPruneTargets`
+- **Depends on:** T-014 (VersionStore)
+
+### T-056: Complete AssetSelector
+- **File:** `rust/appwatch-core/src/asset_selector.rs`
+- **Source:** `AppWatch.Core/Domain/AssetSelection/AssetSelector.cs`
+- **End state:** `replace`
+- **Status:** `[~]` Partial — file exists but incomplete
+- **Tests:** asset architecture matching, platform filtering, extension priority
+- **Depends on:** T-008 (VersionParser)
+
+### T-057: Complete WingetOutputParser
+- **File:** `rust/appwatch-core/src/winget_parser.rs`
+- **Source:** `AppWatch.Core/Domain/WingetOutputParser.cs`
+- **End state:** `replace`
+- **Status:** `[~]` Partial — simplified split parser
+- **Tests:** full WinGet output parsing (columns, headers, exit codes)
+- **Depends on:** T-016
 
 ---
 
@@ -111,13 +202,15 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-infra/src/file_store.rs`
 - **Source:** `AppWatch.Infrastructure/System/FileStore.cs`
 - **End state:** `replace`
-- **Tests:** SHA-256 verification, zip extraction, path traversal protection (tag sanitization), safe_replace_file, replace_with_rollback, restore_backup
+- **Status:** `[x]` Done
+- **Tests:** SHA-256 verification, zip extraction, path traversal protection, safe_replace_file, replace_with_rollback, restore_backup
 - **Depends on:** T-001
 
 ### T-014: Port VersionStore
 - **File:** `rust/appwatch-infra/src/version_store.rs`
 - **Source:** `AppWatch.Infrastructure/System/VersionStore.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** archive backup, list newest-first, rollback, prune keeps N
 - **Depends on:** T-013
 
@@ -125,6 +218,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-infra/src/github_client.rs`
 - **Source:** `AppWatch.Infrastructure/GitHub/GitHubApiClient.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** ETag cache hit/miss, rate limit tracking, retry on failure, mirror rotation
 - **Depends on:** T-001
 
@@ -132,6 +226,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-infra/src/winget.rs`
 - **Source:** `AppWatch.Infrastructure/WingetService.cs`
 - **End state:** `bindings` (if C# shim needed)
+- **Status:** `[~]` Partial — simplified parser
 - **Tests:** `get_upgrades_async()`, `upgrade_package_async()` with progress, exit code handling
 - **Depends on:** T-001
 
@@ -139,6 +234,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-infra/src/config_store.rs`
 - **Source:** `AppWatch.Infrastructure/Config/JsonConfigStore.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** atomic write, corrupted JSON backup + default, dedupe tracked apps
 - **Depends on:** T-001
 
@@ -146,10 +242,31 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-infra/src/catalog.rs`
 - **Source:** `AppWatch.App/Catalog/CatalogService.cs`
 - **End state:** `replace`
+- **Status:** `[~]` Partial — basic merge only
 - **Tests:** merge seed+user+remote, cache hit/miss, source enable/disable/remove
 - **Depends on:** T-001, T-017
 
 **Gate 2:** `rust-anything gate` for appwatch-infra; integration test: download + verify + apply cycle
+
+---
+
+## Phase 2.1: Missing Infra Modules (NEW)
+
+### T-058: Complete UpdateEngine
+- **File:** `rust/appwatch-infra/src/update_engine.rs`
+- **Source:** `AppWatch.Infrastructure/UpdateEngine.cs`
+- **End state:** `replace`
+- **Status:** `[~]` Partial — basic structure exists
+- **Tests:** all 5 strategies, install/uninstall, process-aware stop/start, health check + rollback, journal/history integration
+- **Depends on:** T-004, T-005, T-006, T-007, T-013, T-014, T-015, T-016, T-017, T-018, T-019, T-023
+
+### T-059: Port SelfUpdateService
+- **File:** `rust/appwatch-infra/src/self_update.rs`
+- **Source:** `AppWatch.Infrastructure/SelfUpdateService.cs`
+- **End state:** `replace`
+- **Status:** `[ ]` Not started — currently stub
+- **Tests:** prepare self-update from GitHub release, verify SHA-256, extract payload
+- **Depends on:** T-015, T-013, T-058
 
 ---
 
@@ -159,6 +276,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-platform/src/process.rs`
 - **Source:** `AppWatch.Infrastructure/System/ProcessService.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** `is_running()` current process, `is_running()` non-existent, `kill()` with access-denied tolerance
 - **Depends on:** None
 
@@ -166,6 +284,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-platform/src/trust.rs`
 - **Source:** `AppWatch.Infrastructure/System/InstallerTrustService.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** Authenticode verification via WinVerifyTrust, PowerShell fallback, certificate pinning
 - **Depends on:** T-007
 
@@ -173,6 +292,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-platform/src/elevation.rs`
 - **Source:** `AppWatch.Infrastructure/System/ElevationService.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** `is_elevated()`, `run_elevated()` via ShellExecuteW "runas"
 - **Depends on:** None
 
@@ -180,13 +300,15 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-platform/src/autostart.rs`
 - **Source:** `AppWatch.Infrastructure/AutostartService.cs`
 - **End state:** `replace`
-- **Tests:** HKCU\Run read/write, enable/disable
+- **Status:** `[x]` Done
+- **Tests:** HKCU\Run read/write, enable/disable autostart
 - **Depends on:** None
 
 ### T-023: Port AppLauncher
 - **File:** `rust/appwatch-platform/src/launcher.rs`
 - **Source:** `AppWatch.Infrastructure/System/AppLauncher.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** `launch()` starts executable
 - **Depends on:** None
 
@@ -194,6 +316,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-platform/src/tray.rs`
 - **Source:** `AppWatch.App/Platform/TrayService.cs`
 - **End state:** `replace` (new implementation)
+- **Status:** `[~]` Partial — implemented but not wired to UI
 - **Tests:** tray icon visible, context menu items (show, check updates, autostart toggle, exit)
 - **Depends on:** T-021, T-022
 
@@ -201,10 +324,47 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-platform/src/notifications.rs`
 - **Source:** `AppWatch.Infrastructure/BackgroundMonitor.cs` (IToastService)
 - **End state:** `replace` (new implementation)
+- **Status:** `[~]` Partial — implemented but not wired to UI
 - **Tests:** toast shows summary count
 - **Depends on:** None
 
 **Gate 3:** Tray icon visible in system tray, context menu works, toast notifications display
+
+---
+
+## Phase 3.1: Remaining Platform Services (NEW)
+
+### T-060: Wire tray to UI
+- **File:** `rust/appwatch-ui/src/tray.rs`, `rust/appwatch-ui/src/lib.rs`
+- **Status:** `[ ]` Not started
+- **Tests:** tray show/hide main window, tray check updates triggers UpdateEngine
+- **Depends on:** T-024, T-026
+
+### T-061: Wire toast to UI
+- **File:** `rust/appwatch-ui/src/lib.rs`, `rust/appwatch-infra/src/background_monitor.rs`
+- **Status:** `[ ]` Not started
+- **Tests:** BackgroundMonitor emits toast when updates found
+- **Depends on:** T-025, T-037
+
+### T-062: Complete SoundService
+- **File:** `rust/appwatch-platform/src/sound.rs`
+- **Status:** `[~]` Stub
+- **Depends on:** None
+
+### T-063: Complete IconExtractor
+- **File:** `rust/appwatch-platform/src/icons.rs`
+- **Status:** `[~]` Stub
+- **Depends on:** None
+
+### T-064: Complete ThemeService
+- **File:** `rust/appwatch-platform/src/theme.rs`
+- **Status:** `[~]` Stub
+- **Depends on:** None
+
+### T-065: Complete ShortcutService
+- **File:** `rust/appwatch-platform/src/shortcuts.rs`
+- **Status:** `[~]` Stub
+- **Depends on:** None
 
 ---
 
@@ -214,6 +374,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/main.rs`, `lib.rs`
 - **Source:** New (Rune `rune new`)
 - **End state:** `replace`
+- **Status:** `[x]` Done
 - **Tests:** app starts, window creates, headless render produces PNG
 - **Depends on:** None
 
@@ -221,6 +382,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/theme.rs`
 - **Source:** `AppWatch.App/Styles/DesignSystem.xaml`, `Themes/Dark.xaml`, `Themes/Light.xaml`
 - **End state:** `replace`
+- **Status:** `[~]` Partial — basic theme switching
 - **Tests:** dark/light/system theme switching, color constants
 - **Depends on:** T-026
 
@@ -228,6 +390,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/localization.rs`
 - **Source:** `AppWatch.App/Localization/en.json`, `ru.json`
 - **End state:** `replace`
+- **Status:** `[~]` Partial — en/ru embedded, not all 516+516 keys, not connected to all views
 - **Tests:** language switch without restart, string lookup
 - **Depends on:** T-026
 
@@ -235,6 +398,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/views/main.rs`
 - **Source:** `AppWatch.App/Views/MainWindow.xaml(.cs)`, `AppWatch.App/ViewModels/MainViewModel.cs`
 - **End state:** `replace`
+- **Status:** `[~]` Partial — 5 of 7 navigation items
 - **Tests:** navigation between tabs, footer status summary
 - **Depends on:** T-026, T-027, T-028
 
@@ -242,6 +406,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/views/tracked_apps.rs`
 - **Source:** `AppWatch.App/Views/TrackedAppsPage.xaml(.cs)`, `AppWatch.App/ViewModels/TrackedAppItem.cs`
 - **End state:** `replace`
+- **Status:** `[~]` Partial — cards, status dot, update button; demo data
 - **Tests:** app cards, status dot, update button, filters, search
 - **Depends on:** T-029
 
@@ -249,6 +414,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/views/catalog.rs`
 - **Source:** `AppWatch.App/Views/CatalogPage.xaml(.cs)`, `AppWatch.App/ViewModels/CatalogItem.cs`
 - **End state:** `replace`
+- **Status:** `[x]` Done — 16 entries from catalog.json
 - **Tests:** catalog entries, install button, categories filter
 - **Depends on:** T-029
 
@@ -256,6 +422,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/views/winget.rs`
 - **Source:** `AppWatch.App/Views/WingetPage.xaml(.cs)`, `AppWatch.App/ViewModels/WingetItem.cs`
 - **End state:** `replace`
+- **Status:** `[~]` Partial — demo data
 - **Tests:** WinGet upgrades list, checkboxes, upgrade selected
 - **Depends on:** T-029, T-016
 
@@ -263,6 +430,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/views/settings.rs`
 - **Source:** `AppWatch.App/Views/SettingsPage.xaml(.cs)`, `AppWatch.App/ViewModels/SettingsViewModel.cs`
 - **End state:** `replace`
+- **Status:** `[~]` Partial — ~15% of original 18 settings
 - **Tests:** language, theme, auto-check, GitHub PAT, version cache
 - **Depends on:** T-029, T-017
 
@@ -270,6 +438,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/views/dialogs.rs`
 - **Source:** `AppWatch.App/Views/*.Dialog.xaml(.cs)`
 - **End state:** `replace`
+- **Status:** `[~]` Partial
 - **Tests:** dialog open/close, form submission
 - **Depends on:** T-029
 
@@ -277,10 +446,102 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/views/app_details.rs`
 - **Source:** `AppWatch.App/Views/AppDetailsDialog.xaml(.cs)`, `AppWatch.App/ViewModels/AppDetailsViewModel.cs`
 - **End state:** `replace`
+- **Status:** `[~]` Partial
 - **Tests:** release notes, version history, rollback, pin/skip
 - **Depends on:** T-029
 
 **Gate 4:** Rune headless render produces valid PNG for each view, all interactions functional
+
+---
+
+## Phase 4.1: UI Integration & Missing Features (NEW — P1 priorities)
+
+### T-066: Connect UI to real data (AppConfig / JsonConfigStore / AppPaths)
+- **File:** `rust/appwatch-ui/src/lib.rs`, `rust/appwatch-ui/src/views/*.rs`
+- **Status:** `[ ]` Not started — views use demo data
+- **Tests:** tracked_apps loaded from config, catalog from real source, settings persisted
+- **Depends on:** T-017, T-029, T-030, T-031, T-032, T-033
+
+### T-067: Full localization (en/ru, 516+516 keys)
+- **File:** `rust/appwatch-ui/assets/i18n/en.json`, `rust/appwatch-ui/assets/i18n/ru.json`
+- **Status:** `[ ]` Not started — partial keys only
+- **Tests:** all view strings lookup, language switch at runtime
+- **Depends on:** T-028
+
+### T-068: ImportFromStarsDialog
+- **File:** `rust/appwatch-ui/src/views/dialogs.rs` (new)
+- **Source:** `AppWatch.App/Views/ImportFromStarsDialog.xaml.cs`
+- **End state:** `add`
+- **Status:** `[ ]` Not started — not ported
+- **Tests:** import starred GitHub repos as catalog entries
+- **Depends on:** T-018, T-034
+
+---
+
+## Phase 4.5: UI Lane A — JS PsychoScript Plugins
+
+### T-042: Scaffold JS plugin infrastructure
+- **File:** `rust/appwatch-ui/plugins/`, `rust/appwatch-ui/Cargo.toml`
+- **Source:** OpenCode desktop `packages/desktop/plugins/` pattern
+- **End state:** `add`
+- **Status:** `[x]` Done
+- **Tests:** `rune dev` loads plugins, `plugin.toml` valid, `contract.json` defined
+- **Depends on:** T-026 (Rune app skeleton)
+
+### T-043: Migrate Add/Edit App dialog to JS plugin
+- **File:** `rust/appwatch-ui/plugins/add-edit-app/`
+- **Source:** `AppWatch.App/Views/AddEditAppDialog.xaml(.cs)`
+- **End state:** `add` (Lane A temporary bridge)
+- **Status:** `[~]` Partial
+- **Tests:** dialog opens/closes, form submission adds TrackedApp to AppState
+- **Annotation:** `// TEMPORARY: replace with native Rune element when available`
+- **Depends on:** T-042, T-029
+
+### T-044: Migrate Batch Import dialog to JS plugin
+- **File:** `rust/appwatch-ui/plugins/batch-import/`
+- **Source:** `AppWatch.App/Views/BatchImportDialog.xaml(.cs)`
+- **End state:** `add` (Lane A temporary bridge)
+- **Status:** `[~]` Partial
+- **Tests:** dialog opens, file selection, import manifest
+- **Annotation:** `// TEMPORARY: replace with native Rune element when available`
+- **Depends on:** T-042, T-029
+
+### T-045: Migrate System Scanner dialog to JS plugin
+- **File:** `rust/appwatch-ui/plugins/system-scanner/`
+- **Source:** `AppWatch.App/Views/SystemScannerDialog.xaml(.cs)`
+- **End state:** `add` (Lane A temporary bridge)
+- **Status:** `[~]` Partial
+- **Tests:** dialog opens, scan start/stop, results displayed
+- **Annotation:** `// TEMPORARY: replace with native Rune element when available`
+- **Depends on:** T-042, T-029
+
+### T-046: Migrate Settings sub-sections to JS plugins
+- **File:** `rust/appwatch-ui/plugins/settings-auto-check/`, `plugins/settings-auto-apply/`, `plugins/settings-pat/`
+- **Source:** `AppWatch.App/Views/SettingsPage.xaml(.cs)`
+- **End state:** `add` (Lane A temporary bridge)
+- **Status:** `[~]` Partial
+- **Tests:** toggle auto-check, toggle auto-apply, set PAT
+- **Annotation:** `// TEMPORARY: replace with native Rune element when available`
+- **Depends on:** T-042, T-033
+
+### T-047: Define contract.json for reusable UI primitives
+- **File:** `rust/appwatch-ui/plugins/contract.json`
+- **Source:** OpenCode desktop `crates/opencode-plugin-spec/contract.json`
+- **End state:** `add`
+- **Status:** `[x]` Done
+- **Tests:** contract validates, no engine-specific UI nodes added
+- **Depends on:** T-042
+
+### T-048: Convergence check — replace JS plugins with native Rune when available
+- **File:** `rust/appwatch-ui/plugins/*`, `rust/appwatch-ui/src/views/*.rs`
+- **Source:** Rune dev branch releases
+- **End state:** `replace` (remove JS plugin, add native Rust)
+- **Status:** `[ ]` Not started
+- **Tests:** native Rune view renders identically to JS plugin, plugin removed
+- **Trigger:** Automation detects Rune/OpenCode desktop update with native equivalent
+- **Depends on:** T-043 through T-047
+
+**Gate 4.5:** JS plugins load in `rune dev`, all dialogs functional, each has TEMPORARY annotation; convergence removes plugin when native Rune element available
 
 ---
 
@@ -290,13 +551,15 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-ui/src/main.rs` + integration tests
 - **Source:** `AppWatch.Infrastructure/UpdateEngine.cs`
 - **End state:** `replace`
+- **Status:** `[ ]` Not started
 - **Tests:** check → download → verify SHA-256 → apply (portable replace), rollback on health-check failure
-- **Depends on:** All T-001 through T-035
+- **Depends on:** All T-001 through T-035, T-058
 
 ### T-037: Background check cycle
 - **File:** `rust/appwatch-infra/src/background_monitor.rs`
 - **Source:** `AppWatch.Infrastructure/BackgroundMonitor.cs`
 - **End state:** `replace`
+- **Status:** `[~]` Partial — basic scheduled check
 - **Tests:** scheduled check, rate-limit aware, toast on updates found
 - **Depends on:** T-015, T-025
 
@@ -304,6 +567,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `scripts/package.ps1`, `rune.toml`
 - **Source:** New
 - **End state:** `replace`
+- **Status:** `[~]` Partial — win-zip x64 built, MSIX not built
 - **Tests:** `rune bundle` produces standalone Windows executable
 - **Depends on:** T-036
 
@@ -311,6 +575,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `scripts/sign.ps1`
 - **Source:** New (Authenticode)
 - **End state:** `replace`
+- **Status:** `[ ]` Not started — requires PFX/signtool
 - **Tests:** release binary signed
 - **Depends on:** T-038
 
@@ -318,6 +583,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `.github/workflows/ci.yml`
 - **Source:** `AppWatch/.github/workflows/ci.yml`
 - **End state:** `replace`
+- **Status:** `[x]` Done — check, test, clippy, fmt, rune bundle
 - **Tests:** build → test → bundle → release in CI
 - **Depends on:** T-038
 
@@ -325,66 +591,51 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `docs/`
 - **Source:** `AppWatch/DESIGN.md`, `ROADMAP_AND_POSITIONING.md`
 - **End state:** `replace`
+- **Status:** `[~]` Partial — SPEC, PLAN, TASKS, ARCHITECTURE, MIGRATION, DIFF_VS_CSHARP updated
 - **Tests:** N/A (documentation review)
 - **Depends on:** All
 
+**Gate 5:** All waves converged, app passes all quality gates
+
 ---
-## Phase 4.5: UI Lane A — JS PsychoScript Plugins
 
-### T-042: Scaffold JS plugin infrastructure
-- **File:** `rust/appwatch-ui/plugins/`, `rust/appwatch-ui/Cargo.toml`
-- **Source:** OpenCode desktop `packages/desktop/plugins/` pattern
-- **End state:** `add`
-- **Tests:** `rune dev` loads plugins, `plugin.toml` valid, `contract.json` defined
-- **Depends on:** T-026 (Rune app skeleton)
+## Phase 5.1: Security Hardening (NEW — P3)
 
-### T-043: Migrate Add/Edit App dialog to JS plugin
-- **File:** `rust/appwatch-ui/plugins/add-edit-app/`
-- **Source:** `AppWatch.App/Views/AddEditAppDialog.xaml(.cs)`
-- **End state:** `add` (Lane A temporary bridge)
-- **Tests:** dialog opens/closes, form submission adds TrackedApp to AppState
-- **Annotation:** `// TEMPORARY: replace with native Rune element when available`
-- **Depends on:** T-042, T-029
+### T-069: WinVerifyTrust / DPAPI directly (no PowerShell)
+- **File:** `rust/appwatch-platform/src/trust.rs`, `rust/appwatch-core/src/models.rs`
+- **Status:** `[ ]` Not started — currently PowerShell wrappers
+- **Tests:** Authenticode verification via native WinVerifyTrust, DPAPI encrypt/decrypt
+- **Depends on:** T-007, T-020
 
-### T-044: Migrate Batch Import dialog to JS plugin
-- **File:** `rust/appwatch-ui/plugins/batch-import/`
-- **Source:** `AppWatch.App/Views/BatchImportDialog.xaml(.cs)`
-- **End state:** `add` (Lane A temporary bridge)
-- **Tests:** dialog opens, file selection, import manifest
-- **Annotation:** `// TEMPORARY: replace with native Rune element when available`
-- **Depends on:** T-042, T-029
+### T-070: Release quarantine + repository blacklist
+- **File:** `rust/appwatch-core/src/` (new modules)
+- **Status:** `[ ]` Not started
+- **Tests:** quarantined release blocked, blacklisted repo filtered
+- **Depends on:** T-050, T-053
 
-### T-045: Migrate System Scanner dialog to JS plugin
-- **File:** `rust/appwatch-ui/plugins/system-scanner/`
-- **Source:** `AppWatch.App/Views/SystemScannerDialog.xaml(.cs)`
-- **End state:** `add` (Lane A temporary bridge)
-- **Tests:** dialog opens, scan start/stop, results displayed
-- **Annotation:** `// TEMPORARY: replace with native Rune element when available`
-- **Depends on:** T-042, T-029
+### T-071: VirusTotal integration
+- **File:** `rust/appwatch-core/src/virus_total_client.rs` (new)
+- **Source:** `AppWatch.Core/Domain/VirusTotalClient.cs`
+- **Status:** `[ ]` Not started
+- **Tests:** file scan submission, result retrieval
+- **Depends on:** T-013 (FileStore)
 
-### T-046: Migrate Settings sub-sections to JS plugins
-- **File:** `rust/appwatch-ui/plugins/settings-auto-check/`, `plugins/settings-auto-apply/`, `plugins/settings-pat/`
-- **Source:** `AppWatch.App/Views/SettingsPage.xaml(.cs)`
-- **End state:** `add` (Lane A temporary bridge)
-- **Tests:** toggle auto-check, toggle auto-apply, set PAT
-- **Annotation:** `// TEMPORARY: replace with native Rune element when available`
-- **Depends on:** T-042, T-033
+### T-072: Portable mode (`portable.flag`)
+- **File:** `rust/appwatch-core/src/app_paths.rs`
+- **Status:** `[ ]` Not started — part of T-049
+- **Tests:** portable.flag detection, DataRoot redirection
+- **Depends on:** T-049
 
-### T-047: Define contract.json for reusable UI primitives
-- **File:** `rust/appwatch-ui/plugins/contract.json`
-- **Source:** OpenCode desktop `crates/opencode-plugin-spec/contract.json`
-- **End state:** `add`
-- **Tests:** contract validates, no engine-specific UI nodes added
-- **Depends on:** T-042
+---
 
-### T-048: Convergence check — replace JS plugins with native Rune when available
-- **File:** `rust/appwatch-ui/plugins/*`, `rust/appwatch-ui/src/views/*.rs`
-- **Source:** Rune dev branch releases
-- **End state:** `replace` (remove JS plugin, add native Rust)
-- **Tests:** native Rune view renders identically to JS plugin, plugin removed
-- **Trigger:** Automation detects Rune/OpenCode desktop update with native equivalent
-- **Depends on:** T-043 through T-047
+## Final Gate
 
-**Gate 4.5:** JS plugins load in `rune dev`, all dialogs functional, each has TEMPORARY annotation; convergence removes plugin when native Rune element available
-
-**Final Gate:** All waves converged, app passes all quality gates
+All waves converged, app passes all quality gates:
+- `cargo build --release` with zero warnings
+- `cargo test` passes all tests (~500+ cases target, currently 120)
+- `rust-anything gate` passes for each ported module
+- `diff` vs C# shows N/N matching behavior for recorded cases
+- Rune headless render produces valid PNG for each view
+- App can check for updates, download, verify SHA-256, and apply (portable replace)
+- App can show system tray icon and context menu
+- App can show Windows toast notification
