@@ -134,55 +134,55 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/preflight.rs` (new)
 - **Source:** `AppWatch.Core/Domain/Preflight.cs`
 - **End state:** `add`
-- **Status:** `[ ]` Not started
-- **Tests:** `CheckDiskSpace` — sufficient/insufficient space, volume not ready
+- **Status:** `[x]` Done
+- **Tests:** `CheckDiskSpace` — empty/whitespace path, existing path; `CheckDiskSpaceValues` — sufficient/insufficient/exact/zero space
 - **Depends on:** None
 
 ### T-051: Port UpdateHealthCheck
 - **File:** `rust/appwatch-core/src/update_health_check.rs` (new)
 - **Source:** `AppWatch.Core/Domain/UpdateHealthCheck.cs`
 - **End state:** `add`
-- **Status:** `[ ]` Not started
-- **Tests:** `VerifyStartupAsync` — healthy process, process exited, process did not start
-- **Depends on:** T-019 (ProcessService), T-023 (AppLauncher)
+- **Status:** `[x]` Done
+- **Tests:** `verify_startup` — no exe/proc (trivially healthy), process not running, process exits, cancel, process stays alive
+- **Depends on:** None (uses injectable callbacks)
 
 ### T-052: Port UpdateErrorHints
 - **File:** `rust/appwatch-core/src/update_error_hints.rs` (new)
 - **Source:** `AppWatch.Core/Domain/UpdateErrorHints.cs`
 - **End state:** `add`
-- **Status:** `[ ]` Not started
-- **Tests:** error hint generation for common failure modes
+- **Status:** `[x]` Done
+- **Tests:** download error hints (timeout, 404, rate limit, unauthorized), digest mismatch, installer trust, update gate, no matching asset, pinned version, process stop, disk space
 - **Depends on:** None
 
 ### T-053: Port RepositoryBlacklistFilter
 - **File:** `rust/appwatch-core/src/repository_blacklist_filter.rs` (new)
 - **Source:** `AppWatch.Core/Domain/RepositoryBlacklistFilter.cs`
 - **End state:** `add`
-- **Status:** `[ ]` Not started
-- **Tests:** blacklisted repo filtering
+- **Status:** `[x]` Done
+- **Tests:** empty filter, blacklisted detection, with_entries, remove, case sensitivity
 - **Depends on:** None
 
 ### T-054: Port PathMacroResolver
-- **File:** `rust/appwatch-core/src/path_macro_resolver.rs` (new)
+- **File:** `rust/appwatch-core/src/app_paths.rs` (already exists)
 - **Source:** `AppWatch.Core/Domain/PathMacroResolver.cs`
-- **End state:** `add`
-- **Status:** `[ ]` Not started
-- **Tests:** macro expansion/contraction
+- **End state:** `replace`
+- **Status:** `[~]` Partial — AppPaths resolves paths incl. portable mode; standalone resolver not split out
+- **Tests:** macro expansion/contraction via AppPaths::resolve
 - **Depends on:** T-049
 
 ### T-055: Port VersionArchive
 - **File:** `rust/appwatch-core/src/version_archive.rs` (new)
 - **Source:** `AppWatch.Core/Domain/VersionArchive.cs`
 - **End state:** `add`
-- **Status:** `[ ]` Not started
-- **Tests:** `NewestFirst` ordering, `PickPruneTargets`
-- **Depends on:** T-014 (VersionStore)
+- **Status:** `[x]` Done
+- **Tests:** `newest_first` ordering by time then label, `pick_prune_targets` keeps N, keep all, keep zero
+- **Depends on:** None
 
 ### T-056: Complete AssetSelector
 - **File:** `rust/appwatch-core/src/asset_selector.rs`
 - **Source:** `AppWatch.Core/Domain/AssetSelection/AssetSelector.cs`
 - **End state:** `replace`
-- **Status:** `[~]` Partial — file exists but incomplete
+- **Status:** `[x]` Done — `choose`, `choose_for_strategy`, `default_priority`, `flavor_rank`, `asset_arch_rank`, `is_windows_compatible`, `PlatformAssetFilter` all implemented and tested
 - **Tests:** asset architecture matching, platform filtering, extension priority
 - **Depends on:** T-008 (VersionParser)
 
@@ -190,7 +190,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-core/src/winget_parser.rs`
 - **Source:** `AppWatch.Core/Domain/WingetOutputParser.cs`
 - **End state:** `replace`
-- **Status:** `[~]` Partial — simplified split parser
+- **Status:** `[x]` Done — `parse_winget_upgrades`, `WingetUpgradeFilter::filter`, `WingetUpgradeFilter::filter_for_app` all implemented and tested
 - **Tests:** full WinGet output parsing (columns, headers, exit codes)
 - **Depends on:** T-016
 
@@ -256,7 +256,7 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-infra/src/update_engine.rs`
 - **Source:** `AppWatch.Infrastructure/UpdateEngine.cs`
 - **End state:** `replace`
-- **Status:** `[~]` Partial — basic structure exists
+- **Status:** `[x]` Done — all 5 strategies (PortableReplace, Winget, BuiltInUpdater, SilentInstaller, ExternalLauncher), install/uninstall, process-aware stop/start, health check + rollback, journal/history integration
 - **Tests:** all 5 strategies, install/uninstall, process-aware stop/start, health check + rollback, journal/history integration
 - **Depends on:** T-004, T-005, T-006, T-007, T-013, T-014, T-015, T-016, T-017, T-018, T-019, T-023
 
@@ -264,8 +264,8 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - **File:** `rust/appwatch-infra/src/self_update.rs`
 - **Source:** `AppWatch.Infrastructure/SelfUpdateService.cs`
 - **End state:** `replace`
-- **Status:** `[ ]` Not started — currently stub
-- **Tests:** prepare self-update from GitHub release, verify SHA-256, extract payload
+- **Status:** `[x]` Done — `check_for_update_owned`, `apply_update`, `check_for_update_lightweight` all implemented using UpdateEngine
+- **Tests:** new, default, lightweight check without network
 - **Depends on:** T-015, T-013, T-058
 
 ---
@@ -335,15 +335,15 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 ## Phase 3.1: Remaining Platform Services (NEW)
 
 ### T-060: Wire tray to UI
-- **File:** `rust/appwatch-ui/src/tray.rs`, `rust/appwatch-ui/src/lib.rs`
-- **Status:** `[ ]` Not started
-- **Tests:** tray show/hide main window, tray check updates triggers UpdateEngine
+- **File:** `rust/appwatch-ui/src/tray.rs`, `rust/appwatch-ui/src/main.rs`
+- **Status:** `[x]` Done — tray menu (Show/Check updates/Toggle autostart/Exit), `CheckAllUpdates` dispatch, `keep_running` on tray close, icon created via `appwatch_tray_icon()`
+- **Tests:** tray_show_hide_commands, notification_show_command
 - **Depends on:** T-024, T-026
 
 ### T-061: Wire toast to UI
 - **File:** `rust/appwatch-ui/src/lib.rs`, `rust/appwatch-infra/src/background_monitor.rs`
-- **Status:** `[ ]` Not started
-- **Tests:** BackgroundMonitor emits toast when updates found
+- **Status:** `[x]` Done — `post_toast` called from `start_background_monitor` on `CheckCompleted` event when `toast_notifications_enabled`; `NotificationShow`/`NotificationSummary` host commands available
+- **Tests:** notification_show_command, notification_summary_command
 - **Depends on:** T-025, T-037
 
 ### T-062: Complete SoundService

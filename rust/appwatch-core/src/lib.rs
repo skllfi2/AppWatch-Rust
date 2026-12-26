@@ -17,8 +17,18 @@
 //! - asset_selector: AssetSelector, PlatformAssetFilter, asset_arch_rank
 //! - version_detector: VersionDetector, SystemVersionResolver
 //! - winget_parser: WingetOutputParser, WingetUpgradeFilter
+//! - preflight: Preflight — disk-space guard before update application
+//! - update_health_check: UpdateHealthCheck — post-install health verification
+//! - update_error_hints: UpdateErrorHints — human-readable error hints
+//! - repository_blacklist_filter: RepositoryBlacklistFilter — blocklisted repos
+//! - version_archive: VersionArchive — archived version pruning policy
 
 pub mod app_paths;
+pub mod preflight;
+pub mod update_health_check;
+pub mod update_error_hints;
+pub mod repository_blacklist_filter;
+pub mod version_archive;
 pub mod asset_content;
 pub mod asset_selector;
 pub mod checksum_parser;
