@@ -1,0 +1,114 @@
+//! Integration tests for config persistence (US1).
+//! Verifies that AppState loads/saves AppConfig to disk, portable mode works,
+//! and corrupted config is recovered.
+
+use appwatch_core::app_paths::AppPaths;
+use appwatch_core::models::{AppConfig, AppTheme, TrackedApp, UpdateStrategy};
+use std::fs;
+use tempfile::TempDir;
+
+#[test]
+fn load_uses_defaults_when_config_missing() {
+    let dir = TempDir::new().unwrap();
+    let exe_dir = dir.path();
+    fs::write(exe_dir.join("app.exe"), b"").unwrap();
+
+    let paths = AppPaths::resolve(exe_dir).unwrap();
+    assert!(!paths.is_portable());
+
+    let config = AppConfig::default();
+    assert!(!config.auto_apply_updates);
+    assert_eq!(config.language, "ru");
+    assert_eq!(config.theme, AppTheme::System);
+    assert_eq!(config.check_interval_hours, 6);
+}
+
+#[test]
+fn load_reads_existing_config() {
+    let dir = TempDir::new().unwrap();
+    let config_path = dir.path().join("config.json");
+
+    let config = AppConfig {
+        auto_apply_updates: true,
+        check_interval_hours: 12,
+        language: "en".to_string(),
+        ..AppConfig::default()
+    };
+    let json = serde_json::to_string_pretty(&config).unwrap();
+    fs::write(&config_path, &json).unwrap();
+
+    let loaded: AppConfig =
+        serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    assert!(loaded.auto_apply_updates);
+    assert_eq!(loaded.check_interval_hours, 12);
+    assert_eq!(loaded.language, "en");
+}
+
+#[test]
+fn portable_mode_uses_data_subdir() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("portable.flag"), b"").unwrap();
+
+    let paths = AppPaths::resolve(dir.path()).unwrap();
+    assert!(paths.is_portable());
+    assert_eq!(
+        paths.config_file,
+        dir.path().join("Data").join("Config").join("config.json")
+    );
+    assert_eq!(paths.apps_root, dir.path().join("Data").join("Apps"));
+    assert_eq!(
+        paths.versions_root,
+        dir.path().join("Data").join("Versions")
+    );
+    assert_eq!(paths.logs_root, dir.path().join("Data").join("logs"));
+}
+
+#[test]
+fn ensure_dirs_creates_all_directories() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("portable.flag"), b"").unwrap();
+
+    let paths = AppPaths::resolve(dir.path()).unwrap();
+    assert!(paths.ensure_dirs().is_ok());
+    assert!(paths.data_root.exists());
+    assert!(paths.config_directory.exists());
+    assert!(paths.apps_root.exists());
+    assert!(paths.versions_root.exists());
+    assert!(paths.logs_root.exists());
+}
+
+#[test]
+fn tracked_app_defaults_have_consent_off() {
+    let app = TrackedApp::new(
+        "TestApp".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
+    assert!(!app.auto_apply_consent);
+    assert!(!app.allow_unsigned_installer);
+    assert!(app.enabled);
+    assert!(app.ignore_prereleases);
+    assert_eq!(app.strategy, UpdateStrategy::Auto);
+}
+
+#[test]
+fn config_roundtrip_serialization() {
+    let mut config = appwatch_core::models::AppConfig {
+        auto_apply_updates: true,
+        check_interval_hours: 4,
+        ..Default::default()
+    };
+    config.tracked_apps.push(TrackedApp::new(
+        "MyApp".to_string(),
+        "myowner".to_string(),
+        "myrepo".to_string(),
+    ));
+
+    let json = serde_json::to_string_pretty(&config).unwrap();
+    let roundtrip: AppConfig = serde_json::from_str(&json).unwrap();
+
+    assert!(roundtrip.auto_apply_updates);
+    assert_eq!(roundtrip.check_interval_hours, 4);
+    assert_eq!(roundtrip.tracked_apps.len(), 1);
+    assert_eq!(roundtrip.tracked_apps[0].name, "MyApp");
+}

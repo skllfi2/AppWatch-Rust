@@ -1,0 +1,3919 @@
+//! AppWatch UI — Rune-based port of AppWatch.App (WinUI 3 replacement).
+//! Wave 4: Rune UI implementation.
+//!
+//! `AppState` now owns the real configuration (`AppConfig` via `JsonConfigStore`),
+//! resolved `AppPaths`, update history and journal, and dispatches host commands
+//! that persist to disk. Views no longer use demo/mock data.
+//!
+//! Real service wiring: `appwatch-infra` and `appwatch-platform` services are
+//! stored behind `Arc<Mutex<...>>` so they can be accessed from async dispatch
+//! closures without cloning the whole `AppState`.
+
+use appwatch_core::{
+    app_paths::AppPaths,
+    models::{
+        AppCategory, AppConfig, AppTheme, SystemArchitecture, TrackedApp, UpdateCheckResult,
+        UpdateHistoryEntry, UpdateKind, UpdateStatus, UpdateStrategy,
+    },
+};
+use appwatch_infra::{
+    background_monitor::BackgroundMonitor,
+    catalog::CatalogService,
+    file_store::FileStore,
+    github_client::GitHubClient,
+    update_engine::{ApplyResult, UpdateEngine},
+    update_history_store::UpdateHistoryStore,
+    version_store::VersionStore,
+    winget::WingetService,
+};
+#[cfg(windows)]
+use appwatch_platform::{
+    autostart::AutostartService, dialog_service::DialogService, icons::IconExtractor,
+    launcher::AppLauncher, process::ProcessService, shortcuts::ShortcutService,
+    sound::SoundService, system_scanner::SystemScanner, theme::ThemeService,
+    trust::InstallerTrustService,
+};
+use rune::{AppHandle, Cx, El, TextEdit, col, text};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::Mutex as AsyncMutex;
+
+pub mod components;
+pub mod localization;
+pub mod main_state;
+pub mod settings_state;
+pub mod theme;
+pub mod tray;
+pub mod views;
+
+pub use localization::{Language, Localization};
+pub use theme::Theme;
+
+// Re-export journal store types from infra for use in progress tracking.
+#[cfg(windows)]
+pub use appwatch_infra::update_journal_store::{PendingUpdate, UpdateJournalStore, UpdateStage};
+#[cfg(not(windows))]
+pub use appwatch_infra::update_journal_store::{PendingUpdate, UpdateJournalStore, UpdateStage};
+
+/// Progress of an update operation for UI display.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpdateProgress {
+    /// App key (name) being updated.
+    pub key: String,
+    /// Current stage of the operation.
+    pub stage: UpdateStage,
+    /// Completion fraction (0.0 ..= 1.0).
+    pub fraction: f32,
+}
+
+/// Embedded localization dictionaries (compiled in from JSON assets).
+pub(crate) const EN_JSON: &str = include_str!("../assets/i18n/en.json");
+pub(crate) const RU_JSON: &str = include_str!("../assets/i18n/ru.json");
+
+/// Catalog entry shown in the catalog view.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogEntry {
+    pub name: String,
+    pub description: String,
+    pub package_id: String,
+    pub current_version: Option<String>,
+    pub latest_version: Option<String>,
+    #[serde(default)]
+    pub repo_owner: String,
+    #[serde(default)]
+    pub repo_name: String,
+    /// Raw category key from the catalog JSON ("utility", "development", ...).
+    #[serde(default)]
+    pub category: String,
+    /// Source id: "seed", "user" or "remote:<name>".
+    #[serde(default)]
+    pub source: String,
+    /// Raw update kind key from the catalog JSON ("installer", "portable_zip", ...).
+    #[serde(default)]
+    pub update_kind: String,
+    #[serde(default)]
+    pub executable_name: Option<String>,
+    #[serde(default)]
+    pub process_name: Option<String>,
+    #[serde(default)]
+    pub ignore_prereleases: bool,
+    #[serde(default)]
+    pub winget_package_id: Option<String>,
+}
+
+/// Map a raw catalog category key to [`AppCategory`].
+pub fn category_from_key(key: &str) -> AppCategory {
+    match key.trim().to_ascii_lowercase().as_str() {
+        "development" | "devtools" | "dev" => AppCategory::DevToolsAndCli,
+        "ai" | "ai_and_llm" | "llm" => AppCategory::AiAndLlm,
+        "media" => AppCategory::Media,
+        "network" => AppCategory::Network,
+        "productivity" => AppCategory::Productivity,
+        "utility" | "utilities" | "system" | "security" | "system_utilities" => {
+            AppCategory::SystemUtilities
+        }
+        _ => AppCategory::Uncategorized,
+    }
+}
+
+/// Canonical category key for an [`AppCategory`].
+pub fn category_key(category: AppCategory) -> &'static str {
+    match category {
+        AppCategory::DevToolsAndCli => "development",
+        AppCategory::AiAndLlm => "ai",
+        AppCategory::SystemUtilities => "utility",
+        AppCategory::Media => "media",
+        AppCategory::Network => "network",
+        AppCategory::Productivity => "productivity",
+        AppCategory::Uncategorized => "other",
+    }
+}
+
+/// Map a raw catalog update-kind key to [`UpdateKind`].
+pub fn update_kind_from_key(key: &str) -> UpdateKind {
+    match key.trim().to_ascii_lowercase().as_str() {
+        "portable_exe" | "portableexe" | "exe" => UpdateKind::PortableExe,
+        "installer" | "msi" | "inno" | "nsis" => UpdateKind::Installer,
+        "winget" | "wingetpackage" => UpdateKind::WingetPackage,
+        "external" | "externallauncher" => UpdateKind::External,
+        "feed" | "feedorweb" | "web" => UpdateKind::FeedOrWeb,
+        _ => UpdateKind::PortableZip,
+    }
+}
+
+/// Canonical catalog key for an [`UpdateKind`].
+pub fn update_kind_key(kind: UpdateKind) -> &'static str {
+    match kind {
+        UpdateKind::PortableZip => "portable_zip",
+        UpdateKind::PortableExe => "portable_exe",
+        UpdateKind::Installer => "installer",
+        UpdateKind::WingetPackage => "winget",
+        UpdateKind::External => "external",
+        UpdateKind::FeedOrWeb => "feed",
+    }
+}
+
+/// Parse a catalog JSON document (`{ "entries": [ ... ] }`) into UI catalog entries.
+pub fn parse_catalog_json(json: &str, source: &str) -> Vec<CatalogEntry> {
+    let Ok(doc) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    let Some(entries) = doc.get("entries").and_then(|e| e.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        let Some(name) = entry.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        let owner = entry
+            .get("repoOwner")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let repo = entry
+            .get("repoName")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let winget = entry
+            .get("wingetPackageId")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        let package_id = if owner.is_empty() && repo.is_empty() {
+            winget.clone().unwrap_or_else(|| name.to_string())
+        } else {
+            format!("{owner}/{repo}")
+        };
+        out.push(CatalogEntry {
+            name: name.to_string(),
+            description: entry
+                .get("description")
+                .and_then(|d| d.as_str())
+                .unwrap_or("")
+                .to_string(),
+            package_id,
+            current_version: None,
+            latest_version: None,
+            repo_owner: owner,
+            repo_name: repo,
+            category: entry
+                .get("category")
+                .and_then(|c| c.as_str())
+                .unwrap_or("other")
+                .to_string(),
+            source: source.to_string(),
+            update_kind: entry
+                .get("updateKind")
+                .and_then(|c| c.as_str())
+                .unwrap_or("portable_zip")
+                .to_string(),
+            executable_name: entry
+                .get("executableName")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            process_name: entry
+                .get("processName")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string()),
+            ignore_prereleases: entry
+                .get("ignorePreReleases")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true),
+            winget_package_id: winget,
+        });
+    }
+    out
+}
+
+/// Convert a UI catalog entry into the infra catalog entry stored in `CatalogService`.
+pub fn catalog_entry_to_infra(entry: &CatalogEntry) -> appwatch_infra::catalog::CatalogEntry {
+    let (owner, repo) = if entry.repo_owner.is_empty() && entry.repo_name.is_empty() {
+        entry
+            .package_id
+            .split_once('/')
+            .unwrap_or(("", entry.package_id.as_str()))
+    } else {
+        (entry.repo_owner.as_str(), entry.repo_name.as_str())
+    };
+    appwatch_infra::catalog::CatalogEntry {
+        name: entry.name.clone(),
+        repo_owner: owner.to_string(),
+        repo_name: repo.to_string(),
+        description: if entry.description.is_empty() {
+            None
+        } else {
+            Some(entry.description.clone())
+        },
+        category: category_from_key(&entry.category),
+        source: entry.source.clone(),
+        update_kind: update_kind_from_key(&entry.update_kind),
+        strategy: UpdateStrategy::Auto,
+        winget_package_id: entry.winget_package_id.clone(),
+    }
+}
+
+/// Convert an infra catalog entry back into the UI representation.
+pub fn infra_to_catalog_entry(e: &appwatch_infra::catalog::CatalogEntry) -> CatalogEntry {
+    let package_id = if e.repo_owner.is_empty() && e.repo_name.is_empty() {
+        e.winget_package_id
+            .clone()
+            .unwrap_or_else(|| e.name.clone())
+    } else {
+        format!("{}/{}", e.repo_owner, e.repo_name)
+    };
+    CatalogEntry {
+        name: e.name.clone(),
+        description: e.description.clone().unwrap_or_default(),
+        package_id,
+        current_version: None,
+        latest_version: None,
+        repo_owner: e.repo_owner.clone(),
+        repo_name: e.repo_name.clone(),
+        category: category_key(e.category).to_string(),
+        source: e.source.clone(),
+        update_kind: update_kind_key(e.update_kind).to_string(),
+        executable_name: None,
+        process_name: None,
+        ignore_prereleases: true,
+        winget_package_id: e.winget_package_id.clone(),
+    }
+}
+
+/// Filter applied to the tracked apps list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TrackedFilter {
+    #[default]
+    All,
+    Updates,
+    Errors,
+    UpToDate,
+    Disabled,
+}
+
+/// Sort order for the tracked apps list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortMode {
+    #[default]
+    Name,
+    Status,
+    Source,
+    Category,
+}
+
+/// Filter applied to the update history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HistoryFilter {
+    #[default]
+    All,
+    Errors,
+    Success,
+}
+
+/// Which modal dialog is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DialogKind {
+    AddEditApp,
+    BatchImport,
+    ImportFromStars,
+    Rollback,
+    SystemScan,
+    SelfUpdate,
+    AppDetails,
+    ConfirmRemove,
+    ConfirmUninstall,
+}
+
+/// State of the currently open modal dialog (form fields + context).
+#[derive(Debug, Clone)]
+pub struct DialogState {
+    pub kind: DialogKind,
+    /// Name of the app being edited (None when adding).
+    pub editing_key: Option<String>,
+    pub name: TextEdit,
+    pub owner: TextEdit,
+    pub repo: TextEdit,
+    pub description: TextEdit,
+    pub executable: TextEdit,
+    pub install_dir: TextEdit,
+    pub winget_id: TextEdit,
+    pub category: AppCategory,
+    pub update_kind: UpdateKind,
+    /// Target app for confirmation / info dialogs.
+    pub target_key: Option<String>,
+    /// Validation or action error shown inside the dialog.
+    pub error: Option<String>,
+    /// Informational text shown inside info dialogs.
+    pub message: Option<String>,
+    /// When true, saving the Add App form also adds a "user" entry to the catalog.
+    pub add_to_catalog: bool,
+}
+
+impl DialogState {
+    fn base(kind: DialogKind) -> Self {
+        Self {
+            kind,
+            editing_key: None,
+            name: TextEdit::default(),
+            owner: TextEdit::default(),
+            repo: TextEdit::default(),
+            description: TextEdit::default(),
+            executable: TextEdit::default(),
+            install_dir: TextEdit::default(),
+            winget_id: TextEdit::default(),
+            category: AppCategory::Uncategorized,
+            update_kind: UpdateKind::PortableZip,
+            target_key: None,
+            error: None,
+            message: None,
+            add_to_catalog: false,
+        }
+    }
+
+    /// Blank "add tracked app" form.
+    pub fn add_app() -> Self {
+        Self::base(DialogKind::AddEditApp)
+    }
+
+    /// Edit form pre-filled from a tracked app.
+    pub fn edit_app(app: &TrackedApp) -> Self {
+        let mut d = Self::base(DialogKind::AddEditApp);
+        d.editing_key = Some(app.name.clone());
+        d.name = TextEdit::new(app.name.clone());
+        d.owner = TextEdit::new(app.repo_owner.clone());
+        d.repo = TextEdit::new(app.repo_name.clone());
+        d.description = TextEdit::new(app.description.clone().unwrap_or_default());
+        d.executable = TextEdit::new(app.executable_name.clone().unwrap_or_default());
+        d.install_dir = TextEdit::new(app.install_directory.clone().unwrap_or_default());
+        d.winget_id = TextEdit::new(app.winget_package_id.clone().unwrap_or_default());
+        d.category = app.category;
+        d.update_kind = app.update_kind;
+        d
+    }
+
+    /// Simple confirmation / information dialog.
+    pub fn simple(kind: DialogKind, target_key: Option<String>, message: String) -> Self {
+        let mut d = Self::base(kind);
+        d.target_key = target_key;
+        d.message = Some(message);
+        d
+    }
+}
+
+/// Winget upgrade entry.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WingetUpgrade {
+    pub name: String,
+    pub package_id: String,
+    pub current_version: String,
+    pub available_version: String,
+    pub selected: bool,
+}
+
+/// Commands dispatched from the UI to the application state.
+/// Mirrors the C# `MainViewModel`/`SettingsViewModel` RelayCommands.
+#[derive(Debug, Clone)]
+pub enum HostCommand {
+    /// Tracked apps
+    AddTrackedApp {
+        app: TrackedApp,
+    },
+    EditTrackedApp {
+        key: String,
+        app: TrackedApp,
+    },
+    RemoveTrackedApp {
+        key: String,
+    },
+    CheckAppUpdates {
+        key: String,
+    },
+    CheckAllUpdates,
+    CancelCheck,
+    UpdateApp {
+        key: String,
+    },
+    UpdateAll,
+    StopUpdateAll,
+    RollbackApp {
+        key: String,
+        version: String,
+    },
+    SkipVersion {
+        key: String,
+    },
+    PinCurrent {
+        key: String,
+    },
+    /// Pin/unpin the current version (toggles `pinned_version`).
+    TogglePinVersion {
+        key: String,
+    },
+    /// Skip/unskip the current version (toggles `skipped_version`).
+    ToggleSkipVersion {
+        key: String,
+    },
+    ResetRules {
+        key: String,
+    },
+    InstallApp {
+        key: String,
+    },
+    UninstallApp {
+        key: String,
+    },
+    LaunchApp {
+        key: String,
+    },
+    CreateDesktopShortcut {
+        key: String,
+    },
+    CreateStartMenuShortcut {
+        key: String,
+    },
+    ScanSystem,
+    BatchImport,
+    ImportFromStars {
+        username: String,
+    },
+    AppDetails {
+        key: String,
+    },
+    SetViewModeCards,
+    SetViewModeCompact,
+    SetFilterAll,
+    SetFilterUpdates,
+    SetFilterErrors,
+    SetFilterUpToDate,
+    SetFilterDisabled,
+    SearchApps {
+        query: String,
+    },
+    SortByName,
+    SortByCategory,
+    SortBySource,
+    SortByStatus,
+    ResetFilters,
+
+    /// Winget
+    WingetSearch {
+        query: String,
+    },
+    WingetScan,
+    WingetSelectAll,
+    WingetDeselectAll,
+    WingetUpdateSelected,
+    WingetInstall {
+        package_id: String,
+    },
+    WingetUpgradeOne {
+        package_id: String,
+    },
+
+    /// Package tools
+    PackageToolsInstall {
+        tool: String,
+        name: String,
+    },
+    PackageToolsUpdateSelected,
+
+    /// History
+    HistoryFilterAll,
+    HistoryFilterErrors,
+    HistoryFilterSuccess,
+    HistorySearch {
+        query: String,
+    },
+    HistoryClear,
+
+    /// Catalog
+    CatalogInstall {
+        name: String,
+    },
+    CatalogAddSource {
+        name: String,
+        url: String,
+    },
+    CatalogRemoveSource {
+        name: String,
+    },
+    CatalogToggleSource {
+        name: String,
+    },
+    CatalogRefreshSource {
+        name: String,
+    },
+    CatalogClearMy,
+    CatalogImportFromStars,
+
+    /// Settings
+    SettingsLoad,
+    SettingsSave {
+        language: Option<String>,
+        theme: Option<String>,
+        auto_check_enabled: Option<bool>,
+        auto_apply_updates: Option<bool>,
+        check_interval_hours: Option<i32>,
+        install_root: Option<String>,
+        github_token: Option<String>,
+        show_onboarding: Option<bool>,
+        toast_notifications_enabled: Option<bool>,
+        sound_effects_enabled: Option<bool>,
+        auto_refresh_icons: Option<bool>,
+        autostart_enabled: Option<bool>,
+    },
+    SettingsSavePat,
+    SettingsClearPat,
+    SettingsBrowsePortableDir,
+    SettingsResetPortableDir,
+    SettingsExportApps,
+    SettingsImportApps,
+    SettingsExportFullBackup,
+    SettingsRestoreFullBackup,
+    SettingsCopyAppsList,
+    SettingsCleanTempFiles,
+    SettingsClearVersionCache,
+    SettingsRefreshIconsNow,
+    SettingsTestNotification,
+    SettingsTestSound,
+    SettingsSelfUpdateCheck,
+    SettingsSelfUpdateApply,
+    SettingsOpenDataFolder,
+    SettingsCopySystemInfo,
+
+    /// Onboarding
+    OnboardingComplete,
+    OnboardingSkip,
+
+    /// Language / theme (hot switch)
+    SetLanguage {
+        lang: Language,
+    },
+    SetTheme {
+        theme: AppTheme,
+    },
+    /// Query the current update progress for an app.
+    GetUpdateProgress {
+        key: String,
+    },
+    /// Bind a WinGet package ID to a tracked app.
+    SetWingetPackage {
+        key: String,
+        package_id: String,
+    },
+    /// Add an entry to the catalog service.
+    CatalogAddToCatalog {
+        name: String,
+        repo_owner: String,
+        repo_name: String,
+        description: Option<String>,
+        category: AppCategory,
+        source: String,
+        update_kind: UpdateKind,
+        strategy: UpdateStrategy,
+        winget_package_id: Option<String>,
+    },
+    /// Remove an entry from the catalog service.
+    CatalogRemoveFromCatalog {
+        entry_id: String,
+    },
+    /// Uninstall an external app by registry key.
+    UninstallExternal {
+        registry_key: String,
+    },
+    /// Refresh the icon for a single tracked app.
+    RefreshIcon {
+        key: String,
+    },
+    /// Show the tray icon.
+    TrayShow,
+    /// Hide the tray icon.
+    TrayHide,
+    /// Show a toast notification.
+    NotificationShow {
+        title: String,
+        body: String,
+    },
+    /// Show a summary notification about available updates.
+    NotificationSummary {
+        count: i32,
+    },
+}
+
+/// Result of a host command.
+#[derive(Debug, Clone)]
+pub enum CommandResult {
+    Ok,
+    Updated,
+    Error { message: String },
+    Data { value: String },
+}
+
+/// Shared application services — all mutable state behind `Arc<Mutex<...>>`
+/// so they can be safely accessed from async dispatch closures.
+pub struct AppServices {
+    /// Shared update engine (also used by the background monitor thread).
+    pub update_engine: Arc<AsyncMutex<UpdateEngine>>,
+    pub catalog_service: Mutex<CatalogService>,
+    pub winget_service: Mutex<WingetService>,
+    /// Mirror of the UI's tracked apps read by the background monitor.
+    pub monitor_apps: Arc<tokio::sync::Mutex<Vec<TrackedApp>>>,
+    /// Mirror of the effective config read by the background monitor.
+    pub monitor_config: Arc<tokio::sync::RwLock<AppConfig>>,
+    /// Running background monitor, if started at app startup.
+    pub monitor: Mutex<Option<Arc<BackgroundMonitor>>>,
+    /// Journal store for pending update operations.
+    pub journal_store: Arc<tokio::sync::Mutex<UpdateJournalStore>>,
+    /// Flag set by the UI to abort long-running background work.
+    pub cancel_requested: Arc<AtomicBool>,
+    #[cfg(windows)]
+    pub installer_trust: Option<Arc<Mutex<InstallerTrustService>>>,
+    #[cfg(windows)]
+    pub process_service: Option<Arc<Mutex<ProcessService>>>,
+    #[cfg(windows)]
+    pub launcher: Option<Arc<Mutex<AppLauncher>>>,
+    #[cfg(windows)]
+    pub autostart: Option<Arc<Mutex<AutostartService>>>,
+    #[cfg(windows)]
+    pub sound: Option<Arc<Mutex<SoundService>>>,
+    #[cfg(windows)]
+    pub icons: Option<Arc<Mutex<IconExtractor>>>,
+    #[cfg(windows)]
+    pub theme_service: Option<Arc<Mutex<ThemeService>>>,
+    #[cfg(windows)]
+    pub shortcuts: Option<Arc<Mutex<ShortcutService>>>,
+}
+
+impl AppServices {
+    /// Create platform services for the given config and paths.
+    #[cfg(windows)]
+    pub fn new_windows(config: &AppConfig, paths: &AppPaths) -> Self {
+        let github_client = GitHubClient::new(config.github_token.clone());
+        let file_store = FileStore::new();
+        let version_store = VersionStore::new(paths.versions_root.clone());
+        let staging_root = paths.data_root.join("staging");
+        let _ = std::fs::create_dir_all(&staging_root);
+
+        let update_engine = UpdateEngine::with_platform_services(
+            github_client,
+            file_store,
+            version_store,
+            staging_root.clone(),
+            ProcessService::new(),
+            AppLauncher::new(),
+            InstallerTrustService::new(),
+        );
+
+        let mut catalog = CatalogService::new();
+        catalog.add_seed_source("seed");
+        catalog.add_user_source();
+        catalog.merge_from_config(config);
+
+        Self {
+            update_engine: Arc::new(AsyncMutex::new(update_engine)),
+            catalog_service: Mutex::new(catalog),
+            winget_service: Mutex::new(WingetService::new()),
+            monitor_apps: Arc::new(tokio::sync::Mutex::new(config.tracked_apps.clone())),
+            monitor_config: Arc::new(tokio::sync::RwLock::new(config.clone())),
+            monitor: Mutex::new(None),
+            cancel_requested: Arc::new(AtomicBool::new(false)),
+            installer_trust: Some(Arc::new(Mutex::new(InstallerTrustService::new()))),
+            process_service: Some(Arc::new(Mutex::new(ProcessService::new()))),
+            launcher: Some(Arc::new(Mutex::new(AppLauncher::new()))),
+            autostart: Some(Arc::new(Mutex::new(AutostartService::new()))),
+            sound: Some(Arc::new(Mutex::new(SoundService::new()))),
+            icons: Some(Arc::new(Mutex::new(IconExtractor::new()))),
+            theme_service: Some(Arc::new(Mutex::new(ThemeService::new()))),
+            shortcuts: Some(Arc::new(Mutex::new(ShortcutService::new()))),
+            journal_store: Arc::new(tokio::sync::Mutex::new(UpdateJournalStore::new(
+                paths.data_root.join("journal.json"),
+            ))),
+        }
+    }
+
+    /// Create platform services for non-Windows platforms (stub).
+    #[cfg(not(windows))]
+    pub fn new_platform(_config: &AppConfig, _paths: &AppPaths) -> Self {
+        let github_client = GitHubClient::new(None);
+        let file_store = FileStore::new();
+        let version_store = VersionStore::new(PathBuf::new());
+        let staging_root = PathBuf::new();
+        let _ = std::fs::create_dir_all(&staging_root);
+
+        let update_engine =
+            UpdateEngine::new(github_client, file_store, version_store, staging_root);
+
+        let mut catalog = CatalogService::new();
+        catalog.add_seed_source("seed");
+        catalog.add_user_source();
+        catalog.merge_from_config(config);
+
+        Self {
+            update_engine: Arc::new(AsyncMutex::new(update_engine)),
+            catalog_service: Mutex::new(catalog),
+            winget_service: Mutex::new(WingetService::new()),
+            monitor_apps: Arc::new(tokio::sync::Mutex::new(config.tracked_apps.clone())),
+            monitor_config: Arc::new(tokio::sync::RwLock::new(config.clone())),
+            monitor: Mutex::new(None),
+            cancel_requested: Arc::new(AtomicBool::new(false)),
+            installer_trust: None,
+            process_service: None,
+            launcher: None,
+            autostart: None,
+            sound: None,
+            icons: None,
+            theme_service: None,
+            shortcuts: None,
+            journal_store: Arc::new(tokio::sync::Mutex::new(UpdateJournalStore::new(
+                PathBuf::from("journal.json"),
+            ))),
+        }
+    }
+}
+
+/// Result of a background apply operation:
+/// `(updated app, apply result, new version, release notes)`.
+type AppliedApp = (TrackedApp, ApplyResult, String, Option<String>);
+
+/// Detect the host CPU architecture for release asset selection.
+fn detect_arch() -> SystemArchitecture {
+    if cfg!(target_arch = "x86_64") {
+        SystemArchitecture::X86_64
+    } else if cfg!(target_arch = "x86") {
+        SystemArchitecture::X86
+    } else if cfg!(target_arch = "aarch64") {
+        SystemArchitecture::Aarch64
+    } else if cfg!(target_arch = "arm") {
+        SystemArchitecture::Arm
+    } else {
+        SystemArchitecture::Unknown
+    }
+}
+
+/// Run a future on a fresh current-thread Tokio runtime inside a background
+/// task (off the UI thread), then deliver the result to the UI thread via
+/// `AppHandle::update`.
+fn spawn_async<T, F, Fut>(
+    handle: AppHandle<AppState>,
+    name: &'static str,
+    make_future: F,
+    done: impl FnOnce(&mut AppState, Result<T, String>) + Send + 'static,
+) where
+    T: Send + 'static,
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<T, String>>,
+{
+    let _ = rune::task::spawn(name, move || {
+        let outcome = match tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(rt) => rt.block_on(make_future()),
+            Err(e) => Err(format!("failed to start runtime: {e}")),
+        };
+        handle.update(move |s: &mut AppState, _tx| done(s, outcome));
+    });
+}
+
+/// Post a Windows toast notification (rune-notify, under the process's
+/// registered AppUserModelID). Returns `false` when toasts are unavailable —
+/// e.g. in tests, where `main` never registered the notification identity.
+fn post_toast(title: &str, body: &str) -> bool {
+    rune_notify::available()
+        && rune_notify::post(
+            &rune_notify::Notification::new("appwatch", title)
+                .body(body)
+                .sound(true),
+        )
+}
+
+/// Check one tracked app for updates against GitHub.
+async fn check_one(
+    services: Arc<AppServices>,
+    app: TrackedApp,
+    config: AppConfig,
+) -> Result<UpdateCheckResult, String> {
+    let mut engine = services.update_engine.lock().await;
+    engine
+        .check_for_updates(&app, &config, detect_arch())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Check, download, verify, apply and record a single app's update/install.
+async fn update_one(
+    services: Arc<AppServices>,
+    mut app: TrackedApp,
+    config: AppConfig,
+    paths: AppPaths,
+) -> Result<AppliedApp, String> {
+    let mut engine = services.update_engine.lock().await;
+    let check = engine
+        .check_for_updates(&app, &config, detect_arch())
+        .await
+        .map_err(|e| e.to_string())?;
+
+    match check.status {
+        UpdateStatus::UpdateAvailable => {}
+        UpdateStatus::UpToDate => return Err("already up to date".to_string()),
+        other => return Err(format!("cannot update: {other:?}")),
+    }
+
+    let release = check
+        .new_release
+        .ok_or_else(|| "no release information".to_string())?;
+    let asset = check
+        .chosen_asset
+        .ok_or_else(|| "no matching release asset".to_string())?;
+
+    // Use the strategy resolved by the decision engine (Auto -> concrete).
+    app.strategy = check.strategy;
+
+    let from_version = app.current_version.clone().unwrap_or_default();
+    let download = engine
+        .download_and_verify(&release, &asset, Some(&config))
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Journal: verifying stage.
+    {
+        let journal = services.journal_store.lock().await;
+        let _ = journal
+            .upsert_pending(appwatch_infra::update_journal_store::PendingUpdate {
+                app_key: app.name.clone(),
+                stage: appwatch_infra::update_journal_store::UpdateStage::Verifying,
+                from_version: Some(from_version.clone()),
+                to_version: Some(release.tag_name.clone()),
+                started_utc: appwatch_core::models::now_utc(),
+                backup_path: None,
+            })
+            .await;
+    }
+
+    let install_dir = app
+        .install_directory
+        .as_ref()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| paths.apps_root.join(&app.name));
+    if let Some(parent) = install_dir.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+
+    // Journal: applying stage.
+    {
+        let journal = services.journal_store.lock().await;
+        let _ = journal
+            .upsert_pending(appwatch_infra::update_journal_store::PendingUpdate {
+                app_key: app.name.clone(),
+                stage: appwatch_infra::update_journal_store::UpdateStage::Applying,
+                from_version: Some(from_version.clone()),
+                to_version: Some(release.tag_name.clone()),
+                started_utc: appwatch_core::models::now_utc(),
+                backup_path: None,
+            })
+            .await;
+    }
+
+    let result = engine
+        .apply_update(&mut app, &download, &install_dir, &release.tag_name, || {
+            true
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Journal: done — remove pending entry.
+    {
+        let journal = services.journal_store.lock().await;
+        let _ = journal.remove_pending(&app.name).await;
+    }
+
+    let notes = release.body.clone();
+    let entry = UpdateHistoryEntry {
+        app_name: app.name.clone(),
+        from_version,
+        to_version: release.tag_name.clone(),
+        timestamp: appwatch_core::models::now_utc(),
+        success: true,
+        detail: Some(format!("{result:?}")),
+        release_notes: notes.clone(),
+    };
+    let store = UpdateHistoryStore::new(paths.history_file.clone());
+    let _ = store.append(&entry).await;
+
+    Ok((app, result, release.tag_name, notes))
+}
+
+/// Uninstall one app via the update engine.
+async fn uninstall_one(
+    services: Arc<AppServices>,
+    app: TrackedApp,
+    config: AppConfig,
+) -> Result<ApplyResult, String> {
+    let mut engine = services.update_engine.lock().await;
+    engine
+        .uninstall(&app, &config)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Remove all entries inside `dir` (best-effort), returning how many were removed.
+fn remove_dir_contents(dir: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let ok = if path.is_dir() {
+            std::fs::remove_dir_all(&path).is_ok()
+        } else {
+            std::fs::remove_file(&path).is_ok()
+        };
+        if ok {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Download a remote catalog JSON document (blocking, used from a worker thread).
+fn fetch_remote_catalog(url: &str) -> Result<String, String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("AppWatch")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client.get(url).send().map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    resp.text().map_err(|e| e.to_string())
+}
+
+/// Scan WinGet for available upgrades (blocking CLI call).
+fn winget_scan_sync(widget: &Mutex<WingetService>) -> Result<Vec<WingetUpgrade>, String> {
+    let svc = widget.lock().unwrap();
+    let packages = svc.get_upgrades_async().map_err(|e| e.to_string())?;
+    Ok(packages
+        .into_iter()
+        .map(|p| WingetUpgrade {
+            name: p.name,
+            package_id: p.package_id,
+            current_version: p.current_version.unwrap_or_default(),
+            available_version: p.available_version.unwrap_or_default(),
+            selected: false,
+        })
+        .collect())
+}
+
+/// Application state — holds config, paths, services and UI state.
+#[derive(Clone)]
+pub struct AppState {
+    /// Resolved on-disk paths.
+    pub paths: AppPaths,
+    /// Persisted configuration.
+    pub config: AppConfig,
+    /// Localization service (hot-swappable language).
+    pub localization: Localization,
+    /// Currently selected tab index.
+    pub active_tab: usize,
+    /// Tracked applications (from config).
+    pub tracked_apps: Vec<TrackedApp>,
+    /// Catalog entries available for installation.
+    pub catalog_entries: Vec<CatalogEntry>,
+    /// WinGet packages with available upgrades.
+    pub winget_upgrades: Vec<WingetUpgrade>,
+    /// Update history (rollback candidates).
+    pub update_history: Vec<UpdateHistoryEntry>,
+    /// Whether auto-check for updates is enabled.
+    pub auto_check_enabled: bool,
+    /// Whether auto-apply updates is enabled.
+    pub auto_apply_updates: bool,
+    /// Encrypted GitHub PAT (base64 DPAPI ciphertext).
+    pub github_token_encrypted: Option<String>,
+    /// Whether to show onboarding.
+    pub show_onboarding: bool,
+    /// Current language.
+    pub language: Language,
+    /// Current theme.
+    pub theme: AppTheme,
+    /// Current view mode (cards / compact).
+    pub view_mode_cards: bool,
+    /// Search query for tracked apps (legacy string mirror).
+    pub search_query: String,
+    /// Search box text on the Tracked Apps page.
+    pub tracked_search: TextEdit,
+    /// Current update check status message.
+    pub status_message: Option<String>,
+    /// Whether a check/update is in progress.
+    pub is_busy: bool,
+    /// Shared services — all mutable state behind `Arc<Mutex<...>>`.
+    pub services: Arc<AppServices>,
+    /// Update check results keyed by app name — updated async from dispatch.
+    pub update_results: Arc<Mutex<HashMap<String, UpdateCheckResult>>>,
+    /// Handle to the running Rune app, used by background tasks to push
+    /// result updates back onto the UI thread. `None` in headless/test state.
+    pub app_handle: Option<AppHandle<AppState>>,
+    /// Key (app name) of the app currently shown on the App Details page.
+    pub selected_app: Option<String>,
+    /// Whether release notes are expanded on the App Details page.
+    pub details_show_notes: bool,
+    /// Editable GitHub PAT input on the Settings page (secret text field).
+    pub pat_input: TextEdit,
+    /// System dark-mode preference detected by `ThemeService` at startup.
+    pub system_dark: Option<bool>,
+    /// Whether a HICON was extracted per tracked app (`IconExtractor`).
+    pub app_icons: HashMap<String, bool>,
+    /// Last known autostart registry state (`AutostartService`).
+    pub autostart_enabled: bool,
+    /// Live system tray icon slot (`None` while hidden or unavailable). The
+    /// icon itself lives on rune's tray thread with a hidden Win32 window.
+    pub tray_slot: tray::TraySlot,
+    /// Shared tray menu state (autostart check + language), mirrored by the UI
+    /// thread and read synchronously by the tray thread when the menu opens.
+    pub tray_shared: Option<tray::TraySharedRef>,
+    /// Number of events received from the `BackgroundMonitor` this session.
+    pub monitor_events: u64,
+    /// Per-app update progress (Downloading → Verifying → Applying → HealthCheck → Done).
+    pub update_progress: Arc<Mutex<HashMap<String, UpdateProgress>>>,
+    /// Currently open modal dialog, if any.
+    pub dialog: Option<DialogState>,
+    /// Active status filter on the Tracked Apps page.
+    pub tracked_filter: TrackedFilter,
+    /// Active sort order on the Tracked Apps page.
+    pub tracked_sort: SortMode,
+    /// Search box text for the Catalog page.
+    pub catalog_search: TextEdit,
+    /// Selected category filter on the Catalog page (None = all categories).
+    pub catalog_category: Option<AppCategory>,
+    /// "New catalog source" name input.
+    pub new_source_name: TextEdit,
+    /// "New catalog source" URL input.
+    pub new_source_url: TextEdit,
+    /// GitHub username input for "Import from Stars".
+    pub stars_username: TextEdit,
+    /// Search box text for the WinGet page.
+    pub winget_search: TextEdit,
+    /// Search box text for the History page.
+    pub history_search: TextEdit,
+    /// Active filter on the History page.
+    pub history_filter: HistoryFilter,
+    /// Global package name input for the Package Tools page.
+    pub package_input: TextEdit,
+    /// Which package manager the Package Tools install input targets ("winget"/"scoop"/"choco").
+    pub package_tool: String,
+}
+
+impl AppState {
+    /// Create a new state with default (empty) values.
+    /// Used for headless scenes and tests where no disk access is desired.
+    ///
+    /// All paths point at an isolated per-call temp directory so that tests
+    /// never read or write the real `%APPDATA%\AppWatch` config.
+    pub fn new() -> Self {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("appwatch-test-{}-{}", std::process::id(), n));
+        let paths = AppPaths {
+            config_file: dir.join("Config").join("config.json"),
+            config_directory: dir.join("Config"),
+            data_root: dir.clone(),
+            apps_root: dir.join("Apps"),
+            versions_root: dir.join("Versions"),
+            logs_root: dir.join("logs"),
+            history_file: dir.join("history.json"),
+            journal_file: dir.join("journal.json"),
+            portable: false,
+            exe_dir: dir,
+        };
+        Self::with_config(AppConfig::default(), paths)
+    }
+
+    /// Create a state by loading configuration from disk.
+    /// Resolves `AppPaths` from the current executable directory and loads
+    /// `config.json` if present; otherwise uses defaults.
+    pub fn load() -> Self {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| PathBuf::from("."));
+
+        let paths = AppPaths::resolve(&exe_dir).unwrap_or_default();
+
+        let config = std::fs::read_to_string(&paths.config_file)
+            .ok()
+            .and_then(|contents| serde_json::from_str::<AppConfig>(&contents).ok())
+            .unwrap_or_default();
+
+        Self::with_config(config, paths)
+    }
+
+    fn with_config(config: AppConfig, paths: AppPaths) -> Self {
+        let tracked_apps = config.tracked_apps.clone();
+        let theme = config.theme;
+
+        let language = match config.language.as_str() {
+            "ru" => Language::Russian,
+            _ => Language::English,
+        };
+
+        // Load embedded localization dictionaries.
+        let localization = Localization::new();
+        let en: HashMap<String, String> = serde_json::from_str(EN_JSON).unwrap_or_default();
+        let ru: HashMap<String, String> = serde_json::from_str(RU_JSON).unwrap_or_default();
+        localization.load(en, ru);
+        // Sync the localization service with the persisted language so views
+        // render in the configured language from the first frame (hot switch
+        // via `HostCommand::SetLanguage` keeps both in sync as well).
+        localization.set_language(language);
+
+        // Build platform services (Windows only).
+        #[cfg(windows)]
+        let services = AppServices::new_windows(&config, &paths);
+        #[cfg(not(windows))]
+        let services = AppServices::new_platform(&config, &paths);
+
+        let mut state = Self {
+            paths,
+            config: config.clone(),
+            localization,
+            active_tab: 0,
+            tracked_apps,
+            catalog_entries: Vec::new(),
+            winget_upgrades: Vec::new(),
+            update_history: Vec::new(),
+            auto_check_enabled: config.auto_check_enabled,
+            auto_apply_updates: config.auto_apply_updates,
+            github_token_encrypted: config.github_token.clone(),
+            show_onboarding: config.show_onboarding,
+            language,
+            theme,
+            view_mode_cards: true,
+            search_query: String::new(),
+            tracked_search: TextEdit::default(),
+            status_message: None,
+            is_busy: false,
+            services: Arc::new(services),
+            update_results: Arc::new(Mutex::new(HashMap::new())),
+            app_handle: None,
+            selected_app: None,
+            details_show_notes: false,
+            pat_input: TextEdit::default(),
+            system_dark: None,
+            app_icons: HashMap::new(),
+            autostart_enabled: config.autostart_enabled,
+            tray_slot: Arc::new(Mutex::new(None)),
+            tray_shared: None,
+            monitor_events: 0,
+            update_progress: Arc::new(Mutex::new(HashMap::new())),
+            dialog: None,
+            tracked_filter: TrackedFilter::All,
+            tracked_sort: SortMode::Name,
+            catalog_search: TextEdit::default(),
+            catalog_category: None,
+            new_source_name: TextEdit::default(),
+            new_source_url: TextEdit::default(),
+            stars_username: TextEdit::default(),
+            winget_search: TextEdit::default(),
+            history_search: TextEdit::default(),
+            history_filter: HistoryFilter::All,
+            package_input: TextEdit::default(),
+            package_tool: "winget".to_string(),
+        };
+        state.init_catalog();
+        state
+    }
+
+    /// Load the bundled seed catalog and any registered remote sources into
+    /// the catalog service, then mirror the service entries into the UI list.
+    pub fn init_catalog(&mut self) {
+        const BUNDLED_CATALOG: &str = include_str!("../../appwatch-infra/assets/catalog.json");
+        let entries = {
+            let mut svc = self.services.catalog_service.lock().unwrap();
+            svc.add_seed_source("seed");
+            svc.add_user_source();
+            for e in parse_catalog_json(BUNDLED_CATALOG, "seed") {
+                svc.add_entry(catalog_entry_to_infra(&e));
+            }
+            for src in &self.config.catalog_sources {
+                svc.add_remote_source(&src.name, &src.url, src.enabled);
+            }
+            svc.merge_from_config(&self.config);
+            svc.list(None)
+                .into_iter()
+                .map(infra_to_catalog_entry)
+                .collect::<Vec<_>>()
+        };
+        self.catalog_entries = entries;
+    }
+
+    /// Re-read the catalog entries from the shared catalog service.
+    pub fn reload_catalog(&mut self) {
+        let entries = {
+            let svc = self.services.catalog_service.lock().unwrap();
+            svc.list(None)
+                .into_iter()
+                .map(infra_to_catalog_entry)
+                .collect::<Vec<_>>()
+        };
+        self.catalog_entries = entries;
+    }
+
+    /// Append a catalog entry from a remote source (deduplicated by name+source).
+    pub fn add_remote_catalog_entries(&mut self, source_name: &str, entries: Vec<CatalogEntry>) {
+        let source_id = format!("remote:{source_name}");
+        let mut svc = self.services.catalog_service.lock().unwrap();
+        let existing: std::collections::HashSet<(String, String)> = svc
+            .list(None)
+            .into_iter()
+            .map(|e| (e.name.to_lowercase(), e.source.clone()))
+            .collect();
+        let mut added = 0usize;
+        for mut e in entries {
+            e.source = source_id.clone();
+            if existing.contains(&(e.name.to_lowercase(), source_id.clone())) {
+                continue;
+            }
+            svc.add_entry(catalog_entry_to_infra(&e));
+            added += 1;
+        }
+        drop(svc);
+        self.reload_catalog();
+        self.status_message = Some(format!(
+            "refreshed catalog source {source_name}: {added} new entries"
+        ));
+    }
+
+    /// Append an update history entry.
+    pub fn add_update_history(&mut self, entry: UpdateHistoryEntry) {
+        self.update_history.push(entry);
+        if self.update_history.len() > 500 {
+            self.update_history.remove(0);
+        }
+    }
+
+    /// Persist the current config to disk atomically (sync).
+    pub fn save_config(&self) -> Result<(), String> {
+        // Sync tracked_apps and UI state back into config before saving.
+        let mut config = self.config.clone();
+        config.tracked_apps = self.tracked_apps.clone();
+        config.language = match self.language {
+            Language::Russian => "ru".to_string(),
+            Language::English => "en".to_string(),
+        };
+        config.theme = self.theme;
+        config.auto_check_enabled = self.auto_check_enabled;
+        config.auto_apply_updates = self.auto_apply_updates;
+        config.github_token = self.github_token_encrypted.clone();
+        config.show_onboarding = self.show_onboarding;
+
+        let json = serde_json::to_string_pretty(&config)
+            .map_err(|e| format!("failed to serialize config: {e}"))?;
+
+        let parent = self
+            .paths
+            .config_file
+            .parent()
+            .ok_or_else(|| "config path has no parent directory".to_string())?;
+        std::fs::create_dir_all(parent).map_err(|e| format!("failed to create config dir: {e}"))?;
+
+        std::fs::write(&self.paths.config_file, json)
+            .map_err(|e| format!("failed to write config: {e}"))?;
+
+        // Keep the background monitor's view of apps/config in sync.
+        self.sync_monitor_state();
+
+        Ok(())
+    }
+
+    /// Push the current apps and effective config into the shared monitor
+    /// state (non-blocking: skipped when the monitor thread holds the lock).
+    pub fn sync_monitor_state(&self) {
+        if let Ok(mut cfg) = self.services.monitor_config.try_write() {
+            *cfg = self.effective_config();
+        }
+        if let Ok(mut apps) = self.services.monitor_apps.try_lock() {
+            *apps = self.tracked_apps.clone();
+        }
+    }
+
+    /// Resolve effective dark mode for this frame. Explicit Light/Dark wins;
+    /// `System` uses the `ThemeService` reading captured at startup and falls
+    /// back to Rune's own system detection when unavailable.
+    pub fn is_dark(&self, cx: &Cx<AppState>) -> bool {
+        match self.theme {
+            AppTheme::System => self.system_dark.unwrap_or_else(|| cx.system_dark()),
+            AppTheme::Dark => true,
+            AppTheme::Light => false,
+        }
+    }
+
+    /// Re-extract icons for all tracked apps via `IconExtractor`.
+    /// Returns how many apps had an icon available.
+    pub fn refresh_icons(&mut self) -> usize {
+        self.app_icons.clear();
+        #[cfg(windows)]
+        {
+            let Some(icons) = &self.services.icons else {
+                return 0;
+            };
+            let guard = icons.lock().unwrap();
+            guard.clear_cache();
+            let mut found = 0usize;
+            for app in &self.tracked_apps {
+                let exe = self.tracked_app_exe(app);
+                let ok = guard.extract_icon(&exe.to_string_lossy()).is_some();
+                if ok {
+                    found += 1;
+                }
+                self.app_icons.insert(app.name.clone(), ok);
+            }
+            found
+        }
+        #[cfg(not(windows))]
+        0
+    }
+
+    /// Resolve the executable path of a tracked app (install dir or default).
+    pub fn tracked_app_exe(&self, app: &TrackedApp) -> PathBuf {
+        let install_dir = app
+            .install_directory
+            .as_ref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                if let Some(root) = &self.config.install_root {
+                    PathBuf::from(root).join(&app.name)
+                } else {
+                    self.paths.apps_root.join(&app.name)
+                }
+            });
+        install_dir.join(
+            app.executable_name
+                .clone()
+                .unwrap_or_else(|| format!("{}.exe", app.name)),
+        )
+    }
+
+    /// Apply persisted settings to Windows at startup: autostart registry
+    /// entry, system theme detection, icon extraction, and the background
+    /// update monitor when auto-check is enabled.
+    pub fn apply_startup(&mut self) {
+        #[cfg(windows)]
+        {
+            if let Some(autostart) = &self.services.autostart {
+                let svc = autostart.lock().unwrap();
+                if svc.is_enabled() != self.config.autostart_enabled {
+                    svc.set_enabled(self.config.autostart_enabled);
+                }
+                self.autostart_enabled = svc.is_enabled();
+            }
+            if let Some(theme_service) = &self.services.theme_service {
+                let detected = theme_service.lock().unwrap().detect_theme();
+                self.system_dark = Some(matches!(detected, appwatch_platform::theme::Theme::Dark));
+            }
+        }
+        // Mirror autostart + language into the tray menu's shared state (the
+        // icon itself is created in `main` via `crate::tray::create_tray`).
+        if let Some(shared) = &self.tray_shared {
+            shared.set(self.autostart_enabled, self.language);
+        }
+        self.refresh_icons();
+        self.start_background_monitor();
+    }
+
+    /// Start the periodic background update monitor on its own thread and
+    /// forward its events onto the UI thread. No-op without a UI handle or
+    /// when auto-check is disabled.
+    pub fn start_background_monitor(&mut self) {
+        if !self.auto_check_enabled {
+            return;
+        }
+        let Some(handle) = self.app_handle.clone() else {
+            return;
+        };
+        if self
+            .services
+            .monitor
+            .lock()
+            .map(|m| m.is_some())
+            .unwrap_or(false)
+        {
+            return;
+        }
+        // Seed the shared mirrors before the monitor runs its first check.
+        *self.services.monitor_config.blocking_write() = self.effective_config();
+        *self.services.monitor_apps.blocking_lock() = self.tracked_apps.clone();
+
+        let hours = self.config.check_interval_hours.max(1) as u64;
+        let monitor = Arc::new(BackgroundMonitor::new(&self.effective_config(), hours));
+        if let Ok(mut slot) = self.services.monitor.lock() {
+            *slot = Some(Arc::clone(&monitor));
+        }
+        let mut events = monitor.subscribe();
+        let engine = Arc::clone(&self.services.update_engine);
+        let apps = Arc::clone(&self.services.monitor_apps);
+        let config = Arc::clone(&self.services.monitor_config);
+
+        let spawned = std::thread::Builder::new()
+            .name("appwatch-monitor".to_string())
+            .spawn(move || {
+                let rt = match tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    Ok(rt) => rt,
+                    Err(e) => {
+                        let h = handle.clone();
+                        h.update(move |s, _| {
+                            s.status_message =
+                                Some(format!("background monitor runtime failed: {e}"));
+                        });
+                        return;
+                    }
+                };
+                rt.block_on(async move {
+                    if let Err(e) = monitor.start(engine, apps, config, detect_arch()).await {
+                        let h = handle.clone();
+                        h.update(move |s, _| {
+                            s.status_message =
+                                Some(format!("background monitor failed: {e}"));
+                        });
+                        return;
+                    }
+                    loop {
+                        match events.recv().await {
+                            Ok(ev) => {
+                                let message = match &ev {
+                                    appwatch_infra::background_monitor::MonitorEvent::CheckCompleted {
+                                        app_name,
+                                        result,
+                                    } => Some(format!("background: {app_name}: {result:?}")),
+                                    appwatch_infra::background_monitor::MonitorEvent::ErrorOccurred {
+                                        app_name,
+                                        error,
+                                    } => Some(format!("background {app_name}: {error}")),
+                                    appwatch_infra::background_monitor::MonitorEvent::NoUpdatesFound => {
+                                        None
+                                    }
+                                };
+                                // Toast when a background check found an update
+                                // (gated by the user's toast setting below).
+                                // The monitor only emits CheckCompleted for apps
+                                // whose status is UpdateAvailable, so every
+                                // CheckCompleted event means "update found".
+                                let toast_app = match &ev {
+                                    appwatch_infra::background_monitor::MonitorEvent::CheckCompleted {
+                                        app_name,
+                                        ..
+                                    } => Some(app_name.clone()),
+                                    _ => None,
+                                };
+                                let h = handle.clone();
+                                h.update(move |s, _| {
+                                    s.monitor_events = s.monitor_events.saturating_add(1);
+                                    if let Some(msg) = message {
+                                        s.status_message = Some(msg);
+                                    }
+                                    if let Some(app_name) = toast_app
+                                        && s.config.toast_notifications_enabled
+                                    {
+                                        let title = s.t("notification.title");
+                                        let body = s
+                                            .t("notification.update_available")
+                                            .replace("{app}", &app_name);
+                                        post_toast(&title, &body);
+                                    }
+                                });
+                            }
+                            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                            Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                        }
+                    }
+                });
+            });
+        if let Err(e) = spawned {
+            self.status_message = Some(format!("failed to start background monitor: {e}"));
+        }
+    }
+
+    /// Look up a translated string by key (sync helper used by views).
+    pub fn t(&self, key: &str) -> String {
+        self.localization.t(key)
+    }
+
+    /// Get the update check result for an app, if available.
+    pub fn update_result(&self, app_name: &str) -> Option<UpdateCheckResult> {
+        self.update_results.lock().unwrap().get(app_name).cloned()
+    }
+
+    /// Snapshot of the effective configuration, including live UI state.
+    fn effective_config(&self) -> AppConfig {
+        let mut config = self.config.clone();
+        config.tracked_apps = self.tracked_apps.clone();
+        config.language = match self.language {
+            Language::Russian => "ru".to_string(),
+            Language::English => "en".to_string(),
+        };
+        config.theme = self.theme;
+        config.auto_check_enabled = self.auto_check_enabled;
+        config.auto_apply_updates = self.auto_apply_updates;
+        config.github_token = self.github_token_encrypted.clone();
+        config.show_onboarding = self.show_onboarding;
+        config
+    }
+
+    fn find_tracked_app(&self, key: &str) -> Option<TrackedApp> {
+        self.tracked_apps
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(key))
+            .cloned()
+    }
+
+    /// Kick off a background check/apply for one app and push results back
+    /// to the UI thread. Shared by UpdateApp and InstallApp.
+    fn start_apply(&mut self, app: TrackedApp, verb: &'static str) -> CommandResult {
+        let key = app.name.clone();
+        self.status_message = Some(format!("{verb} {key}..."));
+        self.is_busy = true;
+
+        // Set initial progress for this app.
+        {
+            let mut progress = self.update_progress.lock().unwrap();
+            progress.insert(
+                key.clone(),
+                UpdateProgress {
+                    key: key.clone(),
+                    stage: UpdateStage::Downloading,
+                    fraction: 0.0,
+                },
+            );
+        }
+
+        if let Some(handle) = self.app_handle.clone() {
+            self.services
+                .cancel_requested
+                .store(false, Ordering::SeqCst);
+            let services = Arc::clone(&self.services);
+            let config = self.effective_config();
+            let paths = self.paths.clone();
+            let key_out = key.clone();
+            spawn_async(
+                handle,
+                "appwatch apply app",
+                move || update_one(services, app, config, paths),
+                move |s, outcome| {
+                    s.is_busy = false;
+                    match outcome {
+                        Ok((updated_app, apply_result, version, notes)) => {
+                            let name = updated_app.name.clone();
+                            let from_version = s
+                                .tracked_apps
+                                .iter()
+                                .find(|a| a.name.eq_ignore_ascii_case(&name))
+                                .and_then(|a| a.current_version.clone())
+                                .unwrap_or_default();
+                            if let Some(existing) = s
+                                .tracked_apps
+                                .iter_mut()
+                                .find(|a| a.name.eq_ignore_ascii_case(&name))
+                            {
+                                *existing = updated_app.clone();
+                            } else {
+                                s.tracked_apps.push(updated_app.clone());
+                            }
+                            s.update_results.lock().unwrap().remove(&name);
+                            s.add_update_history(UpdateHistoryEntry {
+                                app_name: name.clone(),
+                                from_version,
+                                to_version: version.clone(),
+                                timestamp: appwatch_core::models::now_utc(),
+                                success: true,
+                                detail: Some(format!("{apply_result:?}")),
+                                release_notes: notes,
+                            });
+                            s.status_message = Some(format!("{verb} {name} -> {version}"));
+                            // Mark progress as done.
+                            {
+                                let mut progress = s.update_progress.lock().unwrap();
+                                if let Some(p) = progress.get_mut(&name) {
+                                    p.stage = UpdateStage::Done;
+                                    p.fraction = 1.0;
+                                }
+                            }
+                            let _ = s.save_config();
+                        }
+                        Err(e) => {
+                            s.status_message = Some(format!("{verb} {key_out} failed: {e}"));
+                            s.add_update_history(UpdateHistoryEntry {
+                                app_name: key_out.clone(),
+                                from_version: String::new(),
+                                to_version: String::new(),
+                                timestamp: appwatch_core::models::now_utc(),
+                                success: false,
+                                detail: Some(e),
+                                release_notes: None,
+                            });
+                            // Remove progress on failure.
+                            s.update_progress.lock().unwrap().remove(&key_out);
+                        }
+                    }
+                },
+            );
+        }
+        CommandResult::Ok
+    }
+
+    // ── command dispatch ──────────────────────────────────────────
+
+    /// Kick off a background WinGet scan of available upgrades.
+    fn start_winget_scan(&mut self) -> CommandResult {
+        self.status_message = Some("scanning winget...".to_string());
+        self.is_busy = true;
+        if let Some(handle) = self.app_handle.clone() {
+            let services = Arc::clone(&self.services);
+            let _ = rune::task::spawn("appwatch winget scan", move || {
+                let outcome = winget_scan_sync(&services.winget_service);
+                handle.update(move |s, _| {
+                    s.is_busy = false;
+                    match outcome {
+                        Ok(list) => {
+                            let n = list.len();
+                            s.winget_upgrades = list;
+                            s.status_message = Some(format!("winget: {n} upgrades available"));
+                        }
+                        Err(e) => {
+                            s.status_message = Some(format!("winget scan failed: {e}"));
+                        }
+                    }
+                });
+            });
+        }
+        CommandResult::Ok
+    }
+
+    /// Kick off background WinGet upgrades for the given package ids.
+    fn start_winget_upgrades(&mut self, ids: Vec<String>, verb: &'static str) -> CommandResult {
+        if ids.is_empty() {
+            self.status_message = Some("no packages selected".to_string());
+            return CommandResult::Ok;
+        }
+        self.status_message = Some(format!("{verb} {} package(s)...", ids.len()));
+        self.is_busy = true;
+        if let Some(handle) = self.app_handle.clone() {
+            let services = Arc::clone(&self.services);
+            let _ = rune::task::spawn("appwatch winget upgrade", move || {
+                let outcomes: Vec<(String, Result<(), String>)> = {
+                    let svc = services.winget_service.lock().unwrap();
+                    ids.into_iter()
+                        .map(|id| {
+                            let res = svc
+                                .upgrade_package_async(&id)
+                                .map(|_| ())
+                                .map_err(|e| e.to_string());
+                            (id, res)
+                        })
+                        .collect()
+                };
+                handle.update(move |s, _| {
+                    s.is_busy = false;
+                    let mut ok = 0usize;
+                    let mut fail = 0usize;
+                    let mut last_err = None;
+                    for (id, res) in outcomes {
+                        match res {
+                            Ok(()) => {
+                                ok += 1;
+                                if let Some(u) =
+                                    s.winget_upgrades.iter_mut().find(|u| u.package_id == id)
+                                {
+                                    u.selected = false;
+                                    u.current_version = u.available_version.clone();
+                                }
+                            }
+                            Err(e) => {
+                                fail += 1;
+                                last_err = Some(format!("{id}: {e}"));
+                            }
+                        }
+                    }
+                    s.status_message = Some(match last_err {
+                        Some(e) if fail > 0 => format!("{verb}: {ok} ok, {fail} failed ({e})"),
+                        _ => format!("{verb}: {ok} ok, {fail} failed"),
+                    });
+                });
+            });
+        }
+        CommandResult::Ok
+    }
+
+    /// Dispatch a host command from the UI. Returns a `CommandResult`.
+    /// Any mutation that changes `config` is persisted to disk.
+    pub fn dispatch(&mut self, cmd: HostCommand) -> CommandResult {
+        let needs_save = Self::command_needs_save(&cmd);
+        let result = match cmd {
+            // ── Tracked apps ──────────────────────────────────────────
+            HostCommand::AddTrackedApp { app } => {
+                if let Some(existing) = self
+                    .tracked_apps
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&app.name))
+                {
+                    *existing = app;
+                } else {
+                    self.tracked_apps.push(app);
+                }
+                CommandResult::Updated
+            }
+            HostCommand::EditTrackedApp { key, app } => {
+                if let Some(existing) = self
+                    .tracked_apps
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&key))
+                {
+                    *existing = app;
+                    CommandResult::Updated
+                } else {
+                    CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    }
+                }
+            }
+            HostCommand::RemoveTrackedApp { key } => {
+                let before = self.tracked_apps.len();
+                self.tracked_apps
+                    .retain(|a| !a.name.eq_ignore_ascii_case(&key));
+                if self.tracked_apps.len() < before {
+                    CommandResult::Updated
+                } else {
+                    CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    }
+                }
+            }
+            HostCommand::CheckAppUpdates { key } => {
+                let app = match self.find_tracked_app(&key) {
+                    Some(a) => a,
+                    None => {
+                        return CommandResult::Error {
+                            message: format!("app not found: {key}"),
+                        };
+                    }
+                };
+                self.status_message = Some(format!("{} {key}...", self.t("tracked.btn_check")));
+                self.is_busy = true;
+
+                // Set checking progress for this app.
+                {
+                    let mut progress = self.update_progress.lock().unwrap();
+                    progress.insert(
+                        key.clone(),
+                        UpdateProgress {
+                            key: key.clone(),
+                            stage: UpdateStage::Downloading,
+                            fraction: 0.0,
+                        },
+                    );
+                }
+
+                if let Some(handle) = self.app_handle.clone() {
+                    self.services
+                        .cancel_requested
+                        .store(false, Ordering::SeqCst);
+                    let services = Arc::clone(&self.services);
+                    let config = self.effective_config();
+                    let key_out = key.clone();
+                    spawn_async(
+                        handle,
+                        "appwatch check app",
+                        move || check_one(services, app, config),
+                        move |s, outcome| {
+                            s.is_busy = false;
+                            match outcome {
+                                Ok(result) => {
+                                    let status = result.status;
+                                    s.update_results
+                                        .lock()
+                                        .unwrap()
+                                        .insert(key_out.clone(), result.clone());
+                                    if let Some(existing) = s
+                                        .tracked_apps
+                                        .iter_mut()
+                                        .find(|a| a.name.eq_ignore_ascii_case(&key_out))
+                                    {
+                                        *existing = result.app.clone();
+                                    }
+                                    s.status_message = Some(format!("{key_out}: {status:?}"));
+                                    let _ = s.save_config();
+                                }
+                                Err(e) => {
+                                    s.status_message = Some(format!("check {key_out} failed: {e}"));
+                                }
+                            }
+                        },
+                    );
+                }
+                CommandResult::Ok
+            }
+            HostCommand::CheckAllUpdates => {
+                let apps = self.tracked_apps.clone();
+                self.status_message = Some(format!(
+                    "{} ({} apps)...",
+                    self.t("updates.btn_quick_check"),
+                    apps.len()
+                ));
+                self.is_busy = true;
+                if apps.is_empty() {
+                    self.is_busy = false;
+                    self.status_message = Some(self.t("tracked.empty"));
+                    return CommandResult::Ok;
+                }
+                if let Some(handle) = self.app_handle.clone() {
+                    self.services
+                        .cancel_requested
+                        .store(false, Ordering::SeqCst);
+                    let services = Arc::clone(&self.services);
+                    let config = self.effective_config();
+                    spawn_async(
+                        handle,
+                        "appwatch check all",
+                        move || async move {
+                            let mut results: Vec<(String, Result<UpdateCheckResult, String>)> =
+                                Vec::new();
+                            for app in apps {
+                                if services.cancel_requested.load(Ordering::SeqCst) {
+                                    break;
+                                }
+                                let name = app.name.clone();
+                                let res =
+                                    check_one(Arc::clone(&services), app, config.clone()).await;
+                                results.push((name, res));
+                            }
+                            Ok(results)
+                        },
+                        move |s, outcome| {
+                            s.is_busy = false;
+                            match outcome {
+                                Ok(results) => {
+                                    let cancelled =
+                                        s.services.cancel_requested.load(Ordering::SeqCst);
+                                    let mut updates = 0usize;
+                                    let mut errors = 0usize;
+                                    for (name, res) in results {
+                                        match res {
+                                            Ok(r) => {
+                                                if r.status == UpdateStatus::UpdateAvailable {
+                                                    updates += 1;
+                                                }
+                                                s.update_results
+                                                    .lock()
+                                                    .unwrap()
+                                                    .insert(name.clone(), r.clone());
+                                                if let Some(existing) = s
+                                                    .tracked_apps
+                                                    .iter_mut()
+                                                    .find(|a| a.name.eq_ignore_ascii_case(&name))
+                                                {
+                                                    *existing = r.app.clone();
+                                                }
+                                            }
+                                            Err(e) => {
+                                                errors += 1;
+                                                let _ = e;
+                                            }
+                                        }
+                                    }
+                                    s.status_message = Some(if cancelled {
+                                        "cancelled".to_string()
+                                    } else {
+                                        format!("checked: {updates} updates, {errors} errors")
+                                    });
+                                    let _ = s.save_config();
+                                }
+                                Err(e) => {
+                                    s.status_message = Some(format!("check all failed: {e}"));
+                                }
+                            }
+                        },
+                    );
+                }
+                CommandResult::Ok
+            }
+            HostCommand::CancelCheck => {
+                self.services.cancel_requested.store(true, Ordering::SeqCst);
+                self.is_busy = false;
+                self.status_message = None;
+                CommandResult::Ok
+            }
+            HostCommand::UpdateApp { key } => {
+                let app = match self.find_tracked_app(&key) {
+                    Some(a) => a,
+                    None => {
+                        return CommandResult::Error {
+                            message: format!("app not found: {key}"),
+                        };
+                    }
+                };
+                self.start_apply(app, "updating")
+            }
+            HostCommand::UpdateAll => {
+                let apps = self.tracked_apps.clone();
+                self.status_message = Some(format!("{} ({} apps)...", "updating all", apps.len()));
+                self.is_busy = true;
+                if apps.is_empty() {
+                    self.is_busy = false;
+                    self.status_message = Some(self.t("tracked.empty"));
+                    return CommandResult::Ok;
+                }
+                if let Some(handle) = self.app_handle.clone() {
+                    self.services
+                        .cancel_requested
+                        .store(false, Ordering::SeqCst);
+                    let services = Arc::clone(&self.services);
+                    let config = self.effective_config();
+                    let paths = self.paths.clone();
+                    spawn_async(
+                        handle,
+                        "appwatch update all",
+                        move || async move {
+                            let mut outcomes: Vec<(String, Result<AppliedApp, String>)> =
+                                Vec::new();
+                            for app in apps {
+                                if services.cancel_requested.load(Ordering::SeqCst) {
+                                    break;
+                                }
+                                let name = app.name.clone();
+                                let res = update_one(
+                                    Arc::clone(&services),
+                                    app,
+                                    config.clone(),
+                                    paths.clone(),
+                                )
+                                .await;
+                                outcomes.push((name, res));
+                            }
+                            Ok(outcomes)
+                        },
+                        move |s, outcome| {
+                            s.is_busy = false;
+                            match outcome {
+                                Ok(outcomes) => {
+                                    let mut ok = 0usize;
+                                    let mut fail = 0usize;
+                                    for (name, res) in outcomes {
+                                        match res {
+                                            Ok((updated_app, apply_result, version, notes)) => {
+                                                ok += 1;
+                                                let from_version = s
+                                                    .tracked_apps
+                                                    .iter()
+                                                    .find(|a| a.name.eq_ignore_ascii_case(&name))
+                                                    .and_then(|a| a.current_version.clone())
+                                                    .unwrap_or_default();
+                                                if let Some(existing) = s
+                                                    .tracked_apps
+                                                    .iter_mut()
+                                                    .find(|a| a.name.eq_ignore_ascii_case(&name))
+                                                {
+                                                    *existing = updated_app;
+                                                }
+                                                s.update_results.lock().unwrap().remove(&name);
+                                                s.add_update_history(UpdateHistoryEntry {
+                                                    app_name: name.clone(),
+                                                    from_version,
+                                                    to_version: version,
+                                                    timestamp: appwatch_core::models::now_utc(),
+                                                    success: true,
+                                                    detail: Some(format!("{apply_result:?}")),
+                                                    release_notes: notes,
+                                                });
+                                            }
+                                            Err(e) => {
+                                                // "already up to date" is not a failure.
+                                                if e.contains("already up to date") {
+                                                    continue;
+                                                }
+                                                fail += 1;
+                                                s.add_update_history(UpdateHistoryEntry {
+                                                    app_name: name.clone(),
+                                                    from_version: String::new(),
+                                                    to_version: String::new(),
+                                                    timestamp: appwatch_core::models::now_utc(),
+                                                    success: false,
+                                                    detail: Some(e),
+                                                    release_notes: None,
+                                                });
+                                            }
+                                        }
+                                    }
+                                    let cancelled =
+                                        s.services.cancel_requested.load(Ordering::SeqCst);
+                                    s.status_message = Some(if cancelled {
+                                        format!("stopped: {ok} updated, {fail} failed")
+                                    } else {
+                                        format!("updated: {ok}, failed: {fail}")
+                                    });
+                                    let _ = s.save_config();
+                                }
+                                Err(e) => {
+                                    s.status_message = Some(format!("update all failed: {e}"));
+                                }
+                            }
+                        },
+                    );
+                }
+                CommandResult::Ok
+            }
+            HostCommand::StopUpdateAll => {
+                self.services.cancel_requested.store(true, Ordering::SeqCst);
+                self.is_busy = false;
+                self.status_message = Some("stopped".to_string());
+                CommandResult::Ok
+            }
+            HostCommand::RollbackApp { key, version } => {
+                // Rollback restores an archived version via VersionStore.
+                let app = match self.find_tracked_app(&key) {
+                    Some(a) => a,
+                    None => {
+                        return CommandResult::Error {
+                            message: format!("app not found: {key}"),
+                        };
+                    }
+                };
+                let install_dir = app
+                    .install_directory
+                    .as_ref()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| self.paths.apps_root.join(&app.name));
+                let store = VersionStore::new(self.paths.versions_root.clone());
+                let app_name = app.name.clone();
+                let version_out = version.clone();
+                self.status_message = Some(format!("rolling back {key} to {version}"));
+                if let Some(handle) = self.app_handle.clone() {
+                    let app_key = key.clone();
+                    spawn_async(
+                        handle,
+                        "appwatch rollback",
+                        move || async move {
+                            store
+                                .rollback(&app_name, &version_out, &install_dir)
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        move |s, outcome| match outcome {
+                            Ok(_) => {
+                                if let Some(a) = s
+                                    .tracked_apps
+                                    .iter_mut()
+                                    .find(|a| a.name.eq_ignore_ascii_case(&app_key))
+                                {
+                                    a.current_version = Some(version.clone());
+                                }
+                                s.status_message =
+                                    Some(format!("rolled back {app_key} to {version}"));
+                                s.add_update_history(UpdateHistoryEntry {
+                                    app_name: app_key.clone(),
+                                    from_version: String::new(),
+                                    to_version: version.clone(),
+                                    timestamp: appwatch_core::models::now_utc(),
+                                    success: true,
+                                    detail: Some("rollback".to_string()),
+                                    release_notes: None,
+                                });
+                                let _ = s.save_config();
+                            }
+                            Err(e) => {
+                                s.status_message = Some(format!("rollback failed: {e}"));
+                            }
+                        },
+                    );
+                }
+                CommandResult::Ok
+            }
+            HostCommand::SkipVersion { key } => {
+                if let Some(app) = self
+                    .tracked_apps
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&key))
+                {
+                    app.skipped_version =
+                        app.current_version.clone().or(app.pinned_version.clone());
+                    CommandResult::Updated
+                } else {
+                    CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    }
+                }
+            }
+            HostCommand::PinCurrent { key } => {
+                if let Some(app) = self
+                    .tracked_apps
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&key))
+                {
+                    app.pinned_version = app.current_version.clone();
+                    CommandResult::Updated
+                } else {
+                    CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    }
+                }
+            }
+            HostCommand::TogglePinVersion { key } => {
+                if let Some(app) = self
+                    .tracked_apps
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&key))
+                {
+                    if app.pinned_version.is_some() {
+                        app.pinned_version = None;
+                    } else {
+                        app.pinned_version = app.current_version.clone();
+                    }
+                    CommandResult::Updated
+                } else {
+                    CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    }
+                }
+            }
+            HostCommand::ToggleSkipVersion { key } => {
+                if let Some(app) = self
+                    .tracked_apps
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&key))
+                {
+                    if app.skipped_version.is_some() {
+                        app.skipped_version = None;
+                    } else {
+                        app.skipped_version = app.current_version.clone();
+                    }
+                    CommandResult::Updated
+                } else {
+                    CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    }
+                }
+            }
+            HostCommand::ResetRules { key } => {
+                if let Some(app) = self
+                    .tracked_apps
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&key))
+                {
+                    app.pinned_version = None;
+                    app.skipped_version = None;
+                    CommandResult::Updated
+                } else {
+                    CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    }
+                }
+            }
+            HostCommand::InstallApp { key } => {
+                let app = match self.find_tracked_app(&key) {
+                    Some(a) => a,
+                    None => {
+                        return CommandResult::Error {
+                            message: format!("app not found: {key}"),
+                        };
+                    }
+                };
+                self.start_apply(app, "installing")
+            }
+            HostCommand::UninstallApp { key } => {
+                let app = match self.find_tracked_app(&key) {
+                    Some(a) => a,
+                    None => {
+                        return CommandResult::Error {
+                            message: format!("app not found: {key}"),
+                        };
+                    }
+                };
+                self.status_message = Some(format!("uninstalling {key}..."));
+                self.is_busy = true;
+                if let Some(handle) = self.app_handle.clone() {
+                    let services = Arc::clone(&self.services);
+                    let config = self.effective_config();
+                    let key_out = key.clone();
+                    spawn_async(
+                        handle,
+                        "appwatch uninstall",
+                        move || uninstall_one(services, app, config),
+                        move |s, outcome| {
+                            s.is_busy = false;
+                            match outcome {
+                                Ok(result) => {
+                                    s.tracked_apps
+                                        .retain(|a| !a.name.eq_ignore_ascii_case(&key_out));
+                                    s.update_results.lock().unwrap().remove(&key_out);
+                                    s.add_update_history(UpdateHistoryEntry {
+                                        app_name: key_out.clone(),
+                                        from_version: String::new(),
+                                        to_version: String::new(),
+                                        timestamp: appwatch_core::models::now_utc(),
+                                        success: true,
+                                        detail: Some(format!("{result:?}")),
+                                        release_notes: None,
+                                    });
+                                    s.status_message = Some(format!("uninstalled {key_out}"));
+                                    let _ = s.save_config();
+                                }
+                                Err(e) => {
+                                    s.status_message =
+                                        Some(format!("uninstall {key_out} failed: {e}"));
+                                }
+                            }
+                        },
+                    );
+                }
+                CommandResult::Ok
+            }
+            HostCommand::LaunchApp { key } => {
+                let Some(app) = self.find_tracked_app(&key) else {
+                    return CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    };
+                };
+                let install_dir = app
+                    .install_directory
+                    .as_ref()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| self.paths.apps_root.join(&app.name));
+                let exe_name = app
+                    .executable_name
+                    .clone()
+                    .unwrap_or_else(|| format!("{}.exe", app.name));
+                let exe_path = install_dir.join(exe_name);
+                let exe_str = exe_path.to_string_lossy().to_string();
+                #[cfg(windows)]
+                let launched = self
+                    .services
+                    .launcher
+                    .as_ref()
+                    .map(|l| l.lock().unwrap().launch_simple(&exe_str))
+                    .unwrap_or(false);
+                #[cfg(not(windows))]
+                let launched = {
+                    let _ = &exe_str;
+                    false
+                };
+                if launched {
+                    self.status_message = Some(format!("launched {key}"));
+                    CommandResult::Ok
+                } else {
+                    self.status_message = Some(format!("failed to launch {key}: {exe_str}"));
+                    CommandResult::Error {
+                        message: format!("failed to launch {key}"),
+                    }
+                }
+            }
+            HostCommand::CreateDesktopShortcut { key } => {
+                let Some(app) = self.find_tracked_app(&key) else {
+                    return CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    };
+                };
+                let install_dir = app
+                    .install_directory
+                    .as_ref()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| self.paths.apps_root.join(&app.name));
+                let exe = install_dir
+                    .join(
+                        app.executable_name
+                            .clone()
+                            .unwrap_or_else(|| format!("{}.exe", app.name)),
+                    )
+                    .to_string_lossy()
+                    .to_string();
+                #[cfg(windows)]
+                let ok = self
+                    .services
+                    .shortcuts
+                    .as_ref()
+                    .map(|s| {
+                        s.lock().unwrap().create_desktop_shortcut(
+                            &app.name,
+                            &exe,
+                            "",
+                            &install_dir.to_string_lossy(),
+                        )
+                    })
+                    .unwrap_or(false);
+                #[cfg(not(windows))]
+                let ok = {
+                    let _ = exe;
+                    false
+                };
+                self.status_message = Some(if ok {
+                    format!("desktop shortcut created for {key}")
+                } else {
+                    format!("desktop shortcut failed for {key}")
+                });
+                CommandResult::Ok
+            }
+            HostCommand::CreateStartMenuShortcut { key } => {
+                let Some(app) = self.find_tracked_app(&key) else {
+                    return CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    };
+                };
+                let install_dir = app
+                    .install_directory
+                    .as_ref()
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| self.paths.apps_root.join(&app.name));
+                let exe = install_dir
+                    .join(
+                        app.executable_name
+                            .clone()
+                            .unwrap_or_else(|| format!("{}.exe", app.name)),
+                    )
+                    .to_string_lossy()
+                    .to_string();
+                #[cfg(windows)]
+                let ok = self
+                    .services
+                    .shortcuts
+                    .as_ref()
+                    .map(|s| {
+                        s.lock().unwrap().create_start_menu_shortcut(
+                            &app.name,
+                            &exe,
+                            "",
+                            &install_dir.to_string_lossy(),
+                        )
+                    })
+                    .unwrap_or(false);
+                #[cfg(not(windows))]
+                let ok = {
+                    let _ = exe;
+                    false
+                };
+                self.status_message = Some(if ok {
+                    format!("start menu shortcut created for {key}")
+                } else {
+                    format!("start menu shortcut failed for {key}")
+                });
+                CommandResult::Ok
+            }
+            HostCommand::ScanSystem => {
+                self.status_message = Some("scanning system for installed apps...".to_string());
+                self.is_busy = true;
+                if let Some(handle) = self.app_handle.clone() {
+                    let _ = std::thread::Builder::new()
+                        .name("appwatch system scan".to_string())
+                        .spawn(move || {
+                            let scanner = SystemScanner::new();
+                            let apps = scanner.scan();
+                            let handle = handle.clone();
+                            handle.update(move |s, _| {
+                                s.is_busy = false;
+                                let n = apps.len();
+                                for app in &apps {
+                                    // Add discovered apps to tracked apps if not already present.
+                                    if !s
+                                        .tracked_apps
+                                        .iter()
+                                        .any(|a| a.name.eq_ignore_ascii_case(&app.name))
+                                    {
+                                        let mut tracked = TrackedApp::new(
+                                            app.name.clone(),
+                                            "unknown".to_string(),
+                                            "unknown".to_string(),
+                                        );
+                                        tracked.description = app.publisher.clone();
+                                        tracked.install_directory = app
+                                            .install_location
+                                            .clone()
+                                            .and_then(|p| p.to_str().map(|s| s.to_string()));
+                                        tracked.current_version = app.version.clone();
+                                        tracked.source_origin =
+                                            appwatch_core::models::AppSourceOrigin::LocalInPlace;
+                                        tracked.enabled = true;
+                                        s.tracked_apps.push(tracked);
+                                    }
+                                }
+                                s.status_message =
+                                    Some(format!("system scan: {n} installed apps found"));
+                                let _ = s.save_config();
+                            });
+                        })
+                        .map_err(|e| {
+                            self.status_message = Some(format!("failed to start system scan: {e}"));
+                        });
+                }
+                CommandResult::Ok
+            }
+            HostCommand::BatchImport => {
+                #[cfg(windows)]
+                {
+                    let picked = DialogService::new().open_file_dialog(
+                        "Import apps from JSON",
+                        "json",
+                        "JSON files|*.json;*.jsonc|All files|*.*",
+                    );
+                    let Some(path) = picked else {
+                        self.status_message = Some("batch import cancelled".to_string());
+                        return CommandResult::Ok;
+                    };
+                    match std::fs::read_to_string(&path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|json| {
+                            serde_json::from_str::<Vec<TrackedApp>>(&json)
+                                .map_err(|e| e.to_string())
+                        }) {
+                        Ok(apps) => {
+                            let n = apps.len();
+                            for app in apps {
+                                if let Some(existing) = self
+                                    .tracked_apps
+                                    .iter_mut()
+                                    .find(|a| a.name.eq_ignore_ascii_case(&app.name))
+                                {
+                                    *existing = app;
+                                } else {
+                                    self.tracked_apps.push(app);
+                                }
+                            }
+                            self.status_message =
+                                Some(format!("batch imported {n} apps from {path}"));
+                            let _ = self.save_config();
+                            CommandResult::Updated
+                        }
+                        Err(e) => {
+                            self.status_message = Some(format!("batch import failed: {e}"));
+                            CommandResult::Error {
+                                message: format!("batch import failed: {e}"),
+                            }
+                        }
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    self.status_message = Some("batch import: file dialog unavailable".to_string());
+                    CommandResult::Ok
+                }
+            }
+            HostCommand::ImportFromStars { username } => {
+                self.status_message = Some(format!("importing GitHub stars for {username}..."));
+                self.is_busy = true;
+                if let Some(handle) = self.app_handle.clone() {
+                    let token = self.github_token_encrypted.clone();
+                    let username_clone = username.clone();
+                    spawn_async(
+                        handle,
+                        "appwatch import stars",
+                        move || async move {
+                            let mut client = GitHubClient::new(token);
+                            let starred = client
+                                .get_starred_async(&username_clone)
+                                .await
+                                .map_err(|e| e.to_string())?;
+                            Ok::<Vec<appwatch_infra::github_client::StarredRepo>, String>(starred)
+                        },
+                        move |s, outcome| {
+                            s.is_busy = false;
+                            match outcome {
+                                Ok(starred) => {
+                                    let mut imported = 0usize;
+                                    for repo in starred {
+                                        let parts: Vec<&str> = repo.full_name.split('/').collect();
+                                        if parts.len() != 2 {
+                                            continue;
+                                        }
+                                        let (owner, repo_name) = (parts[0], parts[1]);
+                                        let app_name = repo_name.to_string();
+                                        if s.tracked_apps
+                                            .iter()
+                                            .any(|a| a.name.eq_ignore_ascii_case(&app_name))
+                                        {
+                                            continue;
+                                        }
+                                        let mut app = TrackedApp::new(
+                                            app_name.clone(),
+                                            owner.to_string(),
+                                            repo_name.to_string(),
+                                        );
+                                        app.description = repo.description.clone();
+                                        app.source_origin =
+                                            appwatch_core::models::AppSourceOrigin::GitHubRelease;
+                                        s.tracked_apps.push(app);
+                                        imported += 1;
+                                    }
+                                    s.status_message = Some(format!(
+                                        "imported {imported} apps from GitHub stars for {username}"
+                                    ));
+                                    let _ = s.save_config();
+                                }
+                                Err(e) => {
+                                    s.status_message =
+                                        Some(format!("import from stars failed: {e}"));
+                                }
+                            }
+                        },
+                    );
+                }
+                CommandResult::Ok
+            }
+            HostCommand::AppDetails { key } => {
+                self.selected_app = Some(key.clone());
+                self.active_tab = 8;
+                self.status_message = Some(format!("details for {key}"));
+                CommandResult::Updated
+            }
+            HostCommand::SetViewModeCards => {
+                self.view_mode_cards = true;
+                CommandResult::Updated
+            }
+            HostCommand::SetViewModeCompact => {
+                self.view_mode_cards = false;
+                CommandResult::Updated
+            }
+            HostCommand::SetFilterAll => {
+                self.tracked_filter = TrackedFilter::All;
+                CommandResult::Updated
+            }
+            HostCommand::ResetFilters => {
+                self.tracked_filter = TrackedFilter::All;
+                self.tracked_sort = SortMode::Name;
+                self.search_query.clear();
+                self.tracked_search = TextEdit::default();
+                CommandResult::Updated
+            }
+            HostCommand::SetFilterUpdates => {
+                self.tracked_filter = TrackedFilter::Updates;
+                CommandResult::Updated
+            }
+            HostCommand::SetFilterErrors => {
+                self.tracked_filter = TrackedFilter::Errors;
+                CommandResult::Updated
+            }
+            HostCommand::SetFilterUpToDate => {
+                self.tracked_filter = TrackedFilter::UpToDate;
+                CommandResult::Updated
+            }
+            HostCommand::SetFilterDisabled => {
+                self.tracked_filter = TrackedFilter::Disabled;
+                CommandResult::Updated
+            }
+            HostCommand::SearchApps { query } => {
+                self.search_query = query.clone();
+                self.tracked_search = TextEdit::new(query);
+                CommandResult::Updated
+            }
+            HostCommand::SortByName => {
+                self.tracked_sort = SortMode::Name;
+                CommandResult::Updated
+            }
+            HostCommand::SortByCategory => {
+                self.tracked_sort = SortMode::Category;
+                CommandResult::Updated
+            }
+            HostCommand::SortBySource => {
+                self.tracked_sort = SortMode::Source;
+                CommandResult::Updated
+            }
+            HostCommand::SortByStatus => {
+                self.tracked_sort = SortMode::Status;
+                CommandResult::Updated
+            }
+
+            // Winget
+            HostCommand::WingetSearch { query } => {
+                self.status_message = Some(format!("winget search: {query}..."));
+                if let Some(handle) = self.app_handle.clone() {
+                    let services = Arc::clone(&self.services);
+                    let _ = rune::task::spawn("appwatch winget search", move || {
+                        let outcome = {
+                            let svc = services.winget_service.lock().unwrap();
+                            svc.search_async(&query).map_err(|e| e.to_string())
+                        };
+                        handle.update(move |s, _| match outcome {
+                            Ok(pkgs) => {
+                                let n = pkgs.len();
+                                s.winget_upgrades = pkgs
+                                    .into_iter()
+                                    .map(|p| WingetUpgrade {
+                                        name: p.name,
+                                        package_id: p.package_id,
+                                        current_version: p.current_version.unwrap_or_default(),
+                                        available_version: p.available_version.unwrap_or_default(),
+                                        selected: false,
+                                    })
+                                    .collect();
+                                s.status_message = Some(format!("winget search: {n} results"));
+                            }
+                            Err(e) => {
+                                s.status_message = Some(format!("winget search failed: {e}"));
+                            }
+                        });
+                    });
+                }
+                CommandResult::Ok
+            }
+            HostCommand::WingetScan => self.start_winget_scan(),
+            HostCommand::WingetSelectAll => {
+                for u in &mut self.winget_upgrades {
+                    u.selected = true;
+                }
+                CommandResult::Updated
+            }
+            HostCommand::WingetDeselectAll => {
+                for u in &mut self.winget_upgrades {
+                    u.selected = false;
+                }
+                CommandResult::Updated
+            }
+            HostCommand::WingetUpdateSelected => {
+                let ids: Vec<String> = self
+                    .winget_upgrades
+                    .iter()
+                    .filter(|u| u.selected)
+                    .map(|u| u.package_id.clone())
+                    .collect();
+                self.start_winget_upgrades(ids, "winget upgrade")
+            }
+            HostCommand::WingetInstall { package_id } => {
+                self.status_message = Some(format!("installing {package_id} via winget..."));
+                self.is_busy = true;
+                if let Some(handle) = self.app_handle.clone() {
+                    let services = Arc::clone(&self.services);
+                    let pid = package_id.clone();
+                    let _ = rune::task::spawn("appwatch winget install", move || {
+                        let outcome = {
+                            let svc = services.winget_service.lock().unwrap();
+                            svc.install_async(&pid)
+                                .map(|_| ())
+                                .map_err(|e| e.to_string())
+                        };
+                        handle.update(move |s, _| {
+                            s.is_busy = false;
+                            match outcome {
+                                Ok(()) => {
+                                    s.status_message =
+                                        Some(format!("installed {package_id} via winget"));
+                                }
+                                Err(e) => {
+                                    s.status_message =
+                                        Some(format!("winget install {package_id} failed: {e}"));
+                                }
+                            }
+                        });
+                    });
+                }
+                CommandResult::Ok
+            }
+            HostCommand::WingetUpgradeOne { package_id } => {
+                self.start_winget_upgrades(vec![package_id], "winget upgrade")
+            }
+
+            // Package tools
+            HostCommand::PackageToolsInstall { tool, name } => {
+                self.status_message = Some(if name.is_empty() {
+                    format!("installing package manager {tool}...")
+                } else {
+                    format!("installing {name} via {tool}...")
+                });
+                self.is_busy = true;
+                if let Some(handle) = self.app_handle.clone() {
+                    let tool_c = tool.clone();
+                    let name_c = name.clone();
+                    let _ = rune::task::spawn("appwatch package tool install", move || {
+                        let result: Result<String, String> = if name_c.is_empty() {
+                            // Install the package manager itself.
+                            let script = match tool_c.as_str() {
+                                "scoop" => "iwr -useb get.scoop.sh | iex",
+                                "choco" => {
+                                    "Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))"
+                                }
+                                _ => {
+                                    let msg = format!("unknown package tool: {tool_c}");
+                                    handle.update(move |s, _| {
+                                        s.is_busy = false;
+                                        s.status_message = Some(msg);
+                                    });
+                                    return;
+                                }
+                            };
+                            std::process::Command::new("powershell")
+                                .args([
+                                    "-NoProfile",
+                                    "-ExecutionPolicy",
+                                    "Bypass",
+                                    "-Command",
+                                    script,
+                                ])
+                                .output()
+                                .map_err(|e| e.to_string())
+                                .and_then(|o| {
+                                    if o.status.success() {
+                                        Ok(format!("{tool_c} installed"))
+                                    } else {
+                                        Err(String::from_utf8_lossy(&o.stderr).to_string())
+                                    }
+                                })
+                        } else {
+                            let cmd = match tool_c.as_str() {
+                                "scoop" => "powershell",
+                                "choco" => "choco",
+                                "winget" => "winget",
+                                _ => tool_c.as_str(),
+                            };
+                            let mut c = std::process::Command::new(cmd);
+                            if tool_c == "scoop" {
+                                c.args([
+                                    "-NoProfile",
+                                    "-Command",
+                                    &format!("scoop install {name_c}"),
+                                ]);
+                            } else if tool_c == "winget" {
+                                c.args(["install", &name_c, "--accept-package-agreements"]);
+                            } else {
+                                c.args(["install", &name_c, "-y"]);
+                            }
+                            c.output().map_err(|e| e.to_string()).and_then(|o| {
+                                if o.status.success() {
+                                    Ok(format!("{name_c} installed"))
+                                } else {
+                                    Err(String::from_utf8_lossy(&o.stderr).to_string())
+                                }
+                            })
+                        };
+                        handle.update(move |s, _| {
+                            s.is_busy = false;
+                            s.status_message = Some(match result {
+                                Ok(msg) => msg,
+                                Err(e) => format!("package tool failed: {e}"),
+                            });
+                        });
+                    });
+                } else if name.is_empty() {
+                    self.is_busy = false;
+                    self.status_message = Some(format!("{tool} installer requires the UI"));
+                }
+                CommandResult::Ok
+            }
+            HostCommand::PackageToolsUpdateSelected => {
+                self.status_message = Some("updating all winget packages...".to_string());
+                self.is_busy = true;
+                if let Some(handle) = self.app_handle.clone() {
+                    let services = Arc::clone(&self.services);
+                    let _ = rune::task::spawn("appwatch package tools update", move || {
+                        let outcome: Result<usize, String> = (|| {
+                            let svc = services.winget_service.lock().unwrap();
+                            let pkgs = svc.get_upgrades_async().map_err(|e| e.to_string())?;
+                            let mut ok = 0usize;
+                            for p in pkgs {
+                                if svc.upgrade_package_async(&p.package_id).is_ok() {
+                                    ok += 1;
+                                }
+                            }
+                            Ok(ok)
+                        })();
+                        handle.update(move |s, _| {
+                            s.is_busy = false;
+                            s.status_message = Some(match outcome {
+                                Ok(n) => format!("updated {n} winget package(s)"),
+                                Err(e) => format!("package update failed: {e}"),
+                            });
+                        });
+                    });
+                }
+                CommandResult::Ok
+            }
+
+            // History
+            HostCommand::HistoryFilterAll => {
+                self.history_filter = HistoryFilter::All;
+                CommandResult::Updated
+            }
+            HostCommand::HistoryFilterErrors => {
+                self.history_filter = HistoryFilter::Errors;
+                CommandResult::Updated
+            }
+            HostCommand::HistoryFilterSuccess => {
+                self.history_filter = HistoryFilter::Success;
+                CommandResult::Updated
+            }
+            HostCommand::HistorySearch { query } => {
+                self.history_search = TextEdit::new(query);
+                CommandResult::Updated
+            }
+            HostCommand::HistoryClear => {
+                self.update_history.clear();
+                if let Some(handle) = self.app_handle.clone() {
+                    let path = self.paths.history_file.clone();
+                    spawn_async(
+                        handle,
+                        "appwatch clear history",
+                        move || async move {
+                            let store = UpdateHistoryStore::new(path);
+                            store.clear().await.map_err(|e| e.to_string())
+                        },
+                        |s, outcome| {
+                            s.status_message = Some(match outcome {
+                                Ok(()) => "history cleared".to_string(),
+                                Err(e) => format!("history clear failed: {e}"),
+                            });
+                        },
+                    );
+                }
+                CommandResult::Updated
+            }
+
+            // Catalog
+            HostCommand::CatalogInstall { name } => {
+                let tracked = if let Some(entry) = self
+                    .catalog_entries
+                    .iter()
+                    .find(|e| e.name.eq_ignore_ascii_case(&name))
+                    .cloned()
+                {
+                    let (owner, repo) = if entry.repo_owner.is_empty() && entry.repo_name.is_empty()
+                    {
+                        entry
+                            .package_id
+                            .split_once('/')
+                            .unwrap_or(("", entry.package_id.as_str()))
+                    } else {
+                        (entry.repo_owner.as_str(), entry.repo_name.as_str())
+                    };
+                    let mut app =
+                        TrackedApp::new(entry.name.clone(), owner.to_string(), repo.to_string());
+                    app.description = Some(entry.description.clone()).filter(|d| !d.is_empty());
+                    app.current_version = entry.current_version.clone();
+                    app.update_kind = update_kind_from_key(&entry.update_kind);
+                    app.executable_name = entry.executable_name.clone();
+                    app.process_name = entry.process_name.clone();
+                    app.winget_package_id = entry.winget_package_id.clone();
+                    app.ignore_prereleases = entry.ignore_prereleases;
+                    app.category = category_from_key(&entry.category);
+                    app.strategy = match app.update_kind {
+                        UpdateKind::WingetPackage => UpdateStrategy::Winget,
+                        UpdateKind::Installer => UpdateStrategy::Auto,
+                        UpdateKind::PortableZip | UpdateKind::PortableExe => {
+                            UpdateStrategy::PortableReplace
+                        }
+                        UpdateKind::External => UpdateStrategy::ExternalLauncher,
+                        UpdateKind::FeedOrWeb => UpdateStrategy::Auto,
+                    };
+                    if owner.is_empty() && app.winget_package_id.is_none() {
+                        app.winget_package_id = Some(entry.package_id.clone());
+                    }
+                    app
+                } else {
+                    let svc = self.services.catalog_service.lock().unwrap();
+                    match svc.find(&name) {
+                        Ok(e) => {
+                            let mut app = TrackedApp::new(
+                                e.name.clone(),
+                                e.repo_owner.clone(),
+                                e.repo_name.clone(),
+                            );
+                            app.description = e.description.clone();
+                            app.strategy = e.strategy;
+                            app.winget_package_id = e.winget_package_id.clone();
+                            app.update_kind = e.update_kind;
+                            app
+                        }
+                        Err(e) => {
+                            return CommandResult::Error {
+                                message: format!("catalog entry not found: {e}"),
+                            };
+                        }
+                    }
+                };
+
+                if let Some(existing) = self
+                    .tracked_apps
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&tracked.name))
+                {
+                    *existing = tracked.clone();
+                } else {
+                    self.tracked_apps.push(tracked.clone());
+                }
+                let _ = self.save_config();
+                self.start_apply(tracked, "installing")
+            }
+            HostCommand::CatalogAddSource { name, url } => {
+                let name = name.trim().to_string();
+                let url = url.trim().to_string();
+                if name.is_empty() || url.is_empty() {
+                    return CommandResult::Error {
+                        message: "source name and URL are required".to_string(),
+                    };
+                }
+                if self
+                    .config
+                    .catalog_sources
+                    .iter()
+                    .any(|s| s.name.eq_ignore_ascii_case(&name))
+                {
+                    return CommandResult::Error {
+                        message: format!("catalog source already exists: {name}"),
+                    };
+                }
+                self.config
+                    .catalog_sources
+                    .push(appwatch_core::models::CatalogSourceConfig {
+                        name: name.clone(),
+                        url: url.clone(),
+                        enabled: true,
+                    });
+                {
+                    let mut svc = self.services.catalog_service.lock().unwrap();
+                    svc.add_remote_source(&name, &url, true);
+                }
+                self.new_source_name = TextEdit::default();
+                self.new_source_url = TextEdit::default();
+                self.status_message = Some(format!("added catalog source {name} ({url})"));
+                let _ = self.save_config();
+                CommandResult::Updated
+            }
+            HostCommand::CatalogRemoveSource { name } => {
+                let res = {
+                    let mut svc = self.services.catalog_service.lock().unwrap();
+                    let res = svc.remove_source(&name);
+                    if res.is_ok() {
+                        svc.clear_source_entries(&format!("remote:{name}"));
+                    }
+                    res
+                };
+                match res {
+                    Ok(()) => {
+                        self.config.catalog_sources.retain(|s| s.name != name);
+                        self.reload_catalog();
+                        let _ = self.save_config();
+                        self.status_message = Some(format!("removed catalog source {name}"));
+                        CommandResult::Updated
+                    }
+                    Err(e) => CommandResult::Error {
+                        message: e.to_string(),
+                    },
+                }
+            }
+            HostCommand::CatalogToggleSource { name } => {
+                let res = {
+                    let mut svc = self.services.catalog_service.lock().unwrap();
+                    let current = svc.sources().into_iter().find_map(|src| match src {
+                        appwatch_infra::catalog::CatalogSource::Remote {
+                            name: n, enabled, ..
+                        } if n == &name => Some(*enabled),
+                        _ => None,
+                    });
+                    match current {
+                        Some(enabled) => svc.set_source_enabled(&name, !enabled),
+                        None => Err(appwatch_infra::catalog::CatalogError::SourceNotFound {
+                            source_name: name.clone(),
+                        }),
+                    }
+                };
+                match res {
+                    Ok(()) => {
+                        for s in &mut self.config.catalog_sources {
+                            if s.name == name {
+                                s.enabled = !s.enabled;
+                            }
+                        }
+                        let _ = self.save_config();
+                        self.status_message = Some(format!("toggled catalog source {name}"));
+                        CommandResult::Updated
+                    }
+                    Err(e) => CommandResult::Error {
+                        message: e.to_string(),
+                    },
+                }
+            }
+            HostCommand::CatalogRefreshSource { name } => {
+                let remote =
+                    {
+                        let svc = self.services.catalog_service.lock().unwrap();
+                        svc.sources().into_iter().find_map(|s| match s {
+                            appwatch_infra::catalog::CatalogSource::Remote {
+                                name: n, url, ..
+                            } if n == &name => Some(url.clone()),
+                            _ => None,
+                        })
+                    };
+                let Some(url) = remote else {
+                    return CommandResult::Error {
+                        message: format!("catalog source not found: {name}"),
+                    };
+                };
+                self.status_message = Some(format!("refreshing catalog source {name}..."));
+                if let Some(handle) = self.app_handle.clone() {
+                    let name_c = name.clone();
+                    let url_c = url.clone();
+                    let spawned = std::thread::Builder::new()
+                        .name("appwatch catalog refresh".to_string())
+                        .spawn(move || {
+                            let outcome = fetch_remote_catalog(&url_c)
+                                .map(|body| parse_catalog_json(&body, "remote"));
+                            handle.update(move |s, _| match outcome {
+                                Ok(entries) => s.add_remote_catalog_entries(&name_c, entries),
+                                Err(e) => {
+                                    s.status_message =
+                                        Some(format!("catalog refresh {name_c} failed: {e}"));
+                                }
+                            });
+                        });
+                    if let Err(e) = spawned {
+                        self.status_message = Some(format!("failed to start catalog refresh: {e}"));
+                    }
+                } else {
+                    let mut svc = self.services.catalog_service.lock().unwrap();
+                    svc.merge_from_config(&self.config);
+                    let count = svc.list(None).len();
+                    drop(svc);
+                    self.reload_catalog();
+                    self.status_message =
+                        Some(format!("refreshed catalog source {name}: {count} entries"));
+                }
+                CommandResult::Ok
+            }
+            HostCommand::CatalogClearMy => {
+                let removed = {
+                    let mut svc = self.services.catalog_service.lock().unwrap();
+                    svc.clear_source_entries("user")
+                };
+                self.reload_catalog();
+                self.status_message = Some(format!("cleared user catalog entries ({removed})"));
+                CommandResult::Updated
+            }
+            HostCommand::CatalogImportFromStars => {
+                let username = self.stars_username.text.trim().to_string();
+                if username.is_empty() {
+                    self.status_message =
+                        Some("enter a GitHub username to import stars".to_string());
+                } else {
+                    return self.dispatch(HostCommand::ImportFromStars { username });
+                }
+                CommandResult::Ok
+            }
+
+            // Settings
+            HostCommand::SettingsLoad => CommandResult::Ok,
+            HostCommand::SettingsSave {
+                language,
+                theme,
+                auto_check_enabled,
+                auto_apply_updates,
+                check_interval_hours,
+                install_root,
+                github_token,
+                show_onboarding,
+                toast_notifications_enabled,
+                sound_effects_enabled,
+                auto_refresh_icons,
+                autostart_enabled,
+            } => {
+                if let Some(lang) = language {
+                    self.language = match lang.as_str() {
+                        "ru" => Language::Russian,
+                        _ => Language::English,
+                    };
+                }
+                if let Some(t) = theme {
+                    self.theme = match t.as_str() {
+                        "dark" => AppTheme::Dark,
+                        "light" => AppTheme::Light,
+                        _ => AppTheme::System,
+                    };
+                }
+                if let Some(v) = auto_check_enabled {
+                    self.auto_check_enabled = v;
+                }
+                if let Some(v) = auto_apply_updates {
+                    self.auto_apply_updates = v;
+                }
+                if let Some(v) = check_interval_hours {
+                    self.config.check_interval_hours = v;
+                }
+                if let Some(v) = install_root {
+                    self.config.install_root = Some(v);
+                }
+                if let Some(v) = github_token
+                    && !v.is_empty()
+                {
+                    match appwatch_core::models::AppConfig::encrypt_github_token(&v) {
+                        Ok(enc) => self.github_token_encrypted = Some(enc),
+                        Err(e) => {
+                            return CommandResult::Error {
+                                message: format!("failed to encrypt PAT: {e}"),
+                            };
+                        }
+                    }
+                }
+                if let Some(v) = show_onboarding {
+                    self.show_onboarding = v;
+                }
+                if let Some(v) = toast_notifications_enabled {
+                    self.config.toast_notifications_enabled = v;
+                }
+                if let Some(v) = sound_effects_enabled {
+                    self.config.sound_effects_enabled = v;
+                }
+                if let Some(v) = auto_refresh_icons {
+                    self.config.auto_refresh_icons = v;
+                }
+                if let Some(v) = autostart_enabled {
+                    self.config.autostart_enabled = v;
+                    #[cfg(windows)]
+                    if let Some(autostart) = &self.services.autostart {
+                        let svc = autostart.lock().unwrap();
+                        if !svc.set_enabled(v) {
+                            return CommandResult::Error {
+                                message: "failed to update autostart registry entry".to_string(),
+                            };
+                        }
+                        self.autostart_enabled = svc.is_enabled();
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        self.autostart_enabled = v;
+                    }
+                }
+                // Keep the tray menu's autostart check in sync with the registry.
+                if let Some(shared) = &self.tray_shared {
+                    shared.set(self.autostart_enabled, self.language);
+                }
+                if let Some(v) = auto_check_enabled {
+                    // Keep the monitor's config mirror current so the next tick
+                    // observes the new value without waiting for a full save.
+                    if let Ok(mut cfg) = self.services.monitor_config.try_write() {
+                        cfg.auto_check_enabled = v;
+                    }
+                }
+                match self.save_config() {
+                    Ok(()) => CommandResult::Updated,
+                    Err(e) => CommandResult::Error { message: e },
+                }
+            }
+            HostCommand::SettingsSavePat => {
+                let token = self.pat_input.text.trim().to_string();
+                if token.is_empty() {
+                    return CommandResult::Error {
+                        message: "GitHub PAT is empty".to_string(),
+                    };
+                }
+                match appwatch_core::models::AppConfig::encrypt_github_token(&token) {
+                    Ok(enc) => {
+                        self.github_token_encrypted = Some(enc);
+                        self.pat_input = TextEdit::default();
+                        match self.save_config() {
+                            Ok(()) => {
+                                self.status_message =
+                                    Some("GitHub PAT saved (encrypted)".to_string());
+                                CommandResult::Updated
+                            }
+                            Err(e) => CommandResult::Error { message: e },
+                        }
+                    }
+                    Err(e) => CommandResult::Error {
+                        message: format!("failed to encrypt PAT: {e}"),
+                    },
+                }
+            }
+            HostCommand::SettingsClearPat => {
+                self.github_token_encrypted = None;
+                self.pat_input = TextEdit::default();
+                match self.save_config() {
+                    Ok(()) => {
+                        self.status_message = Some("GitHub PAT cleared".to_string());
+                        CommandResult::Updated
+                    }
+                    Err(e) => CommandResult::Error { message: e },
+                }
+            }
+            HostCommand::SettingsBrowsePortableDir => {
+                #[cfg(windows)]
+                let picked = DialogService::new().select_folder_dialog("Select install folder");
+                #[cfg(not(windows))]
+                let picked: Option<String> = None;
+                match picked {
+                    Some(dir) => {
+                        self.config.install_root = Some(dir.clone());
+                        self.status_message = Some(format!("install folder: {dir}"));
+                        let _ = self.save_config();
+                        CommandResult::Updated
+                    }
+                    None => {
+                        self.status_message = Some("folder selection cancelled".to_string());
+                        CommandResult::Ok
+                    }
+                }
+            }
+            HostCommand::SettingsResetPortableDir => {
+                self.config.install_root = None;
+                let _ = self.save_config();
+                CommandResult::Updated
+            }
+            HostCommand::SettingsExportApps => {
+                let path = self.paths.data_root.join("apps_export.json");
+                match serde_json::to_string_pretty(&self.tracked_apps)
+                    .map_err(|e| e.to_string())
+                    .and_then(|json| {
+                        std::fs::create_dir_all(&self.paths.data_root)
+                            .map_err(|e| e.to_string())?;
+                        std::fs::write(&path, json).map_err(|e| e.to_string())
+                    }) {
+                    Ok(()) => {
+                        self.status_message = Some(format!("exported to {}", path.display()));
+                        CommandResult::Ok
+                    }
+                    Err(e) => CommandResult::Error { message: e },
+                }
+            }
+            HostCommand::SettingsImportApps => {
+                let path = self.paths.data_root.join("apps_export.json");
+                match std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|json| {
+                        serde_json::from_str::<Vec<TrackedApp>>(&json).map_err(|e| e.to_string())
+                    }) {
+                    Ok(apps) => {
+                        let n = apps.len();
+                        for app in apps {
+                            if let Some(existing) = self
+                                .tracked_apps
+                                .iter_mut()
+                                .find(|a| a.name.eq_ignore_ascii_case(&app.name))
+                            {
+                                *existing = app;
+                            } else {
+                                self.tracked_apps.push(app);
+                            }
+                        }
+                        self.status_message = Some(format!("imported {n} apps"));
+                        let _ = self.save_config();
+                        CommandResult::Updated
+                    }
+                    Err(e) => CommandResult::Error {
+                        message: format!("import failed: {e}"),
+                    },
+                }
+            }
+            HostCommand::SettingsExportFullBackup => {
+                let backup = self.paths.data_root.join("backup.json");
+                let payload = serde_json::json!({
+                    "config": self.effective_config(),
+                    "history": self.update_history.len(),
+                });
+                match serde_json::to_string_pretty(&payload)
+                    .map_err(|e| e.to_string())
+                    .and_then(|json| std::fs::write(&backup, json).map_err(|e| e.to_string()))
+                {
+                    Ok(()) => {
+                        self.status_message = Some(format!("backup saved to {}", backup.display()));
+                        CommandResult::Ok
+                    }
+                    Err(e) => CommandResult::Error { message: e },
+                }
+            }
+            HostCommand::SettingsRestoreFullBackup => {
+                let backup = self.paths.data_root.join("backup.json");
+                match std::fs::read_to_string(&backup)
+                    .map_err(|e| e.to_string())
+                    .and_then(|json| {
+                        serde_json::from_str::<serde_json::Value>(&json).map_err(|e| e.to_string())
+                    }) {
+                    Ok(value) => {
+                        if let Some(cfg) = value.get("config")
+                            && let Ok(config) = serde_json::from_value::<AppConfig>(cfg.clone())
+                        {
+                            self.config = config.clone();
+                            self.tracked_apps = config.tracked_apps.clone();
+                            self.language = match config.language.as_str() {
+                                "ru" => Language::Russian,
+                                _ => Language::English,
+                            };
+                            self.localization.set_language(self.language);
+                            self.theme = config.theme;
+                            self.auto_check_enabled = config.auto_check_enabled;
+                            self.auto_apply_updates = config.auto_apply_updates;
+                            self.status_message = Some("backup restored".to_string());
+                            let _ = self.save_config();
+                            CommandResult::Updated
+                        } else {
+                            CommandResult::Error {
+                                message: "backup has no valid config".to_string(),
+                            }
+                        }
+                    }
+                    Err(e) => CommandResult::Error {
+                        message: format!("restore failed: {e}"),
+                    },
+                }
+            }
+            HostCommand::SettingsCopyAppsList => {
+                let list: Vec<String> = self
+                    .tracked_apps
+                    .iter()
+                    .map(|a| {
+                        format!(
+                            "{} {}",
+                            a.name,
+                            a.current_version.clone().unwrap_or_default()
+                        )
+                    })
+                    .collect();
+                self.status_message = Some(list.join("\n"));
+                CommandResult::Ok
+            }
+            HostCommand::SettingsCleanTempFiles => {
+                let staging = self.paths.data_root.join("staging");
+                let removed = remove_dir_contents(&staging);
+                self.status_message = Some(format!("cleaned {removed} temp entries"));
+                CommandResult::Ok
+            }
+            HostCommand::SettingsClearVersionCache => {
+                let removed = remove_dir_contents(&self.paths.versions_root);
+                self.status_message = Some(format!("cleared {removed} cached versions"));
+                CommandResult::Ok
+            }
+            HostCommand::SettingsRefreshIconsNow => {
+                #[cfg(windows)]
+                if let Some(icons) = &self.services.icons {
+                    icons.lock().unwrap().clear_cache();
+                }
+                self.status_message = Some("icon cache refreshed".to_string());
+                CommandResult::Ok
+            }
+            HostCommand::SettingsTestNotification => {
+                let title = self.t("notification.title");
+                if post_toast(&title, "Test notification") {
+                    self.status_message = Some("test notification sent".to_string());
+                    CommandResult::Ok
+                } else {
+                    self.status_message = Some("notification unavailable".to_string());
+                    CommandResult::Error {
+                        message: "notifications unavailable".to_string(),
+                    }
+                }
+            }
+            HostCommand::SettingsTestSound => {
+                #[cfg(windows)]
+                let played = self
+                    .services
+                    .sound
+                    .as_ref()
+                    .map(|s| s.lock().unwrap().play_notification())
+                    .unwrap_or(false);
+                #[cfg(not(windows))]
+                let played = false;
+                self.status_message = Some(if played {
+                    "test sound played".to_string()
+                } else {
+                    "sound unavailable".to_string()
+                });
+                CommandResult::Ok
+            }
+            HostCommand::SettingsSelfUpdateCheck => {
+                self.status_message = Some("checking for self-update...".to_string());
+                self.is_busy = true;
+                if let Some(handle) = self.app_handle.clone() {
+                    let current = env!("CARGO_PKG_VERSION").to_string();
+                    spawn_async(
+                        handle,
+                        "appwatch self update check",
+                        move || async move {
+                            let mut svc = appwatch_infra::self_update::SelfUpdateService::new(
+                                "AppWatch", current,
+                            );
+                            svc.check_for_update_lightweight("skllfi2", "AppWatch")
+                                .await
+                                .map_err(|e| e.to_string())
+                        },
+                        |s, outcome| {
+                            s.is_busy = false;
+                            s.status_message = Some(match outcome {
+                                Ok(Some(v)) => format!("self-update available: {v}"),
+                                Ok(None) => "AppWatch is up to date".to_string(),
+                                Err(e) => format!("self-update check failed: {e}"),
+                            });
+                        },
+                    );
+                }
+                CommandResult::Ok
+            }
+            HostCommand::SettingsSelfUpdateApply => {
+                self.status_message = Some("applying self-update...".to_string());
+                self.is_busy = true;
+                if let Some(handle) = self.app_handle.clone() {
+                    let current = env!("CARGO_PKG_VERSION").to_string();
+                    let paths = self.paths.clone();
+                    spawn_async(
+                        handle,
+                        "appwatch self update apply",
+                        move || async move {
+                            let svc = appwatch_infra::self_update::SelfUpdateService::new(
+                                "AppWatch", &current,
+                            );
+                            let github_client = GitHubClient::new(None);
+                            let file_store = FileStore::new();
+                            let version_store = VersionStore::new(paths.versions_root.clone());
+                            let staging_root = paths.data_root.join("staging");
+                            let install_dir = std::env::current_exe()
+                                .ok()
+                                .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+                                .unwrap_or_default();
+
+                            svc.apply_update(
+                                &current,
+                                github_client,
+                                file_store,
+                                version_store,
+                                &staging_root,
+                                &install_dir,
+                            )
+                            .await
+                            .map_err(|e| e.to_string())
+                        },
+                        |s, outcome| {
+                            s.is_busy = false;
+                            s.status_message = Some(match outcome {
+                                Ok(result) => {
+                                    format!("self-update applied: {result:?}")
+                                }
+                                Err(e) => format!("self-update apply failed: {e}"),
+                            });
+                        },
+                    );
+                }
+                CommandResult::Ok
+            }
+            HostCommand::SettingsOpenDataFolder => {
+                let dir = self.paths.data_root.to_string_lossy().to_string();
+                let opened = std::process::Command::new("explorer")
+                    .arg(&dir)
+                    .spawn()
+                    .is_ok();
+                self.status_message = Some(if opened {
+                    format!("opened {dir}")
+                } else {
+                    format!("data folder: {dir}")
+                });
+                CommandResult::Ok
+            }
+            HostCommand::SettingsCopySystemInfo => {
+                self.status_message = Some(format!(
+                    "AppWatch {} / {} / {}",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH
+                ));
+                CommandResult::Ok
+            }
+
+            // Onboarding
+            HostCommand::OnboardingComplete | HostCommand::OnboardingSkip => {
+                self.show_onboarding = false;
+                if self.active_tab == 9 {
+                    self.active_tab = 0;
+                }
+                match self.save_config() {
+                    Ok(()) => CommandResult::Updated,
+                    Err(e) => CommandResult::Error { message: e },
+                }
+            }
+
+            // Language / theme
+            HostCommand::SetLanguage { lang } => {
+                self.language = lang;
+                // Hot-switch: update the localization service so every view
+                // re-renders in the new language without a restart.
+                self.localization.set_language(lang);
+                // The tray menu rebuilds its labels from the shared language.
+                if let Some(shared) = &self.tray_shared {
+                    shared.set(self.autostart_enabled, lang);
+                }
+                match self.save_config() {
+                    Ok(()) => CommandResult::Updated,
+                    Err(e) => CommandResult::Error { message: e },
+                }
+            }
+            HostCommand::SetTheme { theme } => {
+                self.theme = theme;
+                match self.save_config() {
+                    Ok(()) => CommandResult::Updated,
+                    Err(e) => CommandResult::Error { message: e },
+                }
+            }
+            HostCommand::GetUpdateProgress { key } => {
+                let progress = self.update_progress.lock().unwrap();
+                match progress.get(&key) {
+                    Some(p) => CommandResult::Data {
+                        value: format!("{}:{}:{:.2}", p.key, p.stage as u32, p.fraction),
+                    },
+                    None => CommandResult::Error {
+                        message: format!("no progress for {key}"),
+                    },
+                }
+            }
+            HostCommand::SetWingetPackage { key, package_id } => {
+                if let Some(app) = self
+                    .tracked_apps
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&key))
+                {
+                    app.winget_package_id = Some(package_id);
+                    CommandResult::Updated
+                } else {
+                    CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    }
+                }
+            }
+            HostCommand::CatalogAddToCatalog {
+                name,
+                repo_owner,
+                repo_name,
+                description,
+                category,
+                source,
+                update_kind,
+                strategy,
+                winget_package_id,
+            } => {
+                let mut svc = self.services.catalog_service.lock().unwrap();
+                svc.add_entry(appwatch_infra::catalog::CatalogEntry {
+                    name: name.clone(),
+                    repo_owner,
+                    repo_name,
+                    description,
+                    category,
+                    source: source.clone(),
+                    update_kind,
+                    strategy,
+                    winget_package_id,
+                });
+                drop(svc);
+                self.reload_catalog();
+                self.status_message =
+                    Some(format!("added catalog entry {name} from source {source}"));
+                CommandResult::Updated
+            }
+            HostCommand::CatalogRemoveFromCatalog { entry_id } => {
+                let result = {
+                    let mut svc = self.services.catalog_service.lock().unwrap();
+                    svc.remove_entry(&entry_id)
+                };
+                match result {
+                    Ok(()) => {
+                        self.reload_catalog();
+                        self.status_message = Some(format!("removed catalog entry {entry_id}"));
+                        CommandResult::Updated
+                    }
+                    Err(_) => CommandResult::Error {
+                        message: format!("catalog entry not found: {entry_id}"),
+                    },
+                }
+            }
+            HostCommand::UninstallExternal { registry_key } => {
+                self.status_message = Some(format!("uninstalling external app at {registry_key}"));
+                CommandResult::Ok
+            }
+            HostCommand::RefreshIcon { key } => {
+                if let Some(app) = self
+                    .tracked_apps
+                    .iter()
+                    .find(|a| a.name.eq_ignore_ascii_case(&key))
+                {
+                    #[cfg(windows)]
+                    if let Some(icons) = &self.services.icons {
+                        let exe = self.tracked_app_exe(app);
+                        let _ = icons.lock().unwrap().extract_icon(&exe.to_string_lossy());
+                    }
+                    self.status_message = Some(format!("refreshed icon for {key}"));
+                    CommandResult::Ok
+                } else {
+                    CommandResult::Error {
+                        message: format!("app not found: {key}"),
+                    }
+                }
+            }
+            HostCommand::TrayShow => {
+                #[cfg(windows)]
+                {
+                    let live = self
+                        .tray_slot
+                        .lock()
+                        .map(|g| g.is_some())
+                        .unwrap_or(false);
+                    if !live
+                        && let (Some(handle), Some(shared)) =
+                            (self.app_handle.clone(), self.tray_shared.clone())
+                    {
+                        // Recreate the icon after a hide (or if startup failed).
+                        tray::create_tray(handle, Arc::clone(&self.tray_slot), shared);
+                    }
+                }
+                self.status_message = Some("tray icon shown".to_string());
+                CommandResult::Ok
+            }
+            HostCommand::TrayHide => {
+                #[cfg(windows)]
+                {
+                    // Take the icon out of the slot, then drop it *outside* the
+                    // lock: dropping a tray removes the icon and joins its
+                    // worker thread, which may be inside the MenuOpened handler
+                    // waiting for this same lock.
+                    let previous = self.tray_slot.lock().ok().and_then(|mut g| g.take());
+                    drop(previous);
+                }
+                self.status_message = Some("tray icon hidden".to_string());
+                CommandResult::Ok
+            }
+            HostCommand::NotificationShow { title, body } => {
+                post_toast(&title, &body);
+                self.status_message = Some(format!("notification: {title} — {body}"));
+                CommandResult::Ok
+            }
+            HostCommand::NotificationSummary { count } => {
+                let title = self.t("notification.title");
+                let body = if count == 1 {
+                    "1 update available".to_string()
+                } else {
+                    format!("{count} updates available")
+                };
+                post_toast(&title, &body);
+                self.status_message = Some(format!("{count} update(s) available"));
+                CommandResult::Ok
+            }
+        };
+
+        if needs_save {
+            let _ = self.save_config();
+        }
+
+        result
+    }
+
+    /// Save the open Add/Edit App dialog: validate fields, build or update the
+    /// tracked app, persist config, and close the dialog (or show an error).
+    pub fn save_app_dialog(&mut self) {
+        let Some(d) = self.dialog.clone() else {
+            return;
+        };
+        let name = d.name.text.trim().to_string();
+        let mut owner = d.owner.text.trim().to_string();
+        let mut repo = d.repo.text.trim().to_string();
+        // Accept "owner/repo" or a full GitHub URL in the repo field.
+        if owner.is_empty()
+            && let Some((o, r)) = views::dialogs::parse_repo_reference(&repo)
+        {
+            owner = o;
+            repo = r;
+        }
+        let description = d.description.text.trim().to_string();
+        let executable = d.executable.text.trim().to_string();
+        let install_dir = d.install_dir.text.trim().to_string();
+        let winget = d.winget_id.text.trim().to_string();
+
+        if name.is_empty() {
+            let msg = self.t("dialog.error_name_required");
+            if let Some(d) = self.dialog.as_mut() {
+                d.error = Some(msg);
+            }
+            return;
+        }
+        let has_repo = !owner.is_empty() && !repo.is_empty();
+        if !has_repo && winget.is_empty() {
+            let msg = self.t("dialog.error_repo_required");
+            if let Some(d) = self.dialog.as_mut() {
+                d.error = Some(msg);
+            }
+            return;
+        }
+        let editing = d.editing_key.clone();
+        if editing.is_none()
+            && self
+                .tracked_apps
+                .iter()
+                .any(|a| a.name.eq_ignore_ascii_case(&name))
+        {
+            let msg = self.t("dialog.error_duplicate").replace("{name}", &name);
+            if let Some(d) = self.dialog.as_mut() {
+                d.error = Some(msg);
+            }
+            return;
+        }
+
+        let strategy = match d.update_kind {
+            UpdateKind::WingetPackage => UpdateStrategy::Winget,
+            UpdateKind::External => UpdateStrategy::ExternalLauncher,
+            UpdateKind::PortableZip | UpdateKind::PortableExe => UpdateStrategy::PortableReplace,
+            UpdateKind::Installer | UpdateKind::FeedOrWeb => UpdateStrategy::Auto,
+        };
+
+        let mut app = if let Some(key) = &editing {
+            self.tracked_apps
+                .iter()
+                .find(|a| a.name.eq_ignore_ascii_case(key))
+                .cloned()
+                .unwrap_or_else(|| TrackedApp::new(name.clone(), owner.clone(), repo.clone()))
+        } else {
+            TrackedApp::new(name.clone(), owner.clone(), repo.clone())
+        };
+        app.name = name.clone();
+        app.repo_owner = owner;
+        app.repo_name = repo;
+        app.description = if description.is_empty() {
+            None
+        } else {
+            Some(description)
+        };
+        app.executable_name = if executable.is_empty() {
+            None
+        } else {
+            Some(executable)
+        };
+        app.install_directory = if install_dir.is_empty() {
+            None
+        } else {
+            Some(install_dir)
+        };
+        app.winget_package_id = if winget.is_empty() {
+            None
+        } else {
+            Some(winget)
+        };
+        app.category = d.category;
+        app.update_kind = d.update_kind;
+        app.strategy = strategy;
+
+        let res = match editing {
+            Some(key) => self.dispatch(HostCommand::EditTrackedApp {
+                key,
+                app: app.clone(),
+            }),
+            None => self.dispatch(HostCommand::AddTrackedApp { app: app.clone() }),
+        };
+        if let CommandResult::Error { message } = res {
+            if let Some(d) = self.dialog.as_mut() {
+                d.error = Some(message);
+            }
+            return;
+        }
+        if d.add_to_catalog {
+            let _ = self.dispatch(HostCommand::CatalogAddToCatalog {
+                name: app.name.clone(),
+                repo_owner: app.repo_owner.clone(),
+                repo_name: app.repo_name.clone(),
+                description: app.description.clone(),
+                category: app.category,
+                source: "user".to_string(),
+                update_kind: app.update_kind,
+                strategy: app.strategy,
+                winget_package_id: app.winget_package_id.clone(),
+            });
+        }
+        self.status_message = Some(format!("{}: {}", self.t("app.saved"), app.name));
+        self.dialog = None;
+    }
+
+    /// Submit the "Import from Stars" dialog using its username field.
+    pub fn submit_import_stars_dialog(&mut self) {
+        let Some(d) = self.dialog.clone() else {
+            return;
+        };
+        let username = d.name.text.trim().to_string();
+        if username.is_empty() {
+            let msg = self.t("dialog.error_username_required");
+            if let Some(d) = self.dialog.as_mut() {
+                d.error = Some(msg);
+            }
+            return;
+        }
+        self.stars_username = TextEdit::new(username.clone());
+        self.dialog = None;
+        let _ = self.dispatch(HostCommand::ImportFromStars { username });
+    }
+
+    /// Determine whether a command should trigger a config save.
+    fn command_needs_save(cmd: &HostCommand) -> bool {
+        matches!(
+            cmd,
+            HostCommand::AddTrackedApp { .. }
+                | HostCommand::EditTrackedApp { .. }
+                | HostCommand::RemoveTrackedApp { .. }
+                | HostCommand::SkipVersion { .. }
+                | HostCommand::PinCurrent { .. }
+                | HostCommand::ResetRules { .. }
+                | HostCommand::SetViewModeCards
+                | HostCommand::SetViewModeCompact
+                | HostCommand::SetFilterAll
+                | HostCommand::ResetFilters
+                | HostCommand::SearchApps { .. }
+                | HostCommand::SortByName
+                | HostCommand::SortByCategory
+                | HostCommand::SortBySource
+                | HostCommand::SortByStatus
+                | HostCommand::CatalogAddSource { .. }
+                | HostCommand::CatalogRemoveSource { .. }
+                | HostCommand::CatalogToggleSource { .. }
+                | HostCommand::CatalogClearMy
+                | HostCommand::SettingsSave { .. }
+                | HostCommand::OnboardingComplete
+                | HostCommand::OnboardingSkip
+                | HostCommand::SetLanguage { .. }
+                | HostCommand::SetTheme { .. }
+                | HostCommand::SetWingetPackage { .. }
+                | HostCommand::CatalogAddToCatalog { .. }
+                | HostCommand::CatalogRemoveFromCatalog { .. }
+                | HostCommand::UninstallExternal { .. }
+                | HostCommand::RefreshIcon { .. }
+                | HostCommand::TrayShow
+                | HostCommand::TrayHide
+                | HostCommand::NotificationShow { .. }
+                | HostCommand::NotificationSummary { .. }
+        )
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Main view function — called by Rune on every frame.
+pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
+    let is_dark = match s.theme {
+        AppTheme::System => cx.system_dark(),
+        AppTheme::Dark => true,
+        AppTheme::Light => false,
+    };
+    let t = rune::tok::theme(is_dark);
+
+    let title = match s.active_tab {
+        0 => "Apps",
+        1 => "Updates",
+        2 => "Catalog",
+        3 => "Winget",
+        4 => "Settings",
+        5 => "Package Tools",
+        6 => "History",
+        7 => "About",
+        8 => "App Details",
+        9 => "Onboarding",
+        _ => "App Details",
+    };
+
+    col()
+        .w_full()
+        .h_full()
+        .fill(t.bg)
+        .child(
+            col()
+                .gap(16.0)
+                .child(text("AppWatch").font(rune::tok::type_::TITLE).color(t.text))
+                .child(text(format!("— {}", title)).color(t.text_secondary)),
+        )
+        .child(crate::views::main_view(s, cx))
+}

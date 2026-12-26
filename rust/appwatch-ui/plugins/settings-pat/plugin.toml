@@ -1,0 +1,3 @@
+[id] = "settings-pat"
+[name] = "Settings: GitHub PAT"
+[contract] = "settings_page"

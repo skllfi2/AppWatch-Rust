@@ -1,0 +1,29 @@
+[package]
+name = "appwatch-infra"
+description = "AppWatch infrastructure — GitHub API, file store, WinGet, config"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+appwatch-core = { path = "../appwatch-core" }
+appwatch-platform = { path = "../appwatch-platform" }
+
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true }
+flate2 = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+chrono = { workspace = true }
+zip = { workspace = true }
+tar = { workspace = true }
+tracing = { workspace = true }
+urlencoding = { workspace = true }
+
+[dev-dependencies]
+rstest = { workspace = true }
+mockall = { workspace = true }
+tempfile = { workspace = true }
+async-trait = { workspace = true }

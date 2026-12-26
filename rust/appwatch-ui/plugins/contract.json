@@ -1,0 +1,6 @@
+{
+  "ui_nodes": ["dialog", "popover", "settings_page"],
+  "services": ["appwatch.host"],
+  "version": "1.0",
+  "description": "AppWatch UI plugin contract — additive in 1.x. New contract additions must be reusable UI primitives or general-purpose services. Do not add engine-specific ui.* nodes or 1-to-1 engine wrapper services."
+}

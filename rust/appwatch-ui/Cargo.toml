@@ -1,0 +1,63 @@
+[package]
+name = "appwatch-ui"
+description = "AppWatch UI — Rune-based port of AppWatch.App (WinUI 3 replacement)"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+appwatch-core = { path = "../appwatch-core" }
+appwatch-infra = { path = "../appwatch-infra" }
+appwatch-platform = { path = "../appwatch-platform" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Rune UI — pinned to the same rev OpenCode Desktop uses, with desktop-shell for native
+# window creation on Windows.
+rune = { workspace = true }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", default-features = false }
+rune-notify = { workspace = true }
+reqwest = { workspace = true }
+
+tokio = { version = "1", features = ["full"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Windows Media Foundation + WASAPI for Rune on Windows (needed by desktop-shell GPU/compositor).
+rune = { workspace = true, features = ["windows-media"] }
+
+[dev-dependencies]
+rstest = "0.29"
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[[test]]
+name = "config_persistence"
+path = "tests/integration/config_persistence.rs"
+
+[[test]]
+name = "updates_view"
+path = "tests/integration/updates_view.rs"
+
+[[test]]
+name = "updates_progress"
+path = "tests/integration/updates_progress.rs"
+
+[[test]]
+name = "host_commands"
+path = "tests/integration/host_commands.rs"
+
+[[test]]
+name = "dialogs_masters"
+path = "tests/integration/dialogs_masters.rs"
+
+[[test]]
+name = "all_gaps"
+path = "tests/integration/all_gaps.rs"
+
+[[test]]
+name = "onboarding_tray"
+path = "tests/integration/onboarding_tray.rs"
+
+[[test]]
+name = "localization"
+path = "tests/integration/localization.rs"

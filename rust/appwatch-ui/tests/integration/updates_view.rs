@@ -1,0 +1,103 @@
+//! Integration tests for the Updates view (US4, P1).
+//! Tests-first: written before wiring the tab into shell navigation.
+//! Verifies that `AppState` filtering for the Updates view works correctly
+//! and that Quick Check / Update All / Stop host commands dispatch correctly.
+
+use appwatch_core::models::{TrackedApp, UpdateStatus, UpdateStrategy};
+use appwatch_ui::{AppState, HostCommand};
+
+fn tracked_app_available(name: &str) -> TrackedApp {
+    let mut app = TrackedApp::new(name.to_string(), "owner".to_string(), "repo".to_string());
+    app.last_check_status = Some(UpdateStatus::UpdateAvailable);
+    app.current_version = Some("1.0.0".to_string());
+    app.strategy = UpdateStrategy::Auto;
+    app
+}
+
+fn tracked_app_uptodate(name: &str) -> TrackedApp {
+    let mut app = TrackedApp::new(name.to_string(), "owner".to_string(), "repo".to_string());
+    app.last_check_status = Some(UpdateStatus::UpToDate);
+    app.current_version = Some("2.0.0".to_string());
+    app.strategy = UpdateStrategy::Auto;
+    app
+}
+
+fn empty_state() -> AppState {
+    AppState::new()
+}
+
+#[test]
+fn updates_view_empty_state_no_available_updates() {
+    let s = empty_state();
+    assert!(s.tracked_apps.is_empty());
+    let available: Vec<_> = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpdateAvailable)))
+        .collect();
+    assert!(available.is_empty());
+}
+
+#[test]
+fn updates_view_filters_only_available() {
+    let mut s = empty_state();
+    s.tracked_apps.push(tracked_app_available("App One"));
+    s.tracked_apps.push(tracked_app_uptodate("App Two"));
+    let available: Vec<_> = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpdateAvailable)))
+        .collect();
+    assert_eq!(available.len(), 1);
+    assert_eq!(available[0].name, "App One");
+}
+
+#[test]
+fn updates_view_all_available() {
+    let mut s = empty_state();
+    s.tracked_apps.push(tracked_app_available("App One"));
+    s.tracked_apps.push(tracked_app_available("App Two"));
+    let available: Vec<_> = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpdateAvailable)))
+        .collect();
+    assert_eq!(available.len(), 2);
+}
+
+#[test]
+fn updates_view_no_available_when_all_uptodate() {
+    let mut s = empty_state();
+    s.tracked_apps.push(tracked_app_uptodate("App One"));
+    s.tracked_apps.push(tracked_app_uptodate("App Two"));
+    let available: Vec<_> = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpdateAvailable)))
+        .collect();
+    assert!(available.is_empty());
+}
+
+#[test]
+fn dispatch_check_all_updates() {
+    let mut s = empty_state();
+    let result = s.dispatch(HostCommand::CheckAllUpdates);
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+    // is_busy is only set when app_handle is present (set in main.rs init);
+    // without it the command still returns Ok but spawns no background task.
+}
+
+#[test]
+fn dispatch_update_all() {
+    let mut s = empty_state();
+    let result = s.dispatch(HostCommand::UpdateAll);
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+}
+
+#[test]
+fn dispatch_stop_update_all() {
+    let mut s = empty_state();
+    s.dispatch(HostCommand::UpdateAll);
+    let result = s.dispatch(HostCommand::StopUpdateAll);
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+}

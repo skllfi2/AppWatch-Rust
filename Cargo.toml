@@ -1,0 +1,98 @@
+[workspace]
+resolver = "2"
+members = [
+    "rust/appwatch-core",
+    "rust/appwatch-ui",
+    "rust/appwatch-platform",
+    "rust/appwatch-infra",
+]
+
+[workspace.dependencies]
+# Core
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+
+# UI (Rune) — same rev and features as anomalyco/opencode desktop (same author).
+rune = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", default-features = false, features = [
+    "animated",
+    "cpu-boot",
+    "desktop-shell",
+    "devtools",
+    "hunspell",
+    "json",
+    "layer-effects",
+    "media",
+    "partial-damage",
+    "retained-paint",
+    "text-edit",
+    "text-full",
+    "tooling",
+    "png",
+    "accessibility",
+    "keys-overlay",
+    "tt-hinting",
+    "autohint",
+    "svg",
+    "svg-raster",
+    "ico",
+    "uber-shaders",
+    "virtual-list",
+] }
+
+# Toast notifications (same repo and rev as rune — Windows toasts under the
+# process AppUserModelID, no tray-icon balloon hack).
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec" }
+
+# Platform (Windows)
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_ProcessStatus",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Com",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Security",
+    "Win32_Security_WinTrust",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Media",
+    "Win32_Media_Audio",
+    "Win32_Graphics_Gdi",
+] }
+
+# Infrastructure
+reqwest = { version = "0.13", features = ["json", "blocking"] }
+tokio = { version = "1", features = ["full"] }
+flate2 = "1"
+sha2 = "0.11"
+hex = "0.4"
+zip = "9"
+tar = "0.4"
+urlencoding = "2"
+base64 = "0.22"
+
+# Testing
+rstest = "0.29"
+mockall = "0.15"
+tempfile = "3"
+async-trait = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[profile.dev]
+opt-level = 0
+debug = 2

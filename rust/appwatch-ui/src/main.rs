@@ -1,0 +1,98 @@
+//! AppWatch UI entry point — Rune app bootstrap.
+//! Pattern follows anomalyco/opencode desktop (same author, same Rune rev):
+//! the full `rune::App` host (not the lean `rune::run` flat-core runner).
+
+#![windows_subsystem = "windows"]
+
+use std::sync::Arc;
+
+use appwatch_ui::tray::{self, TrayShared, TraySlot};
+use appwatch_ui::{AppState, views::main_view};
+use rune::AppSpec;
+
+fn main() {
+    // Give the process its toast identity (AppUserModelID) before any window
+    // opens, so rune-notify toasts post under "AppWatch" on Windows and are a
+    // no-op elsewhere.
+    let _ = rune_notify::register(&rune_notify::Identity::new(
+        tray::TRAY_APP_ID,
+        "AppWatch",
+    ));
+
+    // Single instance: a second launch focuses the running instance's window
+    // (restoring it if it was closed into the tray) instead of starting a
+    // duplicate process. The first instance holds the mutex for its whole
+    // lifetime.
+    #[cfg(windows)]
+    {
+        match appwatch_platform::single_instance::SingleInstance::acquire() {
+            Ok(guard) => std::mem::forget(guard),
+            Err(()) => {
+                appwatch_platform::single_instance::focus_window_by_title(tray::APP_WINDOW_TITLE);
+                return;
+            }
+        }
+    }
+
+    let spec = AppSpec::<AppState> {
+        scenes: &[
+            ("default", |_| {}),
+            ("updates", |s| s.active_tab = 1),
+            ("catalog", |s| s.active_tab = 2),
+            ("winget", |s| s.active_tab = 3),
+            ("settings", |s| s.active_tab = 4),
+            ("package-tools", |s| s.active_tab = 5),
+            ("history", |s| s.active_tab = 6),
+            ("about", |s| s.active_tab = 7),
+            ("app-details", |s| s.active_tab = 8),
+            ("onboarding", |s| s.active_tab = 9),
+            ("add-app-dialog", |s| {
+                s.dialog = Some(appwatch_ui::DialogState::add_app());
+            }),
+        ],
+        ..AppSpec::new("AppWatch", (1200.0, 800.0), AppState::load, main_view)
+    };
+
+    let mut app = rune::App::new(spec).color_scheme(rune::ColorScheme::System);
+    let handle = app.handle();
+
+    // Tray state shared with the icon's thread: the live icon slot (Settings →
+    // show/hide) and the menu's autostart/language mirror.
+    let tray_slot: TraySlot = Arc::new(std::sync::Mutex::new(None));
+    let tray_shared = Arc::new(TrayShared::default());
+    #[cfg(windows)]
+    let tray_handle = handle.clone();
+    let tray_slot_for_init = Arc::clone(&tray_slot);
+    let tray_shared_for_init = Arc::clone(&tray_shared);
+
+    app = app.init(move || {
+        let mut state = AppState::load();
+        state.app_handle = Some(handle);
+        state.tray_slot = tray_slot_for_init;
+        state.tray_shared = Some(tray_shared_for_init);
+        // Apply persisted settings at startup: autostart registry entry, system
+        // theme detection, icon extraction, and the background update monitor.
+        state.apply_startup();
+        // Show onboarding on first launch if enabled.
+        if state.show_onboarding {
+            state.active_tab = 9;
+        }
+        state
+    });
+
+    // System tray: rune::Tray runs the icon on its own thread with a hidden
+    // Win32 window and a native context menu (Show / Check for updates /
+    // Launch at startup / Exit). When the tray is live, closing the main window
+    // hides the app into the tray (`keep_running`) instead of exiting; the tray
+    // menu quits explicitly. When tray creation fails, the classic behavior
+    // (closing the window quits) is kept so the app can never become an
+    // invisible zombie without a way out.
+    #[cfg(windows)]
+    {
+        if tray::create_tray(tray_handle, Arc::clone(&tray_slot), Arc::clone(&tray_shared)) {
+            app = app.keep_running();
+        }
+    }
+
+    app.run();
+}

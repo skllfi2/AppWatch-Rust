@@ -1,0 +1,7 @@
+{
+  "app.manifest_file": "Manifest file",
+  "app.dry_run": "Dry run (validate only)",
+  "app.overwrite_existing": "Overwrite existing apps",
+  "dialog.batch_import.title": "Batch Import",
+  "command.batch_import.label": "Batch Import"
+}

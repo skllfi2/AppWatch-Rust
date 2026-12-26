@@ -1,0 +1,11 @@
+{
+  "app.name": "App name",
+  "app.repo_owner": "GitHub owner",
+  "app.repo_name": "GitHub repo",
+  "app.install_directory": "Install directory",
+  "app.executable_name": "Executable name",
+  "app.auto_apply_consent": "Auto-apply updates",
+  "app.allow_unsigned_installer": "Allow unsigned installer",
+  "dialog.add_edit_app.title": "Add / Edit App",
+  "command.add_edit_app.label": "Add / Edit App"
+}

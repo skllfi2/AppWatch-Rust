@@ -1,0 +1,6 @@
+{
+  "app.github_token": "GitHub Personal Access Token",
+  "app.show_token": "Show token",
+  "settings.pat.label": "GitHub PAT",
+  "command.settings_pat.label": "GitHub PAT settings"
+}

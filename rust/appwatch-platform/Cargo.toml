@@ -1,0 +1,18 @@
+[package]
+name = "appwatch-platform"
+description = "AppWatch platform-specific code — Windows registry, tray, notifications, elevation"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+appwatch-core = { path = "../appwatch-core" }
+
+windows = { workspace = true }
+thiserror = { workspace = true }
+
+[[test]]
+name = "tray_notifications"
+path = "tests/tray_notifications.rs"
+
+[dev-dependencies]
+rstest = { workspace = true }

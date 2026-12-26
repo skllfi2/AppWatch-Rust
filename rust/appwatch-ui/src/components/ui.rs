@@ -1,0 +1,212 @@
+//! Shared UI building blocks for AppWatch views (rune-kit buttons, fields, cards).
+
+use crate::{AppState, Language};
+use appwatch_core::models::{AppCategory, AppTheme, UpdateStatus};
+use rune::{Color, Cx, El, TextStyle, col, row, text};
+use rune_kit::{Button, ButtonVariant, Kit};
+
+/// Large page title.
+pub const PAGE_TITLE: TextStyle = TextStyle::new(22.0, 700.0);
+/// Card / row title.
+pub const CARD_TITLE: TextStyle = TextStyle::new(15.0, 600.0);
+/// Small caption.
+pub const CAPTION: TextStyle = TextStyle::new(11.5, 400.0);
+/// Section heading.
+pub const SECTION: TextStyle = TextStyle::new(13.0, 600.0);
+
+/// Neutral rune-kit theme for the active appearance.
+pub fn kit(is_dark: bool) -> Kit {
+    Kit::neutral(is_dark)
+}
+
+/// Resolve the active appearance and color theme.
+pub fn appearance(s: &AppState, cx: &Cx<AppState>) -> (bool, rune::tok::Theme) {
+    let is_dark = s.is_dark(cx);
+    (is_dark, rune::tok::theme(is_dark))
+}
+
+/// Styled button.
+pub fn button(label: impl Into<String>, variant: ButtonVariant, _k: &Kit) -> Button {
+    Button::new(label).variant(variant)
+}
+
+/// Page header: title and subtitle.
+pub fn page_header(t: &rune::tok::Theme, title: String, subtitle: String) -> El {
+    col()
+        .w_full()
+        .gap(4.0)
+        .child(text(title).font(PAGE_TITLE).color(t.text))
+        .child(text(subtitle).color(t.text_secondary))
+}
+
+/// A monogram tile used as a compact app icon.
+pub fn monogram(name: &str, is_dark: bool, t: &rune::tok::Theme) -> El {
+    let letter = name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "?".to_string());
+    col()
+        .w(40.0)
+        .h(40.0)
+        .center()
+        .radius(10.0)
+        .fill(t.control_track)
+        .shrink()
+        .child(
+            text(letter)
+                .font(TextStyle::new(17.0, 700.0))
+                .color(rune::tok::accent(0, is_dark)),
+        )
+}
+
+/// Card container with border and rounded corners.
+pub fn card(t: &rune::tok::Theme) -> El {
+    col()
+        .w_full()
+        .padding(16.0)
+        .gap(10.0)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .radius(12.0)
+}
+
+/// Text input styling shared by all form fields.
+pub fn style_input(e: El, t: &rune::tok::Theme) -> El {
+    e.w_full()
+        .fill(t.control_track)
+        .border(1.0, t.card_border)
+        .focus_border(rune::tok::accent(0, true))
+        .radius(8.0)
+        .px(10.0)
+        .h(36.0)
+        .color(t.text)
+}
+
+/// A labeled single-line form field.
+pub fn labeled_input(label: String, input: El, t: &rune::tok::Theme) -> El {
+    col()
+        .w_full()
+        .gap(4.0)
+        .child(text(label).font(CAPTION).color(t.text_secondary))
+        .child(input)
+}
+
+/// Localized status label for a tracked app's last check status.
+pub fn status_key(status: Option<UpdateStatus>) -> &'static str {
+    match status {
+        Some(UpdateStatus::UpdateAvailable) => "tracked.status_update_available",
+        Some(UpdateStatus::UpToDate) => "tracked.status_up_to_date",
+        Some(UpdateStatus::Pinned) => "tracked.status_pinned",
+        Some(UpdateStatus::Disabled) => "tracked.status_disabled",
+        Some(UpdateStatus::Error) => "tracked.status_error",
+        Some(UpdateStatus::NoMatchingAsset) => "tracked.status_no_matching_asset",
+        None => "tracked.status_unknown",
+    }
+}
+
+/// Status colour: orange for updates, green for up to date, red for errors, purple for pinned.
+pub fn status_color(status: Option<UpdateStatus>, is_dark: bool, t: &rune::tok::Theme) -> Color {
+    match status {
+        Some(UpdateStatus::UpdateAvailable) => rune::tok::accent(3, is_dark),
+        Some(UpdateStatus::UpToDate) => rune::tok::accent(4, is_dark),
+        Some(UpdateStatus::Error) => rune::tok::accent(2, is_dark),
+        Some(UpdateStatus::Pinned) => rune::tok::accent(1, is_dark),
+        _ => t.text_secondary,
+    }
+}
+
+/// Category keys selectable in the Add/Edit App dialog and catalog filter.
+pub const CATEGORY_KEYS: [&str; 7] = [
+    "tracked.category_utility",
+    "tracked.category_development",
+    "tracked.category_media",
+    "tracked.category_network",
+    "tracked.category_productivity",
+    "tracked.category_ai",
+    "tracked.category_security",
+];
+
+/// Ordered category list paired with their localization keys.
+pub const CATEGORIES: [(AppCategory, &str); 7] = [
+    (AppCategory::SystemUtilities, "tracked.category_utility"),
+    (AppCategory::DevToolsAndCli, "tracked.category_development"),
+    (AppCategory::Media, "tracked.category_media"),
+    (AppCategory::Network, "tracked.category_network"),
+    (AppCategory::Productivity, "tracked.category_productivity"),
+    (AppCategory::AiAndLlm, "tracked.category_ai"),
+    (AppCategory::Uncategorized, "tracked.category_security"),
+];
+
+/// Localized label for a category.
+pub fn category_label(s: &AppState, category: AppCategory) -> String {
+    let key = CATEGORIES
+        .iter()
+        .find(|(c, _)| *c == category)
+        .map(|(_, k)| *k)
+        .unwrap_or("tracked.category_security");
+    s.t(key)
+}
+
+/// Localized source origin label for a tracked app.
+pub fn source_label(s: &AppState, app: &appwatch_core::models::TrackedApp) -> String {
+    use appwatch_core::models::{AppSourceOrigin, UpdateKind};
+    if app.source_origin == AppSourceOrigin::LocalInPlace {
+        return s.t("tracked.source_inplace");
+    }
+    if app.source_origin == AppSourceOrigin::GitLab {
+        return s.t("tracked.source_gitlab");
+    }
+    if app.source_origin == AppSourceOrigin::GitVerse {
+        return s.t("tracked.source_gitverse");
+    }
+    match app.update_kind {
+        UpdateKind::WingetPackage => s.t("tracked.source_winget"),
+        UpdateKind::External => s.t("tracked.source_external"),
+        UpdateKind::FeedOrWeb => s.t("tracked.source_feed"),
+        _ => s.t("tracked.source_github"),
+    }
+}
+
+/// Text for the language label used in Settings.
+pub fn language_name(lang: Language, s: &AppState) -> String {
+    match lang {
+        Language::English => s.t("language.english"),
+        Language::Russian => "Русский".to_string(),
+    }
+}
+
+/// Small caption line.
+pub fn caption(t: &rune::tok::Theme, s: String) -> El {
+    text(s).font(CAPTION).color(t.text_secondary)
+}
+
+/// Small pill showing a metric / count.
+pub fn metric_chip(label: String, t: &rune::tok::Theme) -> El {
+    text(label)
+        .font(CAPTION)
+        .color(t.text_secondary)
+        .fill(t.control_track)
+        .radius(10.0)
+        .px(8.0)
+        .py(3.0)
+}
+
+/// A horizontal row of buttons/spacers.
+pub fn bar() -> El {
+    row().w_full().gap(8.0).items_center()
+}
+
+/// Section heading with secondary color.
+pub fn section_title(t: &rune::tok::Theme, s: String) -> El {
+    text(s).font(SECTION).color(t.text_secondary)
+}
+
+/// Effective theme helper for views that only received `cx`.
+pub fn is_dark_now(s: &AppState, cx: &Cx<AppState>) -> bool {
+    match s.theme {
+        AppTheme::System => s.system_dark.unwrap_or_else(|| cx.system_dark()),
+        AppTheme::Dark => true,
+        AppTheme::Light => false,
+    }
+}

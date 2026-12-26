@@ -1,0 +1,349 @@
+//! Version store — archive backup, list, rollback, and pruning of old versions.
+//! Ported from C# AppWatch.Infrastructure.System.VersionStore.
+//!
+//! Each installed version of an app is archived into a timestamped directory
+//! under a per-app versions root. `list` returns newest-first; `prune` keeps
+//! the most recent N archives and removes the rest.
+
+use std::path::{Path, PathBuf};
+use thiserror::Error;
+
+/// Errors from version store operations.
+#[derive(Debug, Error)]
+pub enum VersionStoreError {
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+
+    #[error("Version not found: {version}")]
+    NotFound { version: String },
+
+    #[error("Invalid version directory name: {name}")]
+    InvalidVersionDir { name: String },
+}
+
+pub type VersionStoreResult<T> = Result<T, VersionStoreError>;
+
+/// Metadata about a stored version archive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionEntry {
+    pub version: String,
+    pub path: PathBuf,
+    pub created_at: std::time::SystemTime,
+}
+
+/// Version store — manages per-app version archives under a versions root.
+pub struct VersionStore {
+    versions_root: PathBuf,
+}
+
+impl VersionStore {
+    /// Create a new version store rooted at `versions_root`.
+    pub fn new<P: Into<PathBuf>>(versions_root: P) -> Self {
+        Self {
+            versions_root: versions_root.into(),
+        }
+    }
+
+    /// Return the versions root path.
+    pub fn root(&self) -> &Path {
+        &self.versions_root
+    }
+
+    /// Archive (copy) `source_dir` into a versioned directory named `version`
+    /// under the versions root. Returns the path to the created archive.
+    pub async fn archive(
+        &self,
+        app_name: &str,
+        version: &str,
+        source_dir: &Path,
+    ) -> VersionStoreResult<PathBuf> {
+        let app_dir = self.versions_root.join(app_name);
+        tokio::fs::create_dir_all(&app_dir)
+            .await
+            .map_err(VersionStoreError::Io)?;
+
+        let archive_path = app_dir.join(version);
+
+        // Remove existing archive for this version if present.
+        if archive_path.try_exists().map_err(VersionStoreError::Io)? {
+            tokio::fs::remove_dir_all(&archive_path)
+                .await
+                .map_err(VersionStoreError::Io)?;
+        }
+
+        // Copy source_dir → archive_path recursively.
+        copy_dir_recursive(source_dir, &archive_path)?;
+
+        Ok(archive_path)
+    }
+
+    /// List all archived versions for `app_name`, newest first by mtime.
+    pub async fn list(&self, app_name: &str) -> VersionStoreResult<Vec<VersionEntry>> {
+        let app_dir = self.versions_root.join(app_name);
+
+        if !app_dir.try_exists().map_err(VersionStoreError::Io)? {
+            return Ok(Vec::new());
+        }
+
+        let mut entries = Vec::new();
+        let mut read_dir = tokio::fs::read_dir(&app_dir)
+            .await
+            .map_err(VersionStoreError::Io)?;
+
+        while let Some(entry) = read_dir.next_entry().await.map_err(VersionStoreError::Io)? {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let version = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| VersionStoreError::InvalidVersionDir {
+                    name: path.display().to_string(),
+                })?
+                .to_string();
+            let metadata = entry.metadata().await.map_err(VersionStoreError::Io)?;
+            let created_at = metadata.modified().map_err(VersionStoreError::Io)?;
+
+            entries.push(VersionEntry {
+                version,
+                path,
+                created_at,
+            });
+        }
+
+        // Newest first.
+        entries.sort_by_key(|a| std::cmp::Reverse(a.created_at));
+        Ok(entries)
+    }
+
+    /// Roll back `app_name` to `version`: copy the archived version over the
+    /// live install directory.
+    pub async fn rollback(
+        &self,
+        app_name: &str,
+        version: &str,
+        live_dir: &Path,
+    ) -> VersionStoreResult<()> {
+        let archive = self.versions_root.join(app_name).join(version);
+
+        if !archive.try_exists().map_err(VersionStoreError::Io)? {
+            return Err(VersionStoreError::NotFound {
+                version: version.to_string(),
+            });
+        }
+
+        // Remove existing live dir.
+        if live_dir.try_exists().map_err(VersionStoreError::Io)? {
+            tokio::fs::remove_dir_all(live_dir)
+                .await
+                .map_err(VersionStoreError::Io)?;
+        }
+
+        if let Some(parent) = live_dir.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(VersionStoreError::Io)?;
+        }
+
+        copy_dir_recursive(&archive, live_dir)?;
+
+        Ok(())
+    }
+
+    /// Prune archived versions for `app_name`, keeping only the newest `keep`
+    /// entries. Returns the list of removed version names.
+    pub async fn prune(&self, app_name: &str, keep: usize) -> VersionStoreResult<Vec<String>> {
+        let entries = self.list(app_name).await?;
+
+        if entries.len() <= keep {
+            return Ok(Vec::new());
+        }
+
+        let mut removed = Vec::new();
+        for entry in entries.iter().skip(keep) {
+            tokio::fs::remove_dir_all(&entry.path)
+                .await
+                .map_err(VersionStoreError::Io)?;
+            removed.push(entry.version.clone());
+        }
+
+        Ok(removed)
+    }
+
+    /// Remove a specific archived version for `app_name`.
+    pub async fn remove(&self, app_name: &str, version: &str) -> VersionStoreResult<()> {
+        let archive = self.versions_root.join(app_name).join(version);
+
+        if !archive.try_exists().map_err(VersionStoreError::Io)? {
+            return Err(VersionStoreError::NotFound {
+                version: version.to_string(),
+            });
+        }
+
+        tokio::fs::remove_dir_all(&archive)
+            .await
+            .map_err(VersionStoreError::Io)?;
+        Ok(())
+    }
+}
+
+// ── private helpers ────────────────────────────────────────────────
+
+/// Recursively copy `src` directory to `dst` (sync, local fs).
+fn copy_dir_recursive(src: &Path, dst: &Path) -> VersionStoreResult<()> {
+    std::fs::create_dir_all(dst).map_err(VersionStoreError::Io)?;
+
+    for entry in std::fs::read_dir(src).map_err(VersionStoreError::Io)? {
+        let entry = entry.map_err(VersionStoreError::Io)?;
+        let src_path = entry.path();
+        let dst_path = dst.join(entry.file_name());
+
+        let metadata = entry.metadata().map_err(VersionStoreError::Io)?;
+        if metadata.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else {
+            std::fs::copy(&src_path, &dst_path).map_err(VersionStoreError::Io)?;
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn archive_and_list_newest_first() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+
+        let app_name = "test-app";
+
+        // Create three version dirs with distinct content.
+        for ver in ["1.0.0", "2.0.0", "1.5.0"] {
+            let src = root.path().join(format!("src_{ver}"));
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(src.join("version.txt"), ver).unwrap();
+
+            // Stagger creation times so ordering is deterministic.
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            store.archive(app_name, ver, &src).await.unwrap();
+        }
+
+        let list = store.list(app_name).await.unwrap();
+        assert_eq!(list.len(), 3);
+
+        // Newest first: 1.5.0 was created last.
+        assert_eq!(list[0].version, "1.5.0");
+        assert_eq!(list[1].version, "2.0.0");
+        assert_eq!(list[2].version, "1.0.0");
+    }
+
+    #[tokio::test]
+    async fn list_empty_for_unknown_app() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+        let list = store.list("nonexistent").await.unwrap();
+        assert!(list.is_empty());
+    }
+
+    #[tokio::test]
+    async fn rollback_restores_version() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+
+        let app_name = "test-app";
+        let live = root.path().join("live");
+
+        // Archive a version.
+        let src = root.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("version.txt"), b"3.0.0").unwrap();
+        store.archive(app_name, "3.0.0", &src).await.unwrap();
+
+        // Set up a live dir with older content.
+        std::fs::create_dir_all(&live).unwrap();
+        std::fs::write(live.join("version.txt"), b"1.0.0").unwrap();
+
+        // Rollback.
+        assert!(store.rollback(app_name, "3.0.0", &live).await.is_ok());
+        let contents = std::fs::read_to_string(live.join("version.txt")).unwrap();
+        assert_eq!(contents, "3.0.0");
+    }
+
+    #[tokio::test]
+    async fn rollback_not_found() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+        let live = root.path().join("live");
+        let result = store.rollback("app", "9.9.9", &live).await;
+        assert!(matches!(result, Err(VersionStoreError::NotFound { .. })));
+    }
+
+    #[tokio::test]
+    async fn prune_keeps_n_newest() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+
+        let app_name = "test-app";
+        for ver in ["1.0.0", "2.0.0", "3.0.0", "4.0.0"] {
+            let src = root.path().join(format!("src_{ver}"));
+            std::fs::create_dir_all(&src).unwrap();
+            std::fs::write(src.join("version.txt"), ver).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            store.archive(app_name, ver, &src).await.unwrap();
+        }
+
+        // Keep only 2 newest.
+        let removed = store.prune(app_name, 2).await.unwrap();
+        assert_eq!(removed.len(), 2);
+        assert!(removed.contains(&"1.0.0".to_string()));
+        assert!(removed.contains(&"2.0.0".to_string()));
+        assert!(!removed.contains(&"3.0.0".to_string()));
+        assert!(!removed.contains(&"4.0.0".to_string()));
+
+        // Remaining list should have exactly 2 entries.
+        let list = store.list(app_name).await.unwrap();
+        assert_eq!(list.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn prune_no_op_when_under_limit() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+
+        let app_name = "test-app";
+        let src = root.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        store.archive(app_name, "1.0.0", &src).await.unwrap();
+
+        let removed = store.prune(app_name, 10).await.unwrap();
+        assert!(removed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn remove_specific_version() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+
+        let app_name = "test-app";
+        let src = root.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        store.archive(app_name, "1.0.0", &src).await.unwrap();
+
+        assert!(store.remove(app_name, "1.0.0").await.is_ok());
+        let list = store.list(app_name).await.unwrap();
+        assert!(list.is_empty());
+    }
+
+    #[tokio::test]
+    async fn remove_nonexistent_returns_error() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+        let result = store.remove("app", "1.0.0").await;
+        assert!(matches!(result, Err(VersionStoreError::NotFound { .. })));
+    }
+}

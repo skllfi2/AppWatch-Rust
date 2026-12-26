@@ -1,0 +1,3 @@
+[id] = "system-scanner"
+[name] = "System Scanner"
+[contract] = "dialog"

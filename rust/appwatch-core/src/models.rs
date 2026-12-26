@@ -1,0 +1,505 @@
+//! Data models ported from C# AppWatch.Core.Domain.Models.
+
+use serde::{Deserialize, Serialize};
+
+/// Kind of update source for a tracked application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum UpdateKind {
+    #[default]
+    PortableZip,
+    /// Single self-contained .exe release.
+    PortableExe,
+    Installer,
+    WingetPackage,
+    /// App managed by its own updater (Battle.net, Steam, Epic).
+    External,
+    /// App versions parsed from RSS/Atom feeds or website release HTML.
+    FeedOrWeb,
+}
+
+/// Strategy for applying an update.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum UpdateStrategy {
+    #[default]
+    Auto,
+    BuiltInUpdater,
+    SilentInstaller,
+    PortableReplace,
+    Winget,
+    ExternalLauncher,
+    Manual,
+}
+
+/// Status of an update check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UpdateStatus {
+    UpToDate,
+    UpdateAvailable,
+    Pinned,
+    NoMatchingAsset,
+    Disabled,
+    Error,
+}
+
+/// Source origin of the tracked app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum AppSourceOrigin {
+    #[default]
+    GitHubRelease,
+    GitVerse,
+    GitLab,
+    LocalInPlace,
+}
+
+/// Application category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum AppCategory {
+    #[default]
+    Uncategorized,
+    DevToolsAndCli,
+    AiAndLlm,
+    SystemUtilities,
+    Media,
+    Network,
+    Productivity,
+}
+
+/// System architecture detected on the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SystemArchitecture {
+    Unknown,
+    X86,
+    X86_64,
+    Aarch64,
+    Arm,
+}
+
+/// A single release asset from GitHub.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReleaseAsset {
+    pub name: String,
+    pub download_url: String,
+    pub size: u64,
+    pub digest_sha256: Option<String>,
+}
+
+/// Information about a GitHub release.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReleaseInfo {
+    pub tag_name: String,
+    pub is_prerelease: bool,
+    pub published_at: chrono::DateTime<chrono::Utc>,
+    pub assets: Vec<ReleaseAsset>,
+    pub body: Option<String>,
+}
+
+/// Result of an update check.
+#[derive(Debug, Clone)]
+pub struct UpdateCheckResult {
+    pub app: TrackedApp,
+    pub status: UpdateStatus,
+    pub new_release: Option<ReleaseInfo>,
+    pub chosen_asset: Option<ReleaseAsset>,
+    pub detail: Option<String>,
+    pub strategy: UpdateStrategy,
+}
+
+/// A tracked application — user configures which apps to watch.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrackedApp {
+    pub name: String,
+    pub repo_owner: String,
+    pub repo_name: String,
+    pub description: Option<String>,
+    pub install_directory: Option<String>,
+    pub executable_name: Option<String>,
+    #[serde(default)]
+    pub update_kind: UpdateKind,
+    pub winget_package_id: Option<String>,
+    pub process_name: Option<String>,
+    #[serde(default)]
+    pub launch_after_update: bool,
+    /// Explicit per-app consent for UNATTENDED updates.
+    #[serde(default)]
+    pub auto_apply_consent: bool,
+    /// Explicit per-app consent to run unsigned installers.
+    #[serde(default)]
+    pub allow_unsigned_installer: bool,
+    pub last_check_status: Option<UpdateStatus>,
+    pub last_check_utc: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default)]
+    pub consecutive_error_count: i32,
+    pub asset_extension_priority: Option<Vec<String>>,
+    #[serde(default = "default_true")]
+    pub ignore_prereleases: bool,
+    pub pinned_version: Option<String>,
+    /// User explicitly skipped this version.
+    pub skipped_version: Option<String>,
+    pub current_version: Option<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_detect_version: bool,
+    pub registry_key_name: Option<String>,
+    pub version_exe_name: Option<String>,
+    pub version_file_path: Option<String>,
+    pub version_file_regex: Option<String>,
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub strategy: UpdateStrategy,
+    #[serde(default)]
+    pub category: AppCategory,
+    #[serde(default)]
+    pub source_origin: AppSourceOrigin,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Indicates whether this app was adopted in-place.
+    #[serde(default)]
+    pub is_in_place_install: bool,
+    pub package_tool_manager: Option<String>,
+    pub feed_or_web_url: Option<String>,
+    pub web_version_regex: Option<String>,
+    pub download_url_template: Option<String>,
+    pub pinned_certificate_thumbprint: Option<String>,
+    pub pinned_certificate_subject: Option<String>,
+}
+
+impl TrackedApp {
+    pub fn new(name: String, repo_owner: String, repo_name: String) -> Self {
+        Self {
+            name,
+            repo_owner,
+            repo_name,
+            description: None,
+            install_directory: None,
+            executable_name: None,
+            update_kind: UpdateKind::PortableZip,
+            winget_package_id: None,
+            process_name: None,
+            launch_after_update: false,
+            auto_apply_consent: false,
+            allow_unsigned_installer: false,
+            last_check_status: None,
+            last_check_utc: None,
+            consecutive_error_count: 0,
+            asset_extension_priority: None,
+            ignore_prereleases: true,
+            pinned_version: None,
+            skipped_version: None,
+            current_version: None,
+            enabled: true,
+            auto_detect_version: true,
+            registry_key_name: None,
+            version_exe_name: None,
+            version_file_path: None,
+            version_file_regex: None,
+            avatar_url: None,
+            strategy: UpdateStrategy::Auto,
+            category: AppCategory::Uncategorized,
+            source_origin: AppSourceOrigin::GitHubRelease,
+            tags: Vec::new(),
+            is_in_place_install: false,
+            package_tool_manager: None,
+            feed_or_web_url: None,
+            web_version_regex: None,
+            download_url_template: None,
+            pinned_certificate_thumbprint: None,
+            pinned_certificate_subject: None,
+        }
+    }
+}
+
+/// A remote catalog source persisted in the configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogSourceConfig {
+    pub name: String,
+    pub url: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+/// Application configuration.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppConfig {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: i32,
+    pub github_token: Option<String>,
+    #[serde(default = "default_ru")]
+    pub language: String,
+    pub theme: AppTheme,
+    #[serde(default = "default_true")]
+    pub auto_check_enabled: bool,
+    #[serde(default)]
+    pub auto_apply_updates: bool,
+    #[serde(default = "default_6")]
+    pub check_interval_hours: i32,
+    #[serde(default)]
+    pub health_check_seconds: i32,
+    #[serde(default)]
+    pub default_update_strategy: UpdateStrategy,
+    pub install_root: Option<String>,
+    #[serde(default)]
+    pub tracked_apps: Vec<TrackedApp>,
+    pub background_check_next_run_utc: Option<chrono::DateTime<chrono::Utc>>,
+    pub catalog_check_next_run_utc: Option<chrono::DateTime<chrono::Utc>>,
+    pub last_check_utc: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default = "default_download_mirrors")]
+    pub download_mirrors: Vec<String>,
+    #[serde(default = "default_3")]
+    pub version_cache_count: i32,
+    #[serde(default = "default_true")]
+    pub show_onboarding: bool,
+    #[serde(default = "default_true")]
+    pub toast_notifications_enabled: bool,
+    #[serde(default = "default_true")]
+    pub auto_refresh_icons: bool,
+    #[serde(default = "default_true")]
+    pub sound_effects_enabled: bool,
+    #[serde(default = "default_2")]
+    pub release_quarantine_hours: i32,
+    /// Launch AppWatch when the current user signs in (HKCU\Run).
+    #[serde(default)]
+    pub autostart_enabled: bool,
+    /// User-added remote catalog sources.
+    #[serde(default)]
+    pub catalog_sources: Vec<CatalogSourceConfig>,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            schema_version: 2,
+            github_token: None,
+            language: "ru".to_string(),
+            theme: AppTheme::System,
+            auto_check_enabled: true,
+            auto_apply_updates: false,
+            check_interval_hours: 6,
+            health_check_seconds: 6,
+            default_update_strategy: UpdateStrategy::Auto,
+            install_root: None,
+            tracked_apps: Vec::new(),
+            background_check_next_run_utc: None,
+            catalog_check_next_run_utc: None,
+            last_check_utc: None,
+            download_mirrors: vec![
+                "https://ghfast.top/".to_string(),
+                "https://ghproxy.net/".to_string(),
+            ],
+            version_cache_count: 3,
+            show_onboarding: true,
+            toast_notifications_enabled: true,
+            auto_refresh_icons: true,
+            sound_effects_enabled: true,
+            release_quarantine_hours: 2,
+            autostart_enabled: false,
+            catalog_sources: Vec::new(),
+        }
+    }
+}
+
+impl AppConfig {
+    /// Encrypt a GitHub PAT using Windows DPAPI (Data Protection API).
+    /// The encrypted string is bound to the current user and machine.
+    ///
+    /// Returns `Ok(base64_encoded_ciphertext)` on success, or `Err` if encryption fails
+    /// (e.g., on non-Windows platforms).
+    pub fn encrypt_github_token(plaintext: &str) -> Result<String, Box<dyn std::error::Error>> {
+        #[cfg(windows)]
+        {
+            use base64::Engine as _;
+            use std::ffi::OsStr;
+            use std::os::windows::ffi::OsStrExt;
+            use windows::Win32::Security::Cryptography::{
+                CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
+            };
+
+            let plaintext_wide: Vec<u16> = OsStr::new(plaintext)
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+
+            let plaintext_blob = CRYPT_INTEGER_BLOB {
+                cbData: (plaintext_wide.len() * 2) as u32,
+                pbData: plaintext_wide.as_ptr() as *mut u8,
+            };
+
+            let mut ciphertext_blob = CRYPT_INTEGER_BLOB {
+                cbData: 0,
+                pbData: std::ptr::null_mut(),
+            };
+
+            let result = unsafe {
+                CryptProtectData(
+                    &plaintext_blob,
+                    None,
+                    None,
+                    None,
+                    None,
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut ciphertext_blob,
+                )
+            };
+
+            if result.is_err() {
+                return Err("DPAPI encrypt failed".into());
+            }
+
+            let ciphertext_bytes = unsafe {
+                std::slice::from_raw_parts(ciphertext_blob.pbData, ciphertext_blob.cbData as usize)
+            };
+            let encoded = base64::engine::general_purpose::STANDARD.encode(ciphertext_bytes);
+
+            // Note: ciphertext_blob.pbData is allocated by CryptProtectData;
+            // we intentionally leak it here as freeing requires additional
+            // Windows API bindings. The amount is small (one encryption).
+
+            Ok(encoded)
+        }
+
+        #[cfg(not(windows))]
+        {
+            let _ = plaintext;
+            Err("DPAPI is Windows-only".into())
+        }
+    }
+
+    /// Decrypt a GitHub PAT that was previously encrypted with `encrypt_github_token`.
+    ///
+    /// Returns `Ok(plaintext)` on success, or `Err` if decryption fails
+    /// (e.g., wrong machine/user, corrupted token).
+    pub fn decrypt_github_token(ciphertext: &str) -> Result<String, Box<dyn std::error::Error>> {
+        #[cfg(windows)]
+        {
+            use base64::Engine as _;
+            use windows::Win32::Security::Cryptography::{
+                CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
+            };
+
+            let ciphertext_bytes = base64::engine::general_purpose::STANDARD
+                .decode(ciphertext)
+                .map_err(|e| format!("Base64 decode failed: {e}"))?;
+
+            let ciphertext_blob = CRYPT_INTEGER_BLOB {
+                cbData: ciphertext_bytes.len() as u32,
+                pbData: ciphertext_bytes.as_ptr() as *mut u8,
+            };
+
+            let mut plaintext_blob = CRYPT_INTEGER_BLOB {
+                cbData: 0,
+                pbData: std::ptr::null_mut(),
+            };
+
+            let result = unsafe {
+                CryptUnprotectData(
+                    &ciphertext_blob,
+                    None,
+                    None,
+                    None,
+                    None,
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut plaintext_blob,
+                )
+            };
+
+            if result.is_err() {
+                return Err("DPAPI decrypt failed".into());
+            }
+
+            let plaintext_bytes = unsafe {
+                std::slice::from_raw_parts(plaintext_blob.pbData, plaintext_blob.cbData as usize)
+            };
+            let plaintext = String::from_utf8_lossy(plaintext_bytes).to_string();
+
+            // Note: plaintext_blob.pbData is allocated by CryptUnprotectData;
+            // we intentionally leak it here. The amount is small (one decryption).
+
+            Ok(plaintext)
+        }
+
+        #[cfg(not(windows))]
+        {
+            let _ = ciphertext;
+            Err("DPAPI is Windows-only".into())
+        }
+    }
+}
+
+/// Application theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum AppTheme {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+/// Result of applying an update.
+#[derive(Debug, Clone)]
+pub struct UpdateHistoryEntry {
+    pub app_name: String,
+    pub from_version: String,
+    pub to_version: String,
+    pub timestamp: chrono::DateTime<chrono::Utc>,
+    pub success: bool,
+    pub detail: Option<String>,
+    pub release_notes: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_ru() -> String {
+    "ru".to_string()
+}
+
+fn default_6() -> i32 {
+    6
+}
+
+fn default_3() -> i32 {
+    3
+}
+
+fn default_2() -> i32 {
+    2
+}
+
+fn default_schema_version() -> i32 {
+    2
+}
+
+/// Return the current UTC time.
+pub fn now_utc() -> chrono::DateTime<chrono::Utc> {
+    chrono::Utc::now()
+}
+
+fn default_download_mirrors() -> Vec<String> {
+    vec![
+        "https://ghfast.top/".to_string(),
+        "https://ghproxy.net/".to_string(),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tracked_app_defaults_are_safe() {
+        let app = TrackedApp::new("Test".to_string(), "owner".to_string(), "repo".to_string());
+        assert!(!app.auto_apply_consent);
+        assert!(!app.allow_unsigned_installer);
+        assert!(app.enabled);
+        assert!(app.ignore_prereleases);
+    }
+
+    #[test]
+    fn app_config_defaults_are_safe() {
+        let config = AppConfig::default();
+        assert!(!config.auto_apply_updates);
+        assert_eq!(config.schema_version, 2);
+        assert_eq!(config.release_quarantine_hours, 2);
+    }
+}
