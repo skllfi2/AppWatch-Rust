@@ -175,4 +175,11 @@ mod tests {
         let svc = ProcessService::new();
         assert!(svc.kill("nonexistent-app-xyz123.exe"));
     }
+
+    #[test]
+    fn is_running_current_process_returns_true() {
+        let svc = ProcessService::new();
+        // Current process should always be running
+        assert!(svc.is_running(std::env::current_exe().unwrap().file_name().unwrap().to_str().unwrap()));
+    }
 }

@@ -210,4 +210,12 @@ mod tests {
         // Just verify construction doesn't panic
         let _ = NotificationService::new();
     }
+
+    #[test]
+    fn show_notification_without_window_does_not_panic() {
+        let svc = NotificationService::new().expect("notification service constructs");
+        // Showing a notification without a registered window should not panic
+        // on any platform.
+        let _ = svc.show("Test", "Body");
+    }
 }

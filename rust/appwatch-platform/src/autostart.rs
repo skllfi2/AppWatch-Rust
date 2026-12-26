@@ -236,4 +236,13 @@ mod tests {
         assert!(svc.set_enabled(true));
         assert!(svc.set_enabled(false));
     }
+
+    #[test]
+    fn is_enabled_reflects_set_enabled() {
+        let svc = AutostartService::new();
+        svc.set_enabled(true);
+        assert!(svc.is_enabled());
+        svc.set_enabled(false);
+        assert!(!svc.is_enabled());
+    }
 }

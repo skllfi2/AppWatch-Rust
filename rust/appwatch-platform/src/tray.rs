@@ -260,4 +260,10 @@ mod tests {
         assert_eq!(TRAY_CALLBACK_MESSAGE, WM_USER + 1);
         assert_eq!(TRAY_ICON_ID, 1);
     }
+
+    #[test]
+    fn new_creates_service() {
+        // Just verify construction doesn't panic
+        let _ = TrayService::new();
+    }
 }

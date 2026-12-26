@@ -346,4 +346,41 @@ mod tests {
         let result = store.remove("app", "1.0.0").await;
         assert!(matches!(result, Err(VersionStoreError::NotFound { .. })));
     }
+
+    #[tokio::test]
+    async fn archive_creates_versioned_directory() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+
+        let app_name = "test-app";
+        let src = root.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("file.txt"), b"content").unwrap();
+
+        let archived = store.archive(app_name, "1.0.0", &src).await.unwrap();
+        assert!(archived.exists());
+        assert!(archived.join("file.txt").exists());
+        let contents = std::fs::read_to_string(archived.join("file.txt")).unwrap();
+        assert_eq!(contents, "content");
+    }
+
+    #[tokio::test]
+    async fn list_returns_versions_for_app() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+
+        let app_name = "test-app";
+        let src = root.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+
+        store.archive(app_name, "1.0.0", &src).await.unwrap();
+        store.archive(app_name, "2.0.0", &src).await.unwrap();
+
+        let list = store.list(app_name).await.unwrap();
+        assert_eq!(list.len(), 2);
+        // Newest first.
+        assert_eq!(list[0].version, "2.0.0");
+        assert_eq!(list[1].version, "1.0.0");
+    }
+
 }

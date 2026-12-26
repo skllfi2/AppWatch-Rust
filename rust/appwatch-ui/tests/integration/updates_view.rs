@@ -101,3 +101,66 @@ fn dispatch_stop_update_all() {
     let result = s.dispatch(HostCommand::StopUpdateAll);
     assert!(matches!(result, appwatch_ui::CommandResult::Ok));
 }
+
+#[test]
+fn updates_view_error_status_filtered() {
+    let mut s = empty_state();
+    let mut app = TrackedApp::new("Error App".to_string(), "owner".to_string(), "repo".to_string());
+    app.last_check_status = Some(UpdateStatus::Error);
+    app.current_version = Some("1.0.0".to_string());
+    s.tracked_apps.push(app);
+    let errors: Vec<_> = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::Error)))
+        .collect();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].name, "Error App");
+}
+
+#[test]
+fn updates_view_disabled_status_filtered() {
+    let mut s = empty_state();
+    let mut app = TrackedApp::new("Disabled App".to_string(), "owner".to_string(), "repo".to_string());
+    app.enabled = false;
+    app.last_check_status = Some(UpdateStatus::Disabled);
+    s.tracked_apps.push(app);
+    let disabled: Vec<_> = s
+        .tracked_apps
+        .iter()
+        .filter(|a| !a.enabled)
+        .collect();
+    assert_eq!(disabled.len(), 1);
+    assert_eq!(disabled[0].name, "Disabled App");
+}
+
+#[test]
+fn updates_view_pinned_status_filtered() {
+    let mut s = empty_state();
+    let mut app = TrackedApp::new("Pinned App".to_string(), "owner".to_string(), "repo".to_string());
+    app.last_check_status = Some(UpdateStatus::Pinned);
+    app.pinned_version = Some("1.0.0".to_string());
+    s.tracked_apps.push(app);
+    let pinned: Vec<_> = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::Pinned)))
+        .collect();
+    assert_eq!(pinned.len(), 1);
+    assert_eq!(pinned[0].name, "Pinned App");
+}
+
+#[test]
+fn updates_view_count_matches_available() {
+    let mut s = empty_state();
+    s.tracked_apps.push(tracked_app_available("App One"));
+    s.tracked_apps.push(tracked_app_available("App Two"));
+    s.tracked_apps.push(tracked_app_uptodate("App Three"));
+    let available_count = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpdateAvailable)))
+        .count();
+    assert_eq!(available_count, 2);
+    assert_eq!(s.tracked_apps.len(), 3);
+}

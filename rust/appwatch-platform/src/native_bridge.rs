@@ -39,4 +39,10 @@ mod tests {
     fn new_creates_analyzer() {
         let _analyzer = PeAnalyzer::new();
     }
+
+    #[test]
+    fn get_version_info_returns_none_for_stub() {
+        let analyzer = PeAnalyzer::new();
+        assert!(analyzer.get_version_info("nonexistent.exe").is_none());
+    }
 }

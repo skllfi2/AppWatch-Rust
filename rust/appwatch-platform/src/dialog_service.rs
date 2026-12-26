@@ -242,4 +242,18 @@ mod tests {
             &[b'j' as u16, b's' as u16, b'o' as u16, b'n' as u16]
         );
     }
+
+    #[test]
+    fn filter_storage_empty_input() {
+        let storage = FilterStorage::parse("");
+        assert!(storage.entries.is_empty());
+        assert!(storage.specs().is_empty());
+    }
+
+    #[test]
+    fn filter_storage_single_entry() {
+        let storage = FilterStorage::parse("JSON|*.json");
+        assert_eq!(storage.entries.len(), 1);
+        assert_eq!(storage.specs().len(), 1);
+    }
 }

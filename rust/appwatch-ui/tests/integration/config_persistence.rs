@@ -112,3 +112,45 @@ fn config_roundtrip_serialization() {
     assert_eq!(roundtrip.tracked_apps.len(), 1);
     assert_eq!(roundtrip.tracked_apps[0].name, "MyApp");
 }
+
+#[test]
+fn app_config_defaults_have_schema_version_2() {
+    let config = AppConfig::default();
+    assert_eq!(config.schema_version, 2);
+    assert!(!config.auto_apply_updates);
+    assert_eq!(config.release_quarantine_hours, 2);
+}
+
+#[test]
+fn tracked_app_defaults_have_safe_strategy() {
+    let app = TrackedApp::new("TestApp".to_string(), "owner".to_string(), "repo".to_string());
+    assert_eq!(app.strategy, UpdateStrategy::Auto);
+    assert_eq!(app.update_kind, appwatch_core::models::UpdateKind::PortableZip);
+    assert!(app.ignore_prereleases);
+}
+
+#[test]
+fn config_save_load_roundtrip_with_tracked_apps() {
+    let dir = TempDir::new().unwrap();
+    let exe_dir = dir.path();
+    fs::write(exe_dir.join("app.exe"), b"").unwrap();
+
+    let paths = AppPaths::resolve(exe_dir).unwrap();
+    std::fs::create_dir_all(paths.config_directory).unwrap();
+
+    let mut config = AppConfig::default();
+    config.tracked_apps.push(TrackedApp::new(
+        "PersistedApp".to_string(),
+        "persistowner".to_string(),
+        "persistrepo".to_string(),
+    ));
+    config.auto_apply_updates = true;
+
+    let json = serde_json::to_string_pretty(&config).unwrap();
+    fs::write(&paths.config_file, &json).unwrap();
+
+    let loaded: AppConfig = serde_json::from_str(&fs::read_to_string(&paths.config_file).unwrap()).unwrap();
+    assert_eq!(loaded.tracked_apps.len(), 1);
+    assert_eq!(loaded.tracked_apps[0].name, "PersistedApp");
+    assert!(loaded.auto_apply_updates);
+}

@@ -291,4 +291,5 @@ mod tests {
         let user_entries = svc.list(Some("user"));
         assert_eq!(user_entries.len(), 2);
     }
+
 }

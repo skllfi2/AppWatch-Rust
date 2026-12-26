@@ -115,3 +115,83 @@ async fn journal_store_upsert_and_stage_transition() {
     assert_eq!(journal.pending[0].stage, UpdateStage::Verifying);
     assert_eq!(journal.pending[0].app_key, "TestApp");
 }
+
+#[test]
+fn update_progress_done_stage() {
+    let mut s = AppState::new();
+    s.tracked_apps.push(tracked_app_available("TestApp"));
+
+    // Set progress to Done.
+    {
+        let mut progress = s.update_progress.lock().unwrap();
+        progress.insert(
+            "TestApp".to_string(),
+            UpdateProgress {
+                key: "TestApp".to_string(),
+                stage: UpdateStage::Done,
+                fraction: 1.0,
+            },
+        );
+    }
+
+    let progress = s.update_progress.lock().unwrap();
+    let p = progress.get("TestApp").unwrap();
+    assert_eq!(p.stage, UpdateStage::Done);
+    assert_eq!(p.fraction, 1.0);
+}
+
+#[test]
+fn multiple_apps_have_independent_progress() {
+    let mut s = AppState::new();
+    s.tracked_apps.push(tracked_app_available("App One"));
+    s.tracked_apps.push(tracked_app_available("App Two"));
+
+    {
+        let mut progress = s.update_progress.lock().unwrap();
+        progress.insert(
+            "App One".to_string(),
+            UpdateProgress {
+                key: "App One".to_string(),
+                stage: UpdateStage::Downloading,
+                fraction: 0.3,
+            },
+        );
+        progress.insert(
+            "App Two".to_string(),
+            UpdateProgress {
+                key: "App Two".to_string(),
+                stage: UpdateStage::Verifying,
+                fraction: 0.7,
+            },
+        );
+    }
+
+    let progress = s.update_progress.lock().unwrap();
+    let p1 = progress.get("App One").unwrap();
+    let p2 = progress.get("App Two").unwrap();
+    assert_eq!(p1.stage, UpdateStage::Downloading);
+    assert_eq!(p1.fraction, 0.3);
+    assert_eq!(p2.stage, UpdateStage::Verifying);
+    assert_eq!(p2.fraction, 0.7);
+}
+
+#[tokio::test]
+async fn journal_store_remove_pending_removes_entry() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("journal.json");
+    let store = UpdateJournalStore::new(&path);
+
+    let pending = PendingUpdate {
+        app_key: "TestApp".to_string(),
+        stage: UpdateStage::Downloading,
+        from_version: Some("1.0.0".to_string()),
+        to_version: Some("2.0.0".to_string()),
+        started_utc: now_utc(),
+        backup_path: None,
+    };
+    assert!(store.upsert_pending(pending.clone()).await.is_ok());
+    assert!(store.remove_pending("TestApp").await.is_ok());
+
+    let journal = store.load().await.unwrap();
+    assert!(journal.pending.is_empty());
+}

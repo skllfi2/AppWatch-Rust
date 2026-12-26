@@ -249,4 +249,12 @@ mod tests {
     fn new_creates_scanner() {
         let _scanner = SystemScanner::new();
     }
+
+    #[test]
+    fn scan_returns_vec() {
+        let scanner = SystemScanner::new();
+        let apps = scanner.scan();
+        // Scan should not panic and return a Vec (possibly empty).
+        let _ = apps.len();
+    }
 }

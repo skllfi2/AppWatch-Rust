@@ -88,3 +88,41 @@ fn onboarding_skip_hides_onboarding() {
     assert!(matches!(result, appwatch_ui::CommandResult::Updated));
     assert!(!s.show_onboarding);
 }
+
+#[test]
+fn onboarding_complete_is_idempotent() {
+    let mut s = AppState::new();
+    s.show_onboarding = true;
+
+    let result1 = s.dispatch(HostCommand::OnboardingComplete);
+    assert!(matches!(result1, appwatch_ui::CommandResult::Updated));
+    assert!(!s.show_onboarding);
+
+    let result2 = s.dispatch(HostCommand::OnboardingComplete);
+    assert!(matches!(result2, appwatch_ui::CommandResult::Updated));
+    assert!(!s.show_onboarding);
+}
+
+#[test]
+fn system_scanner_dispatches_scan_system_twice() {
+    let mut s = AppState::new();
+    let result1 = s.dispatch(HostCommand::ScanSystem);
+    assert!(matches!(result1, appwatch_ui::CommandResult::Ok));
+    assert!(s.is_busy);
+
+    let result2 = s.dispatch(HostCommand::ScanSystem);
+    assert!(matches!(result2, appwatch_ui::CommandResult::Ok));
+}
+
+#[test]
+fn rollback_version_unknown_app_returns_error_detail() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::RollbackApp {
+        key: "UnknownApp".to_string(),
+        version: "1.0.0".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+    if let appwatch_ui::CommandResult::Error { message } = result {
+        assert!(message.contains("UnknownApp"));
+    }
+}

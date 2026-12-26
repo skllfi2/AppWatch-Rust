@@ -330,4 +330,16 @@ PowerShell                      Microsoft.PowerShell         7.4.0        7.4.1 
         let pkgs = svc.parse_upgrades("").unwrap();
         assert!(pkgs.is_empty());
     }
+
+    #[test]
+    fn parse_upgrades_dash_means_none() {
+        let svc = WingetService::new();
+        let output = "Name                            Id                           Version      Available  Source\n\
+                      ========================================================================\n\
+                      App                             App.Id                         -            1.0.0      winget";
+        let pkgs = svc.parse_upgrades(output).unwrap();
+        assert_eq!(pkgs.len(), 1);
+        assert_eq!(pkgs[0].current_version, None);
+        assert_eq!(pkgs[0].available_version, Some("1.0.0".to_string()));
+    }
 }

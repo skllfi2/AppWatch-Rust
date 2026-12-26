@@ -116,4 +116,11 @@ mod tests {
         let _result = svc.run_elevated("app.exe", "");
         // Just verify it compiles and returns a bool
     }
+
+    #[test]
+    fn is_elevated_returns_bool_variant() {
+        let svc = ElevationService::new();
+        let _elevated = svc.is_elevated();
+        // Just verify it compiles and returns a bool
+    }
 }

@@ -125,3 +125,114 @@ fn refresh_icon_unknown_app_returns_error() {
     });
     assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
 }
+
+#[test]
+fn set_language_changes_language() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::SetLanguage {
+        lang: appwatch_ui::Language::Russian,
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
+    assert_eq!(s.language, appwatch_ui::Language::Russian);
+}
+
+#[test]
+fn set_theme_changes_theme() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::SetTheme {
+        theme: appwatch_core::models::AppTheme::Dark,
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
+    assert_eq!(s.theme, appwatch_core::models::AppTheme::Dark);
+}
+
+#[test]
+fn toggle_pin_version_sets_and_clears() {
+    let mut s = AppState::new();
+    let mut app = tracked_app("TestApp");
+    app.current_version = Some("1.0.0".to_string());
+    s.tracked_apps.push(app);
+
+    // Pin current version.
+    let result = s.dispatch(HostCommand::PinCurrent {
+        key: "TestApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
+    let app = s.tracked_apps.iter().find(|a| a.name == "TestApp").unwrap();
+    assert_eq!(app.pinned_version, Some("1.0.0".to_string()));
+
+    // Toggle pin again — should clear.
+    let result = s.dispatch(HostCommand::TogglePinVersion {
+        key: "TestApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
+    let app = s.tracked_apps.iter().find(|a| a.name == "TestApp").unwrap();
+    assert_eq!(app.pinned_version, None);
+}
+
+#[test]
+fn skip_version_sets_and_clears() {
+    let mut s = AppState::new();
+    let mut app = tracked_app("TestApp");
+    app.current_version = Some("1.0.0".to_string());
+    s.tracked_apps.push(app);
+
+    // Skip current version.
+    let result = s.dispatch(HostCommand::SkipVersion {
+        key: "TestApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
+    let app = s.tracked_apps.iter().find(|a| a.name == "TestApp").unwrap();
+    assert_eq!(app.skipped_version, Some("1.0.0".to_string()));
+
+    // Toggle skip again — should clear.
+    let result = s.dispatch(HostCommand::ToggleSkipVersion {
+        key: "TestApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
+    let app = s.tracked_apps.iter().find(|a| a.name == "TestApp").unwrap();
+    assert_eq!(app.skipped_version, None);
+}
+
+#[test]
+fn reset_rules_clears_pin_and_skip() {
+    let mut s = AppState::new();
+    let mut app = tracked_app("TestApp");
+    app.current_version = Some("1.0.0".to_string());
+    app.pinned_version = Some("1.0.0".to_string());
+    app.skipped_version = Some("1.0.0".to_string());
+    s.tracked_apps.push(app);
+
+    let result = s.dispatch(HostCommand::ResetRules {
+        key: "TestApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
+    let app = s.tracked_apps.iter().find(|a| a.name == "TestApp").unwrap();
+    assert_eq!(app.pinned_version, None);
+    assert_eq!(app.skipped_version, None);
+}
+
+#[test]
+fn add_and_remove_tracked_app() {
+    let mut s = AppState::new();
+
+    let app = tracked_app("NewApp");
+    let result = s.dispatch(HostCommand::AddTrackedApp { app: app.clone() });
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
+    assert_eq!(s.tracked_apps.len(), 1);
+
+    let result = s.dispatch(HostCommand::RemoveTrackedApp {
+        key: "NewApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
+    assert_eq!(s.tracked_apps.len(), 0);
+}
+
+#[test]
+fn remove_unknown_app_returns_error() {
+    let mut s = AppState::new();
+    let result = s.dispatch(HostCommand::RemoveTrackedApp {
+        key: "UnknownApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+}
