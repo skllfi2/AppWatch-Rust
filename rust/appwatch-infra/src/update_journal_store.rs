@@ -219,4 +219,44 @@ mod tests {
         assert_eq!(journal.pending.len(), 1);
         assert_eq!(journal.pending[0].stage, UpdateStage::HealthCheck);
     }
+
+    #[tokio::test]
+    async fn upsert_different_apps_coexist() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("journal.json");
+        let store = UpdateJournalStore::new(&path);
+
+        let p1 = PendingUpdate {
+            app_key: "App1".to_string(),
+            stage: UpdateStage::Downloading,
+            from_version: None,
+            to_version: None,
+            started_utc: now_utc(),
+            backup_path: None,
+        };
+        let p2 = PendingUpdate {
+            app_key: "App2".to_string(),
+            stage: UpdateStage::Verifying,
+            from_version: None,
+            to_version: None,
+            started_utc: now_utc(),
+            backup_path: None,
+        };
+
+        store.upsert_pending(p1).await.unwrap();
+        store.upsert_pending(p2).await.unwrap();
+
+        let journal = store.load().await.unwrap();
+        assert_eq!(journal.pending.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn missing_file_returns_empty() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("nonexistent.json");
+        let store = UpdateJournalStore::new(&path);
+
+        let journal = store.load().await.unwrap();
+        assert!(journal.pending.is_empty());
+    }
 }

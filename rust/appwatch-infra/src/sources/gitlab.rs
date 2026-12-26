@@ -178,4 +178,9 @@ mod tests {
         let provider = GitLabSourceProvider;
         assert_eq!(provider.source_type(), UpdateSourceType::GitLab);
     }
+
+    #[test]
+    fn new_creates_provider() {
+        let _provider = GitLabSourceProvider::new();
+    }
 }

@@ -181,4 +181,9 @@ mod tests {
         let provider = FeedSourceProvider;
         assert_eq!(provider.source_type(), UpdateSourceType::FeedOrWeb);
     }
+
+    #[test]
+    fn new_creates_provider() {
+        let _provider = FeedSourceProvider::new();
+    }
 }

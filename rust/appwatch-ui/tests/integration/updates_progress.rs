@@ -195,3 +195,16 @@ async fn journal_store_remove_pending_removes_entry() {
     let journal = store.load().await.unwrap();
     assert!(journal.pending.is_empty());
 }
+
+#[tokio::test]
+async fn journal_store_upsert_nonexistent_then_load_empty() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("journal.json");
+    let store = UpdateJournalStore::new(&path);
+
+    // Remove pending from empty journal - should not error.
+    assert!(store.remove_pending("Nonexistent").await.is_ok());
+
+    let journal = store.load().await.unwrap();
+    assert!(journal.pending.is_empty());
+}

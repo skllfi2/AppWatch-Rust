@@ -154,3 +154,17 @@ fn config_save_load_roundtrip_with_tracked_apps() {
     assert_eq!(loaded.tracked_apps[0].name, "PersistedApp");
     assert!(loaded.auto_apply_updates);
 }
+
+#[test]
+fn app_config_auto_apply_defaults_false() {
+    let config = AppConfig::default();
+    assert!(!config.auto_apply_updates);
+}
+
+#[test]
+fn tracked_app_defaults_enabled_and_consent_off() {
+    let app = TrackedApp::new("TestApp".to_string(), "owner".to_string(), "repo".to_string());
+    assert!(app.enabled);
+    assert!(!app.auto_apply_consent);
+    assert!(app.ignore_prereleases);
+}

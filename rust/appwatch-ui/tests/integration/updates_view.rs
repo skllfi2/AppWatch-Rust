@@ -164,3 +164,31 @@ fn updates_view_count_matches_available() {
     assert_eq!(available_count, 2);
     assert_eq!(s.tracked_apps.len(), 3);
 }
+
+#[test]
+fn updates_view_mixed_statuses() {
+    let mut s = empty_state();
+    s.tracked_apps.push(tracked_app_available("App One"));
+    s.tracked_apps.push(tracked_app_uptodate("App Two"));
+
+    let mut error_app = TrackedApp::new("Error App".to_string(), "owner".to_string(), "repo".to_string());
+    error_app.last_check_status = Some(UpdateStatus::Error);
+    error_app.current_version = Some("0.9.0".to_string());
+    s.tracked_apps.push(error_app);
+
+    let mut disabled_app = TrackedApp::new("Disabled App".to_string(), "owner".to_string(), "repo".to_string());
+    disabled_app.enabled = false;
+    disabled_app.last_check_status = Some(UpdateStatus::Disabled);
+    s.tracked_apps.push(disabled_app);
+
+    let available = s.tracked_apps.iter().filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpdateAvailable))).count();
+    let uptodate = s.tracked_apps.iter().filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpToDate))).count();
+    let errors = s.tracked_apps.iter().filter(|a| matches!(a.last_check_status, Some(UpdateStatus::Error))).count();
+    let disabled = s.tracked_apps.iter().filter(|a| !a.enabled).count();
+
+    assert_eq!(available, 1);
+    assert_eq!(uptodate, 1);
+    assert_eq!(errors, 1);
+    assert_eq!(disabled, 1);
+    assert_eq!(s.tracked_apps.len(), 4);
+}

@@ -176,4 +176,9 @@ mod tests {
         let provider = GitVerseSourceProvider;
         assert_eq!(provider.source_type(), UpdateSourceType::GitVerse);
     }
+
+    #[test]
+    fn new_creates_provider() {
+        let _provider = GitVerseSourceProvider::new();
+    }
 }

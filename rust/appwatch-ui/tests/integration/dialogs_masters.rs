@@ -126,3 +126,17 @@ fn rollback_version_unknown_app_returns_error_detail() {
         assert!(message.contains("UnknownApp"));
     }
 }
+
+#[test]
+fn onboarding_complete_twice_is_idempotent() {
+    let mut s = AppState::new();
+    s.show_onboarding = true;
+
+    let r1 = s.dispatch(HostCommand::OnboardingComplete);
+    assert!(matches!(r1, appwatch_ui::CommandResult::Updated));
+    assert!(!s.show_onboarding);
+
+    let r2 = s.dispatch(HostCommand::OnboardingComplete);
+    assert!(matches!(r2, appwatch_ui::CommandResult::Updated));
+    assert!(!s.show_onboarding);
+}

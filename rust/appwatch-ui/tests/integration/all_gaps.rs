@@ -267,3 +267,31 @@ fn cancel_check_stops_busy() {
     assert!(!s.is_busy);
     assert!(s.status_message.is_none());
 }
+
+#[test]
+fn set_winget_package_unknown_app_returns_error() {
+    let mut s = empty_state();
+    let result = s.dispatch(HostCommand::SetWingetPackage {
+        key: "UnknownApp".to_string(),
+        package_id: "Test.Test".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+}
+
+#[test]
+fn catalog_add_to_catalog_with_empty_name_succeeds() {
+    let mut s = empty_state();
+    let result = s.dispatch(HostCommand::CatalogAddToCatalog {
+        name: "".to_string(),
+        repo_owner: "".to_string(),
+        repo_name: "".to_string(),
+        description: None,
+        category: appwatch_core::models::AppCategory::SystemUtilities,
+        source: "user".to_string(),
+        update_kind: appwatch_core::models::UpdateKind::PortableZip,
+        strategy: appwatch_core::models::UpdateStrategy::Auto,
+        winget_package_id: None,
+    });
+    // CatalogAddToCatalog doesn't validate empty name — it just adds the entry.
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated { .. }));
+}

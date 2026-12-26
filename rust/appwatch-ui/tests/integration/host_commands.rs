@@ -236,3 +236,54 @@ fn remove_unknown_app_returns_error() {
     });
     assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
 }
+
+#[test]
+fn add_duplicate_app_tracks_once() {
+    let mut s = AppState::new();
+    let app = tracked_app("DupApp");
+    s.dispatch(HostCommand::AddTrackedApp { app: app.clone() });
+    s.dispatch(HostCommand::AddTrackedApp { app });
+    assert_eq!(s.tracked_apps.len(), 1);
+}
+
+#[test]
+fn edit_tracked_app_changes_fields() {
+    let mut s = AppState::new();
+    let app = tracked_app("EditApp");
+    s.dispatch(HostCommand::AddTrackedApp { app });
+
+    let mut updated = tracked_app("EditApp");
+    updated.description = Some("New description".to_string());
+    s.dispatch(HostCommand::EditTrackedApp {
+        key: "EditApp".to_string(),
+        app: updated.clone(),
+    });
+
+    let stored = s.tracked_apps.iter().find(|a| a.name == "EditApp").unwrap();
+    assert_eq!(stored.description, Some("New description".to_string()));
+}
+
+#[test]
+fn check_app_updates_sets_busy_and_status() {
+    let mut s = AppState::new();
+    s.tracked_apps.push(tracked_app("TestApp"));
+
+    let result = s.dispatch(HostCommand::CheckAppUpdates {
+        key: "TestApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+    assert!(s.is_busy);
+    assert!(s.status_message.is_some());
+}
+
+#[test]
+fn update_app_sets_busy() {
+    let mut s = AppState::new();
+    s.tracked_apps.push(tracked_app("TestApp"));
+
+    let result = s.dispatch(HostCommand::UpdateApp {
+        key: "TestApp".to_string(),
+    });
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+    assert!(s.is_busy);
+}

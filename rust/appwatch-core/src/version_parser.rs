@@ -183,4 +183,40 @@ mod tests {
         assert_eq!(v.minor, 0);
         assert_eq!(v.patch, 0);
     }
+
+    #[test]
+    fn try_parse_with_prerelease_and_build() {
+        let v = try_parse("1.0.0-alpha.1+build.123").unwrap();
+        assert_eq!(v.pre, Some("alpha.1".to_string()));
+        assert_eq!(v.build, Some("build.123".to_string()));
+    }
+
+    #[test]
+    fn is_newer_with_invalid_versions() {
+        // Invalid versions: neither parses → not newer.
+        assert!(!is_newer("invalid", "invalid"));
+        // When A parses but B doesn't, A is considered newer (by design).
+        assert!(is_newer("1.0.0", "not-a-version"));
+    }
+
+    #[test]
+    fn cmp_precedence_equal() {
+        let v1 = try_parse("1.2.3").unwrap();
+        let v2 = try_parse("1.2.3").unwrap();
+        assert_eq!(v1.cmp_precedence(&v2), std::cmp::Ordering::Equal);
+    }
+
+    #[test]
+    fn cmp_precedence_greater_minor() {
+        let v1 = try_parse("1.3.0").unwrap();
+        let v2 = try_parse("1.2.0").unwrap();
+        assert_eq!(v1.cmp_precedence(&v2), std::cmp::Ordering::Greater);
+    }
+
+    #[test]
+    fn cmp_precedence_greater_patch() {
+        let v1 = try_parse("1.2.4").unwrap();
+        let v2 = try_parse("1.2.3").unwrap();
+        assert_eq!(v1.cmp_precedence(&v2), std::cmp::Ordering::Greater);
+    }
 }

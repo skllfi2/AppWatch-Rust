@@ -301,4 +301,5 @@ mod tests {
         assert_eq!(app.category, AppCategory::Uncategorized);
         assert_eq!(app.source_origin, AppSourceOrigin::GitHubRelease);
     }
+
 }

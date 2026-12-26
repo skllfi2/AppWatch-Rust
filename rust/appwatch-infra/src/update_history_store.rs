@@ -182,4 +182,52 @@ mod tests {
         let loaded = store.load().await.unwrap();
         assert!(loaded.is_empty());
     }
+
+    #[tokio::test]
+    async fn append_multiple_entries_preserves_order() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("history.json");
+        let store = UpdateHistoryStore::new(&path);
+
+        for i in 1..=5 {
+            let entry = UpdateHistoryEntry {
+                app_name: format!("App{}", i),
+                from_version: "1.0.0".to_string(),
+                to_version: format!("2.0.{}", i),
+                timestamp: now_utc(),
+                success: true,
+                detail: None,
+                release_notes: None,
+            };
+            store.append(&entry).await.unwrap();
+        }
+
+        let loaded = store.load().await.unwrap();
+        assert_eq!(loaded.len(), 5);
+        assert_eq!(loaded[0].app_name, "App1");
+        assert_eq!(loaded[4].app_name, "App5");
+    }
+
+    #[tokio::test]
+    async fn failed_entry_stored_with_success_false() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("history.json");
+        let store = UpdateHistoryStore::new(&path);
+
+        let entry = UpdateHistoryEntry {
+            app_name: "FailedApp".to_string(),
+            from_version: "1.0.0".to_string(),
+            to_version: "2.0.0".to_string(),
+            timestamp: now_utc(),
+            success: false,
+            detail: Some("Install failed".to_string()),
+            release_notes: None,
+        };
+        store.append(&entry).await.unwrap();
+
+        let loaded = store.load().await.unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert!(!loaded[0].success);
+        assert_eq!(loaded[0].detail, Some("Install failed".to_string()));
+    }
 }
