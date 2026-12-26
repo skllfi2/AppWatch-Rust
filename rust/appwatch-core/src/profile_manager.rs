@@ -403,4 +403,69 @@ mod tests {
         assert_eq!(report.skipped_duplicates_count, 0);
         assert_eq!(config.tracked_apps.len(), 1);
     }
+
+    #[test]
+    fn profile_manifest_new_is_empty() {
+        let manifest = ProfileManifest::new();
+        assert!(manifest.tracked_apps.is_empty());
+        assert!(manifest.github_token.is_none());
+    }
+
+    #[test]
+    fn export_manifest_json_empty_config() {
+        let config = AppConfig::default();
+        let json = export_manifest_json(&config, false);
+        let manifest: ProfileManifest = serde_json::from_str(&json).unwrap();
+        assert!(manifest.tracked_apps.is_empty());
+        assert!(manifest.github_token.is_none());
+    }
+
+    #[test]
+    fn export_manifest_json_includes_tracked_apps() {
+        let mut config = AppConfig::default();
+        config.tracked_apps.push(TrackedApp {
+            name: "TestApp".to_string(),
+            repo_owner: "owner".to_string(),
+            repo_name: "repo".to_string(),
+            description: None,
+            install_directory: None,
+            executable_name: None,
+            update_kind: UpdateKind::PortableZip,
+            winget_package_id: None,
+            process_name: None,
+            launch_after_update: false,
+            auto_apply_consent: false,
+            allow_unsigned_installer: false,
+            last_check_status: None,
+            last_check_utc: None,
+            consecutive_error_count: 0,
+            asset_extension_priority: None,
+            ignore_prereleases: true,
+            pinned_version: None,
+            skipped_version: None,
+            current_version: None,
+            enabled: true,
+            auto_detect_version: true,
+            registry_key_name: None,
+            version_exe_name: None,
+            version_file_path: None,
+            version_file_regex: None,
+            avatar_url: None,
+            strategy: UpdateStrategy::Auto,
+            category: crate::models::AppCategory::Uncategorized,
+            source_origin: crate::models::AppSourceOrigin::GitHubRelease,
+            tags: Vec::new(),
+            is_in_place_install: false,
+            package_tool_manager: None,
+            feed_or_web_url: None,
+            web_version_regex: None,
+            download_url_template: None,
+            pinned_certificate_thumbprint: None,
+            pinned_certificate_subject: None,
+        });
+        let json = export_manifest_json(&config, false);
+        let manifest: ProfileManifest = serde_json::from_str(&json).unwrap();
+        assert_eq!(manifest.tracked_apps.len(), 1);
+        assert_eq!(manifest.tracked_apps[0].name, "TestApp");
+    }
 }
