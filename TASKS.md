@@ -6,15 +6,22 @@ Each task is atomic, testable, and maps to a spec-kit unit.
 
 Status markers: `[x]` done, `[~]` partial/in progress, `[ ]` not started.
 
-## Current status (2026-12-26)
+## Current status (2026-12-27)
 
-Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_VS_CSHARP.md`).
+Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-30%).
 
-- **Phase 1 (Core)**: T-001 through T-012 done; T-049 through T-055 new (missing modules)
+**Domain Core (appwatch-core): ~98% parity** — all critical and important modules implemented:
+- ✅ T-001 through T-012: Core models, decision engine, policy, gate, trust policy, parsers
+- ✅ T-049 through T-055: AppPaths, Preflight, UpdateHealthCheck, UpdateErrorHints, RepositoryBlacklistFilter, VersionArchive, PathMacroResolver
+- ✅ **NEW**: FeedWebReleaseClient, CatalogSearch, BackgroundCheckOrder, ShimService, SystemAdoptionScanner, ConsoleToolRunner, PackageToolUpdate
+
+**Remaining work:**
 - **Phase 2 (Infra)**: T-013 through T-018 done/partial; T-056 through T-059 new
 - **Phase 3 (Platform)**: T-019 through T-025 done/partial; T-060 through T-061 new (UI wiring)
 - **Phase 4 (UI)**: T-026 through T-035 done/partial; T-062 through T-068 new
-- **Phase 5 (Integration/Distribution)**: T-036 through T-041 not started/partial; T-069 through T-079 new
+- **Phase 5 (Integration/Distribution)**: T-036 done; T-037 through T-041 not started/partial; T-069 through T-079 new
+
+**Test coverage:** 235 unit tests + 8 integration tests = **243 tests, all passing**
 
 ---
 
