@@ -104,4 +104,20 @@ mod tests {
             Theme::Light | Theme::Dark | Theme::System
         ));
     }
+
+    #[test]
+    fn theme_default_is_system() {
+        let theme = Theme::default();
+        assert_eq!(theme, Theme::System);
+    }
+
+    #[test]
+    fn personalize_key_is_correct() {
+        assert_eq!(PERSONALIZE_KEY, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+    }
+
+    #[test]
+    fn apps_use_light_theme_constant() {
+        assert_eq!(APPS_USE_LIGHT_THEME, "AppsUseLightTheme");
+    }
 }

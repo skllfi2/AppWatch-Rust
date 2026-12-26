@@ -81,4 +81,29 @@ mod tests {
         assert!(!svc.play_file(""));
         assert!(!svc.play_file(r"C:\definitely\missing\appwatch_sound.wav"));
     }
+
+    #[test]
+    fn play_notification_does_not_panic() {
+        let svc = SoundService::new();
+        // play_notification may fail on systems without sound, but shouldn't panic.
+        let _ = svc.play_notification();
+    }
+
+    #[test]
+    fn play_exclamation_does_not_panic() {
+        let svc = SoundService::new();
+        let _ = svc.play_exclamation();
+    }
+
+    #[test]
+    fn play_asterisk_does_not_panic() {
+        let svc = SoundService::new();
+        let _ = svc.play_asterisk();
+    }
+
+    #[test]
+    fn play_question_does_not_panic() {
+        let svc = SoundService::new();
+        let _ = svc.play_question();
+    }
 }

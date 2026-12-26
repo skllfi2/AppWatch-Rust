@@ -218,4 +218,16 @@ mod tests {
         // on any platform.
         let _ = svc.show("Test", "Body");
     }
+
+    #[test]
+    fn notify_icon_id_is_one() {
+        assert_eq!(NOTIFY_ICON_ID, 1);
+    }
+
+    #[test]
+    fn hwnd_returns_valid_handle() {
+        let svc = NotificationService::new().expect("notification service constructs");
+        // HWND should be non-null (valid window handle)
+        assert!(!svc.hwnd().is_invalid());
+    }
 }

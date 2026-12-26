@@ -266,4 +266,14 @@ mod tests {
         // Just verify construction doesn't panic
         let _ = TrayService::new();
     }
+
+    #[test]
+    fn tray_callback_message_is_wm_user_plus_one() {
+        assert_eq!(TRAY_CALLBACK_MESSAGE, WM_USER + 1);
+    }
+
+    #[test]
+    fn tray_icon_id_is_one() {
+        assert_eq!(TRAY_ICON_ID, 1);
+    }
 }
