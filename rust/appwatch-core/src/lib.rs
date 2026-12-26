@@ -23,6 +23,14 @@
 //! - repository_blacklist_filter: RepositoryBlacklistFilter — blocklisted repos
 //! - version_archive: VersionArchive — archived version pruning policy
 //! - virus_total: VirusTotal — file hash reputation lookup
+//! - feed_web_client: FeedWebReleaseClient — RSS/Atom/web page release fetching
+//! - catalog_search: CatalogSearch — fuzzy catalog search with scoring
+//! - path_macro_resolver: PathMacroResolver — portable path macro expansion
+//! - background_check_order: BackgroundCheckOrder — rate-limit-aware check ordering
+//! - shim_service: ShimService — CLI shim generation and PATH registration
+//! - system_adoption_scanner: SystemAdoptionScanner — discover installed tools
+//! - console_tool_runner: ConsoleToolRunner — execute package manager operations
+//! - package_tool_update: PackageToolUpdate — package tool update DTO
 
 pub mod app_paths;
 pub mod preflight;
@@ -45,3 +53,11 @@ pub mod update_sources;
 pub mod version_detector;
 pub mod version_parser;
 pub mod winget_parser;
+pub mod feed_web_client;
+pub mod catalog_search;
+pub mod path_macro_resolver;
+pub mod background_check_order;
+pub mod shim_service;
+pub mod system_adoption_scanner;
+pub mod console_tool_runner;
+pub mod package_tool_update;

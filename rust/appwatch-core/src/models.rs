@@ -218,6 +218,21 @@ pub struct CatalogSourceConfig {
     pub enabled: bool,
 }
 
+/// A catalog entry representing an application available for installation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogEntry {
+    pub name: String,
+    pub repo_owner: String,
+    pub repo_name: String,
+    pub description: Option<String>,
+    pub category: Option<String>,
+    pub source: String,
+    pub update_kind: UpdateKind,
+    pub strategy: UpdateStrategy,
+    pub winget_package_id: Option<String>,
+    pub executable_name: Option<String>,
+}
+
 /// Application configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
