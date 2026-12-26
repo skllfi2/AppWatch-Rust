@@ -19,6 +19,11 @@ appwatch-*.log
 **/target/
 **/Cargo.lock
 
+# Build artifacts
+/dist/
+*.msix
+*.msixbundle
+
 # AppWatch specific
 %APPDATA%\AppWatch\
 *.part
