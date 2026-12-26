@@ -554,4 +554,89 @@ mod tests {
         assert_eq!(result.status, UpdateStatus::UpToDate);
         assert!(result.detail.unwrap().contains("quarantine"));
     }
+
+    #[test]
+    fn determine_strategy_built_in_updater_for_installer_kind() {
+        let mut app = make_app();
+        app.update_kind = crate::models::UpdateKind::Installer;
+        let release = make_release(
+            "2.0.0",
+            vec![ReleaseAsset {
+                name: "app-x64.msi".to_string(),
+                download_url: "https://example.com/app.msi".to_string(),
+                size: 100,
+                digest_sha256: None,
+            }],
+        );
+        // Installer kind → BuiltInUpdater (non-portable)
+        assert_eq!(determine_strategy(&app, &release), UpdateStrategy::BuiltInUpdater);
+    }
+
+    #[test]
+    fn determine_strategy_built_in_updater_for_external_kind() {
+        let mut app = make_app();
+        app.update_kind = crate::models::UpdateKind::External;
+        let release = make_release(
+            "2.0.0",
+            vec![ReleaseAsset {
+                name: "app-x64.exe".to_string(),
+                download_url: "https://example.com/app.exe".to_string(),
+                size: 100,
+                digest_sha256: None,
+            }],
+        );
+        assert_eq!(determine_strategy(&app, &release), UpdateStrategy::BuiltInUpdater);
+    }
+
+    #[test]
+    fn get_asset_priority_for_winget() {
+        let app = make_app();
+        let priority = get_asset_priority(&app, UpdateStrategy::Winget);
+        assert!(priority.is_empty());
+    }
+
+    #[test]
+    fn get_asset_priority_for_silent_installer() {
+        let app = make_app();
+        let priority = get_asset_priority(&app, UpdateStrategy::SilentInstaller);
+        assert_eq!(priority, vec![".msi", ".exe"]);
+    }
+
+    #[test]
+    fn get_asset_priority_for_portable_replace() {
+        let mut app = make_app();
+        app.update_kind = crate::models::UpdateKind::PortableZip;
+        let priority = get_asset_priority(&app, UpdateStrategy::PortableReplace);
+        assert_eq!(priority, vec![".zip", ".7z", ".tar.gz"]);
+    }
+
+    #[test]
+    fn is_windows_compatible_filters_non_windows() {
+        assert!(is_windows_compatible("app-x64.zip"));
+        assert!(!is_windows_compatible("app-macos.dmg"));
+        assert!(!is_windows_compatible("app-linux.deb"));
+        assert!(!is_windows_compatible("app-linux.rpm"));
+    }
+
+    #[test]
+    fn asset_selector_choose_prefers_higher_priority() {
+        let candidates = vec![
+            ReleaseAsset {
+                name: "app-x64.exe".to_string(),
+                download_url: "https://example.com/app.exe".to_string(),
+                size: 100,
+                digest_sha256: None,
+            },
+            ReleaseAsset {
+                name: "app-x64.zip".to_string(),
+                download_url: "https://example.com/app.zip".to_string(),
+                size: 100,
+                digest_sha256: None,
+            },
+        ];
+        let refs: Vec<&ReleaseAsset> = candidates.iter().collect();
+        let chosen = asset_selector_choose(&refs, SystemArchitecture::X86_64, &[".zip", ".exe"]);
+        assert!(chosen.is_some());
+        assert_eq!(chosen.unwrap().name, "app-x64.zip");
+    }
 }
