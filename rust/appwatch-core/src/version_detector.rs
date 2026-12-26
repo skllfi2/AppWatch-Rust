@@ -205,4 +205,31 @@ mod tests {
         let version = extract_version_by_pattern(text, "version: {}");
         assert_eq!(version, None);
     }
+
+    #[test]
+    fn detect_with_version_exe_name_stub() {
+        let mut app = TrackedApp::new("App".to_string(), "o".to_string(), "r".to_string());
+        app.version_exe_name = Some("app.exe".to_string());
+        let result = VersionDetector::detect(&app, None);
+        // version_exe_name is stubbed, should return NotDetected.
+        assert!(matches!(result, VersionDetectionResult::NotDetected { .. }));
+    }
+
+    #[test]
+    fn detect_with_registry_key_name_stub() {
+        let mut app = TrackedApp::new("App".to_string(), "o".to_string(), "r".to_string());
+        app.registry_key_name = Some("SOFTWARE\\Test".to_string());
+        let result = VersionDetector::detect(&app, None);
+        // registry_key_name is stubbed on non-Windows, should return NotDetected.
+        assert!(matches!(result, VersionDetectionResult::NotDetected { .. }));
+    }
+
+    #[test]
+    fn detect_version_file_regex_mismatch() {
+        let mut app = TrackedApp::new("App".to_string(), "o".to_string(), "r".to_string());
+        app.version_file_path = Some("/tmp/nonexistent.txt".to_string());
+        app.version_file_regex = Some("version: {}".to_string());
+        let result = VersionDetector::detect(&app, None);
+        assert!(matches!(result, VersionDetectionResult::NotDetected { .. }));
+    }
 }

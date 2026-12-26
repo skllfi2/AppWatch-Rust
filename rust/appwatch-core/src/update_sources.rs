@@ -206,4 +206,43 @@ mod tests {
         // Can't easily run async in sync test; just verify registry is empty.
         assert!(_reg.source_types().is_empty());
     }
+
+    #[test]
+    fn source_type_from_app_github() {
+        let mut app = TrackedApp::new("App".to_string(), "owner".to_string(), "repo".to_string());
+        app.source_origin = AppSourceOrigin::GitHubRelease;
+        app.update_kind = UpdateKind::PortableZip;
+        let source_type = UpdateSourceRegistry::source_type_for_app(&app);
+        assert_eq!(source_type, UpdateSourceType::GitHubRelease);
+    }
+
+    #[test]
+    fn source_type_from_app_winget() {
+        let mut app = TrackedApp::new("App".to_string(), "owner".to_string(), "repo".to_string());
+        app.winget_package_id = Some("Test.Test".to_string());
+        let source_type = UpdateSourceRegistry::source_type_for_app(&app);
+        assert_eq!(source_type, UpdateSourceType::WinGet);
+    }
+
+    #[test]
+    fn source_type_from_app_feed() {
+        let mut app = TrackedApp::new("App".to_string(), "owner".to_string(), "repo".to_string());
+        app.source_origin = AppSourceOrigin::FeedOrWeb;
+        let source_type = UpdateSourceRegistry::source_type_for_app(&app);
+        assert_eq!(source_type, UpdateSourceType::FeedOrWeb);
+    }
+
+    #[test]
+    fn source_types_sorted() {
+        let mut reg = UpdateSourceRegistry::new();
+        // Add providers in non-sorted order.
+        reg.register(UpdateSourceType::GitVerse, Box::new(|_app, _config| {
+            Box::pin(async { SourceCheckResult { releases: vec![], strategy: UpdateStrategy::Auto, source_type: UpdateSourceType::GitVerse, error: None } })
+        }));
+        reg.register(UpdateSourceType::GitHubRelease, Box::new(|_app, _config| {
+            Box::pin(async { SourceCheckResult { releases: vec![], strategy: UpdateStrategy::Auto, source_type: UpdateSourceType::GitHubRelease, error: None } })
+        }));
+        let types = reg.source_types();
+        assert!(types.windows(2).all(|w| w[0] <= w[1]));
+    }
 }

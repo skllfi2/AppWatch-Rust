@@ -502,4 +502,46 @@ mod tests {
         assert_eq!(config.schema_version, 2);
         assert_eq!(config.release_quarantine_hours, 2);
     }
+
+    #[test]
+    fn tracked_app_new_sets_fields() {
+        let app = TrackedApp::new("Test".to_string(), "owner".to_string(), "repo".to_string());
+        assert_eq!(app.name, "Test");
+        assert_eq!(app.repo_owner, "owner");
+        assert_eq!(app.repo_name, "repo");
+        assert!(app.enabled);
+        assert!(app.auto_detect_version);
+        assert_eq!(app.update_kind, UpdateKind::PortableZip);
+        assert_eq!(app.strategy, UpdateStrategy::Auto);
+    }
+
+    #[test]
+    fn update_kind_default_is_portable_zip() {
+        let kind = UpdateKind::default();
+        assert_eq!(kind, UpdateKind::PortableZip);
+    }
+
+    #[test]
+    fn update_strategy_default_is_auto() {
+        let strategy = UpdateStrategy::default();
+        assert_eq!(strategy, UpdateStrategy::Auto);
+    }
+
+    #[test]
+    fn app_source_origin_default_is_github() {
+        let origin = AppSourceOrigin::default();
+        assert_eq!(origin, AppSourceOrigin::GitHubRelease);
+    }
+
+    #[test]
+    fn app_category_default_is_uncategorized() {
+        let category = AppCategory::default();
+        assert_eq!(category, AppCategory::Uncategorized);
+    }
+
+    #[test]
+    fn system_architecture_default_is_unknown() {
+        let arch = SystemArchitecture::default();
+        assert_eq!(arch, SystemArchitecture::Unknown);
+    }
 }
