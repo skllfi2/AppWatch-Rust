@@ -323,16 +323,16 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-platform/src/tray.rs`
 - **Source:** `AppWatch.App/Platform/TrayService.cs`
 - **End state:** `replace` (new implementation)
-- **Status:** `[~]` Partial — implemented but not wired to UI
-- **Tests:** tray icon visible, context menu items (show, check updates, autostart toggle, exit)
+- **Status:** `[x]` Done — wired to UI via T-060 (tray menu Show/Check updates/Toggle autostart/Exit, `keep_running` on tray close)
+- **Tests:** tray_show_hide_commands, tray_service_new_creates_service
 - **Depends on:** T-021, T-022
 
 ### T-025: Implement Windows Toast Notifications
 - **File:** `rust/appwatch-platform/src/notifications.rs`
 - **Source:** `AppWatch.Infrastructure/BackgroundMonitor.cs` (IToastService)
 - **End state:** `replace` (new implementation)
-- **Status:** `[~]` Partial — implemented but not wired to UI
-- **Tests:** toast shows summary count
+- **Status:** `[x]` Done — wired to UI via T-061 (`post_toast` from background monitor on `CheckCompleted` when `toast_notifications_enabled`)
+- **Tests:** notification_show_command, notification_summary_command
 - **Depends on:** None
 
 **Gate 3:** Tray icon visible in system tray, context menu works, toast notifications display
@@ -355,22 +355,22 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 
 ### T-062: Complete SoundService
 - **File:** `rust/appwatch-platform/src/sound.rs`
-- **Status:** `[~]` Stub
+- **Status:** `[x]` Done — `PlaySoundW` (winmm): file/alias playback, notification/exclamation/asterisk/question helpers, 6 tests
 - **Depends on:** None
 
 ### T-063: Complete IconExtractor
 - **File:** `rust/appwatch-platform/src/icons.rs`
-- **Status:** `[~]` Stub
+- **Status:** `[x]` Done — `ExtractIconExW` with HICON cache, `icon_count`, `destroy_icon`/`clear_cache` + `Drop` cleanup, notepad icon test, 4 tests
 - **Depends on:** None
 
 ### T-064: Complete ThemeService
 - **File:** `rust/appwatch-platform/src/theme.rs`
-- **Status:** `[~]` Stub
+- **Status:** `[x]` Done — registry `Personalize\AppsUseLightTheme` via `RegGetValueW`, Light/Dark/System detection, 5 tests
 - **Depends on:** None
 
 ### T-065: Complete ShortcutService
 - **File:** `rust/appwatch-platform/src/shortcuts.rs`
-- **Status:** `[~]` Stub
+- **Status:** `[x]` Done — COM `IShellLinkW` + `IPersistFile`, desktop/Start Menu via known folders with env fallback, name sanitization, 4 tests
 - **Depends on:** None
 
 ---
