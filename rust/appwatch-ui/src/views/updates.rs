@@ -71,28 +71,19 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     container = container.child(actions);
 
+    // Use stat_card for better visual presentation
     let metrics = row()
         .w_full()
-        .gap(8.0)
+        .gap(12.0)
         .flex_wrap()
         .items_center()
-        .child(ui::metric_chip(
-            format!("{}: {}", s.t("tracked.filter_updates"), updates.len()),
-            &t,
-        ))
-        .child(ui::metric_chip(
-            format!("{}: {}", s.t("tracked.filter_errors"), errors.len()),
-            &t,
-        ))
-        .child(ui::metric_chip(
-            format!("{}: {}", s.t("tracked.filter_up_to_date"), up_to_date),
-            &t,
-        ))
-        .child(ui::metric_chip(
-            format!("{}: {}", s.t("tracked.filter_all"), s.tracked_apps.len()),
-            &t,
-        ));
+        .child(ui::stat_card(&t, &s.t("tracked.filter_updates"), &updates.len().to_string(), Some("🔄")))
+        .child(ui::stat_card(&t, &s.t("tracked.filter_errors"), &errors.len().to_string(), Some("⚠️")))
+        .child(ui::stat_card(&t, &s.t("tracked.filter_up_to_date"), &up_to_date.to_string(), Some("✅")))
+        .child(ui::stat_card(&t, &s.t("tracked.filter_all"), &s.tracked_apps.len().to_string(), Some("📱")));
     container = container.child(metrics);
+    
+    container = container.child(ui::divider(&t));
 
     if s.is_busy {
         container = container.child(
