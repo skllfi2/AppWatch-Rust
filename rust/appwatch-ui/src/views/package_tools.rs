@@ -92,6 +92,7 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 ),
         );
     container = container.child(install_card);
+    container = container.child(ui::divider(&t));
 
     // Package managers themselves.
     container = container.child(ui::section_title(&t, s.t("package_tools.global")));
@@ -101,6 +102,11 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     ];
     for (tool, key) in managers {
         let tool_clone = tool.to_string();
+        let icon = match tool {
+            "scoop" => "📦",
+            "choco" => "🍫",
+            _ => "📦",
+        };
         container = container.child(
             row()
                 .w_full()
@@ -115,7 +121,13 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     col()
                         .grow(1.0)
                         .gap(2.0)
-                        .child(text(s.t(key)).font(ui::CARD_TITLE).color(t.text))
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .items_center()
+                                .child(text(icon).font(ui::CARD_TITLE).color(t.text))
+                                .child(text(s.t(key)).font(ui::CARD_TITLE).color(t.text)),
+                        )
                         .child(
                             text(format!("{}: {tool}", s.t("package_tools.btn_install")))
                                 .font(ui::CAPTION)
