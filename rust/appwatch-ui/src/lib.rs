@@ -1504,6 +1504,7 @@ impl AppState {
                                     } => format!("background {app_name}: {error}"),
                                     appwatch_infra::background_monitor::MonitorEvent::CycleCompleted {
                                         updates_found,
+                                        ..
                                     } => format!(
                                         "background check finished: {updates_found} update(s) available"
                                     ),
@@ -1514,8 +1515,20 @@ impl AppState {
                                 let cycle_updates = match &ev {
                                     appwatch_infra::background_monitor::MonitorEvent::CycleCompleted {
                                         updates_found,
+                                        ..
                                     } => *updates_found,
                                     _ => 0,
+                                };
+                                // C# C12 parity: the monitor reports when the
+                                // next cycle is due — persist it so the UI
+                                // schedule display + the next restart honor it
+                                // without waiting for another run.
+                                let cycle_next_run = match &ev {
+                                    appwatch_infra::background_monitor::MonitorEvent::CycleCompleted {
+                                        next_run_utc,
+                                        ..
+                                    } => *next_run_utc,
+                                    _ => None,
                                 };
                                 // C# parity: consent-gated background auto-apply.
                                 // The monitor only emits CheckCompleted for apps
@@ -1546,6 +1559,12 @@ impl AppState {
                                     }
                                     if let Some(app_name) = auto_apply_app {
                                         s.auto_apply_if_consented(&app_name);
+                                    }
+                                    if let Some(next) = cycle_next_run {
+                                        s.config.background_check_next_run_utc = Some(next);
+                                        s.config.last_check_utc =
+                                            Some(appwatch_core::models::now_utc());
+                                        let _ = s.save_config();
                                     }
                                 });
                             }

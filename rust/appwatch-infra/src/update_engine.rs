@@ -188,6 +188,13 @@ impl UpdateEngine {
         self.github_client.rate_limit().remaining
     }
 
+    /// Unix-seconds timestamp of the rate-limit window reset (`None` before
+    /// the first API call). The monitor defers a rate-limited cycle until
+    /// this moment (+1 min headroom), mirroring C# `RateLimitResetUtc`.
+    pub fn rate_limit_reset(&self) -> Option<i64> {
+        self.github_client.rate_limit().reset
+    }
+
     /// Check for updates for the given app.
     ///
     /// Fetches releases from GitHub or web feeds (depending on update_kind),
@@ -1069,6 +1076,7 @@ mod tests {
         );
         // No API call yet → no rate-limit headers observed.
         assert_eq!(engine.remaining_requests(), None);
+        assert_eq!(engine.rate_limit_reset(), None);
     }
 
     #[tokio::test]
