@@ -692,15 +692,12 @@ fn app_card(
     let compact = !s.view_mode_cards;
     let actions = action_buttons(s, t, k, is_dark, app, compact);
 
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
-        .child(body)
-        .child(actions)
+    // Use modern_card for consistent styling
+    ui::modern_card(
+        t,
+        None,
+        vec![body, actions],
+    )
 }
 
 /// Render a compact single-line-ish app row.

@@ -86,14 +86,12 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     container = container.child(ui::divider(&t));
 
     if s.is_busy {
+        // Use progress_bar for better visual feedback
         container = container.child(
-            row()
-                .w_full()
-                .padding(12.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(10.0)
-                .child(
+            ui::modern_card(
+                &t,
+                None,
+                vec![
                     text(format!(
                         "{}…",
                         s.status_message
@@ -101,7 +99,9 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                             .unwrap_or_else(|| s.t("updates.checking"))
                     ))
                     .color(t.text),
-                ),
+                    ui::progress_bar(&t, 0.5, Some(&s.t("updates.checking"))),
+                ],
+            )
         );
     }
 
