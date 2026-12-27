@@ -23,6 +23,12 @@ pub enum VersionStoreError {
 
 pub type VersionStoreResult<T> = Result<T, VersionStoreError>;
 
+/// Deterministic tie-break for two version labels: descending,
+/// case-insensitive (C# `StringComparer.OrdinalIgnoreCase` parity).
+fn version_label_tiebreak(a: &str, b: &str) -> std::cmp::Ordering {
+    b.to_lowercase().cmp(&a.to_lowercase())
+}
+
 /// Metadata about a stored version archive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VersionEntry {
@@ -112,8 +118,18 @@ impl VersionStore {
             });
         }
 
-        // Newest first.
-        entries.sort_by_key(|a| std::cmp::Reverse(a.created_at));
+        // Newest first: mtime descending, then version label descending
+        // (case-insensitive) as a deterministic tie-break. Directory mtimes
+        // can collide when archives are created back-to-back (filesystem
+        // timestamp granularity), and an unstable order would make `prune`
+        // delete the wrong version and rollback restore the wrong one.
+        // Mirrors C# VersionArchive.NewestFirst
+        // (OrderByDescending(WrittenUtc).ThenByDescending(Label, OrdinalIgnoreCase)).
+        entries.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| version_label_tiebreak(&a.version, &b.version))
+        });
         Ok(entries)
     }
 
@@ -362,6 +378,17 @@ mod tests {
         assert!(archived.join("file.txt").exists());
         let contents = std::fs::read_to_string(archived.join("file.txt")).unwrap();
         assert_eq!(contents, "content");
+    }
+
+    #[test]
+    fn version_label_tiebreak_is_case_insensitive_desc() {
+        use std::cmp::Ordering;
+        // "2.0.0" is newer than "1.0.0" → sorts first (Less = a before b).
+        assert_eq!(version_label_tiebreak("2.0.0", "1.0.0"), Ordering::Less);
+        assert_eq!(version_label_tiebreak("1.0.0", "2.0.0"), Ordering::Greater);
+        // Case-insensitive: "Beta" beats "alpha" in descending order.
+        assert_eq!(version_label_tiebreak("Beta", "alpha"), Ordering::Less);
+        assert_eq!(version_label_tiebreak("beta", "ALPHA"), Ordering::Less);
     }
 
     #[tokio::test]

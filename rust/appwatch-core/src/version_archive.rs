@@ -16,13 +16,14 @@ pub struct VersionArchiveEntry {
 }
 
 /// Entries ordered newest-first (write time, then label, descending) —
-/// this is the order the rollback UI shows them in.
+/// this is the order the rollback UI shows them in. Label tie-break is
+/// case-insensitive (C# `StringComparer.OrdinalIgnoreCase` parity).
 pub fn newest_first(entries: &[VersionArchiveEntry]) -> Vec<VersionArchiveEntry> {
     let mut ordered = entries.to_vec();
     ordered.sort_by(|a, b| {
         b.written_utc
             .cmp(&a.written_utc)
-            .then_with(|| b.label.cmp(&a.label))
+            .then_with(|| b.label.to_lowercase().cmp(&a.label.to_lowercase()))
     });
     ordered
 }
@@ -83,6 +84,15 @@ mod tests {
         assert_eq!(result[0].label, "c");
         assert_eq!(result[1].label, "b");
         assert_eq!(result[2].label, "a");
+    }
+
+    #[test]
+    fn newest_first_breaks_ties_case_insensitive() {
+        // C# OrdinalIgnoreCase parity: "beta" > "alpha" regardless of case.
+        let entries = vec![entry("Beta", 1000), entry("alpha", 1000)];
+        let result = newest_first(&entries);
+        assert_eq!(result[0].label, "Beta");
+        assert_eq!(result[1].label, "alpha");
     }
 
     #[test]
