@@ -597,16 +597,7 @@ fn status_badge(
     status: Option<UpdateStatus>,
 ) -> El {
     let status_text = s.t(ui::status_key(status));
-    let variant = match status {
-        Some(UpdateStatus::UpdateAvailable) => ui::BadgeVariant::Info,
-        Some(UpdateStatus::UpToDate) => ui::BadgeVariant::Success,
-        Some(UpdateStatus::Error) => ui::BadgeVariant::Error,
-        Some(UpdateStatus::Pinned) => ui::BadgeVariant::Warning,
-        Some(UpdateStatus::Disabled) => ui::BadgeVariant::Warning,
-        Some(UpdateStatus::NoMatchingAsset) => ui::BadgeVariant::Warning,
-        None => ui::BadgeVariant::Info,
-    };
-    ui::badge(t, &status_text, variant)
+    ui::badge(t, &status_text, ui::status_badge_variant(status))
 }
 
 /// Render a full app card.

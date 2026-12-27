@@ -4,8 +4,8 @@
 //! Scans PATH, .cargo/bin, npm, pipx, local tools directories to discover
 //! previously installed CLI and portable tools and match them against known repositories.
 
-use crate::models::{AppCategory, AppSourceOrigin, CatalogEntry, TrackedApp, UpdateKind};
-use std::path::{Path, PathBuf};
+use crate::models::{AppCategory, AppSourceOrigin, CatalogEntry, TrackedApp};
+use std::path::Path;
 
 /// Source of a discovered binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

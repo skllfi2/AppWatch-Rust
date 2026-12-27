@@ -285,11 +285,7 @@ fn app_detail_card(
                         .font(ui::CAPTION)
                         .color(t.text_secondary),
                 )
-                .child(
-                    text(status_text(s, status))
-                        .font(ui::CAPTION)
-                        .color(ui::status_color(status, is_dark, t)),
-                ),
+                .child(ui::badge(t, &status_text(s, status), ui::status_badge_variant(status))),
         )
         .child(actions)
         .child(toggles);
@@ -457,7 +453,7 @@ fn pin_skip_card(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit, app: &Tr
 }
 
 /// Version history card from real `update_history` for the selected app (newest first).
-fn version_history_card(s: &AppState, t: &rune::tok::Theme, is_dark: bool) -> El {
+fn version_history_card(s: &AppState, t: &rune::tok::Theme, _is_dark: bool) -> El {
     let app_name = s.selected_app.as_deref().unwrap_or("");
     let mut entries: Vec<&UpdateHistoryEntry> = s
         .update_history
@@ -494,6 +490,16 @@ fn version_history_card(s: &AppState, t: &rune::tok::Theme, is_dark: bool) -> El
             } else {
                 format!("{}d", delta / 86400)
             };
+            let st_text = s.t(if entry.success {
+                "history.status_success"
+            } else {
+                "history.status_error"
+            });
+            let st_variant = if entry.success {
+                ui::BadgeVariant::Success
+            } else {
+                ui::BadgeVariant::Error
+            };
             card = card.child(
                 row()
                     .w_full()
@@ -505,19 +511,7 @@ fn version_history_card(s: &AppState, t: &rune::tok::Theme, is_dark: bool) -> El
                             .font(rune::tok::type_::BODY)
                             .color(t.text),
                     )
-                    .child(
-                        text(s.t(if entry.success {
-                            "history.status_success"
-                        } else {
-                            "history.status_error"
-                        }))
-                        .font(ui::CAPTION)
-                        .color(if entry.success {
-                            rune::tok::accent(4, is_dark)
-                        } else {
-                            rune::tok::accent(2, is_dark)
-                        }),
-                    )
+                    .child(ui::badge(t, &st_text, st_variant))
                     .child(
                         text(format!(
                             "{age} · {}",

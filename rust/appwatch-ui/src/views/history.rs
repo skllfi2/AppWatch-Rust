@@ -175,58 +175,45 @@ fn history_entry(
     };
     let n_details = entry.app_name.clone();
 
-    let mut card = col()
-        .w_full()
-        .padding(14.0)
-        .gap(6.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(10.0)
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .items_center()
-                .flex_wrap()
-                .child(
-                    text(format!("{} — {}", entry.app_name, entry.to_version))
-                        .font(ui::CARD_TITLE)
-                        .color(t.text),
-                )
-                .child(
-                    ui::badge(t, &status_text, status_variant),
-                ),
-        )
-        .child(
-            text(format!("{} → {}", entry.from_version, entry.to_version))
-                .font(ui::CAPTION)
-                .color(t.text_secondary),
-        )
-        .child(
-            text(entry.timestamp.format("%Y-%m-%d %H:%M:%S").to_string())
-                .font(ui::CAPTION)
-                .color(t.text_secondary),
-        );
+    let mut children = vec![
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .flex_wrap()
+            .child(
+                text(format!("{} — {}", entry.app_name, entry.to_version))
+                    .font(ui::CARD_TITLE)
+                    .color(t.text),
+            )
+            .child(ui::badge(t, &status_text, status_variant)),
+        text(format!("{} → {}", entry.from_version, entry.to_version))
+            .font(ui::CAPTION)
+            .color(t.text_secondary),
+        text(entry.timestamp.format("%Y-%m-%d %H:%M:%S").to_string())
+            .font(ui::CAPTION)
+            .color(t.text_secondary),
+    ];
 
     if let Some(notes) = &entry.release_notes
         && !notes.is_empty()
     {
         let trimmed: String = notes.chars().take(280).collect();
-        card = card.child(
+        children.push(
             text(trimmed)
                 .font(rune::tok::type_::BODY)
                 .color(t.text_secondary),
         );
     }
     if let Some(detail) = &entry.detail {
-        card = card.child(
+        children.push(
             text(detail.clone())
                 .font(ui::CAPTION)
                 .color(t.text_secondary),
         );
     }
 
-    card.child(
+    children.push(
         row().w_full().gap(6.0).flex_wrap().child(
             Button::new(s.t("tracked.btn_app_details"))
                 .variant(ButtonVariant::Ghost)
@@ -237,5 +224,8 @@ fn history_entry(
                 })
                 .build(&ui::kit(is_dark)),
         ),
-    )
+    );
+
+    // Use modern_card for consistent styling
+    ui::modern_card(t, None, children)
 }

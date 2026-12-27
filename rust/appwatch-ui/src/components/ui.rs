@@ -37,7 +37,7 @@ pub fn switch_toggle(
     description: &str,
     on: bool,
     t: &rune::tok::Theme,
-    k: &Kit,
+    _k: &Kit,
     on_press: impl Fn(&mut AppState) + Send + Sync + 'static,
 ) -> El {
     // Modern switch design: rounded track with sliding thumb
@@ -154,23 +154,29 @@ pub fn badge(
     text_content: &str,
     variant: BadgeVariant,
 ) -> El {
-    let (bg, fg) = match variant {
-        BadgeVariant::Success => (t.text, t.bg),
-        BadgeVariant::Error => (t.text, t.bg),
-        BadgeVariant::Warning => (t.text_secondary, t.bg),
-        BadgeVariant::Info => (t.text_secondary, t.bg),
+    let color = match variant {
+        BadgeVariant::Success => rune::tok::accent(4, t_is_dark_hint(t)),
+        BadgeVariant::Error => rune::tok::accent(2, t_is_dark_hint(t)),
+        BadgeVariant::Warning => rune::tok::accent(3, t_is_dark_hint(t)),
+        BadgeVariant::Info => t.text_secondary,
     };
-    
+
     row()
         .px(8.0)
         .py(4.0)
         .radius(12.0)
-        .fill(bg)
+        .fill(t.control_track)
         .child(
             text(text_content)
                 .font(CAPTION)
-                .color(fg),
+                .color(color),
         )
+}
+
+/// Heuristic: dark theme detection from the background's linear-sRGB luminance.
+fn t_is_dark_hint(t: &rune::tok::Theme) -> bool {
+    // Linear sRGB luminance; dark backgrounds sit well below 0.5.
+    t.bg.r * 0.2126 + t.bg.g * 0.7152 + t.bg.b * 0.0722 < 0.5
 }
 
 /// Badge variants.
@@ -298,6 +304,19 @@ pub fn status_key(status: Option<UpdateStatus>) -> &'static str {
         Some(UpdateStatus::Error) => "tracked.status_error",
         Some(UpdateStatus::NoMatchingAsset) => "tracked.status_no_matching_asset",
         None => "tracked.status_unknown",
+    }
+}
+
+/// Map an update status to a badge variant for consistent status colours.
+pub fn status_badge_variant(status: Option<UpdateStatus>) -> BadgeVariant {
+    match status {
+        Some(UpdateStatus::UpdateAvailable) => BadgeVariant::Info,
+        Some(UpdateStatus::UpToDate) => BadgeVariant::Success,
+        Some(UpdateStatus::Error) => BadgeVariant::Error,
+        Some(UpdateStatus::Pinned) => BadgeVariant::Warning,
+        Some(UpdateStatus::Disabled) => BadgeVariant::Warning,
+        Some(UpdateStatus::NoMatchingAsset) => BadgeVariant::Warning,
+        None => BadgeVariant::Info,
     }
 }
 

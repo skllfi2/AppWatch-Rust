@@ -90,7 +90,7 @@ impl ShimService {
     /// `true` if successful or already registered, `false` on error
     #[cfg(windows)]
     pub fn ensure_in_user_path() -> bool {
-        use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE, REG_EXPAND_SZ};
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
         use winreg::RegKey;
 
         let shims_dir = Self::shims_directory();

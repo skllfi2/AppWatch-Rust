@@ -22,7 +22,7 @@ fn card(s: &AppState, t: &rune::tok::Theme, title_key: &str, desc: &str, childre
 
 /// One labelled toggle row: label + description on the left, switch on the right.
 fn toggle_row(
-    s: &AppState,
+    _s: &AppState,
     t: &rune::tok::Theme,
     k: &rune_kit::Kit,
     label: &str,

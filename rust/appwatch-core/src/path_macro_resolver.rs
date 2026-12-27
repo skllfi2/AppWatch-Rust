@@ -7,7 +7,7 @@
 //! - `%LOCALAPPDATA%` — local app data directory
 //! - `%SYSTEMDRIVE%` — system drive root
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Path macro constants.
 pub const APPS_MACRO: &str = "%APPS%";
