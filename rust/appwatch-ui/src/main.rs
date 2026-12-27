@@ -9,6 +9,7 @@ use std::sync::Arc;
 use appwatch_ui::tray::{self, TrayShared, TraySlot};
 use appwatch_ui::{AppState, views::main_view};
 use rune::AppSpec;
+use rune_kit::shell::WindowTitlebar;
 
 fn main() {
     // Give the process its toast identity (AppUserModelID) before any window

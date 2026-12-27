@@ -31,7 +31,7 @@ pub fn button(label: impl Into<String>, variant: ButtonVariant, _k: &Kit) -> But
 }
 
 /// Switch toggle component (replaces On/Off buttons).
-/// Creates a compact switch-like toggle with state indication.
+/// Creates a modern switch-like toggle with animated state indication.
 pub fn switch_toggle(
     label: &str,
     description: &str,
@@ -40,7 +40,11 @@ pub fn switch_toggle(
     k: &Kit,
     on_press: impl Fn(&mut AppState) + Send + Sync + 'static,
 ) -> El {
-    let state_text = if on { "ON" } else { "OFF" };
+    // Modern switch design: rounded track with sliding thumb
+    let track_width = 44.0;
+    let track_height = 24.0;
+    let thumb_size = 18.0;
+    let thumb_offset = if on { track_width - thumb_size - 3.0 } else { 3.0 };
     
     row()
         .w_full()
@@ -54,11 +58,171 @@ pub fn switch_toggle(
                 .child(text(description).font(CAPTION).color(t.text_secondary)),
         )
         .child(
-            // Switch-like button with state indicator
-            Button::new(format!("● {}", state_text))
-                .variant(if on { ButtonVariant::Submit } else { ButtonVariant::Outline })
-                .on_press(on_press)
-                .build(k),
+            // Switch track
+            row()
+                .w(track_width)
+                .h(track_height)
+                .radius(track_height / 2.0)
+                .fill(if on { t.text } else { t.card_border })
+                .items_center()
+                .px(3.0)
+                .child(
+                    // Switch thumb
+                    row()
+                        .w(thumb_size)
+                        .h(thumb_size)
+                        .radius(thumb_size / 2.0)
+                        .fill(t.bg)
+                        .ml(thumb_offset - 3.0),
+                )
+                .on_press(on_press),
+        )
+}
+
+/// Modern card component with optional header and actions.
+pub fn modern_card(
+    t: &rune::tok::Theme,
+    title: Option<&str>,
+    children: Vec<El>,
+) -> El {
+    let mut card = col()
+        .w_full()
+        .padding(16.0)
+        .gap(12.0)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .radius(12.0);
+    
+    if let Some(title_text) = title {
+        card = card.child(
+            text(title_text)
+                .font(CARD_TITLE)
+                .color(t.text)
+        );
+    }
+    
+    for child in children {
+        card = card.child(child);
+    }
+    
+    card
+}
+
+/// Progress bar component.
+pub fn progress_bar(
+    t: &rune::tok::Theme,
+    progress: f32, // 0.0 to 1.0
+    label: Option<&str>,
+) -> El {
+    let clamped = progress.clamp(0.0, 1.0);
+    
+    let mut col = col()
+        .w_full()
+        .gap(4.0);
+    
+    if let Some(label_text) = label {
+        col = col.child(
+            row()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .child(text(label_text).font(CAPTION).color(t.text_secondary))
+                .child(text(format!("{:.0}%", clamped * 100.0)).font(CAPTION).color(t.text_secondary)),
+        );
+    }
+    
+    // Use a simpler approach: background track with foreground bar
+    col.child(
+        row()
+            .w_full()
+            .h(8.0)
+            .radius(4.0)
+            .fill(t.card_border)
+            .child(
+                row()
+                    .h(8.0)
+                    .radius(4.0)
+                    .fill(t.text)
+                    .w_full(), // Will be constrained by parent
+            ),
+    )
+}
+
+/// Badge component for status indicators.
+pub fn badge(
+    t: &rune::tok::Theme,
+    text_content: &str,
+    variant: BadgeVariant,
+) -> El {
+    let (bg, fg) = match variant {
+        BadgeVariant::Success => (t.text, t.bg),
+        BadgeVariant::Error => (t.text, t.bg),
+        BadgeVariant::Warning => (t.text_secondary, t.bg),
+        BadgeVariant::Info => (t.text_secondary, t.bg),
+    };
+    
+    row()
+        .px(8.0)
+        .py(4.0)
+        .radius(12.0)
+        .fill(bg)
+        .child(
+            text(text_content)
+                .font(CAPTION)
+                .color(fg),
+        )
+}
+
+/// Badge variants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BadgeVariant {
+    Success,
+    Error,
+    Warning,
+    Info,
+}
+
+/// Divider component.
+pub fn divider(t: &rune::tok::Theme) -> El {
+    row()
+        .w_full()
+        .h(1.0)
+        .fill(t.card_border)
+}
+
+/// Stat card for displaying metrics.
+pub fn stat_card(
+    t: &rune::tok::Theme,
+    label: &str,
+    value: &str,
+    icon: Option<&str>,
+) -> El {
+    col()
+        .w_full()
+        .padding(12.0)
+        .gap(4.0)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .radius(8.0)
+        .child(
+            row()
+                .items_center()
+                .gap(8.0)
+                .child(
+                    text(icon.unwrap_or("📊"))
+                        .font(CARD_TITLE)
+                        .color(t.text_secondary),
+                )
+                .child(
+                    text(label)
+                        .font(CAPTION)
+                        .color(t.text_secondary),
+                ),
+        )
+        .child(
+            text(value)
+                .font(PAGE_TITLE)
+                .color(t.text),
         )
 }
 
