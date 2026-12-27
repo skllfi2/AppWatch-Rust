@@ -24,6 +24,9 @@ pub enum CatalogError {
 
     #[error("Source not found: {source_name}")]
     SourceNotFound { source_name: String },
+
+    #[error("Source cannot be removed: {source_name} (seed is built-in)")]
+    SeedProtected { source_name: String },
 }
 
 pub type CatalogResult<T> = Result<T, CatalogError>;
@@ -52,6 +55,20 @@ pub enum CatalogSource {
         url: String,
         enabled: bool,
     },
+}
+
+/// Shared merge logic (C# `CatalogMerger`) works over any entry exposing the
+/// three identity fields.
+impl appwatch_core::catalog_merger::CatalogEntryLike for CatalogEntry {
+    fn entry_name(&self) -> &str {
+        &self.name
+    }
+    fn repo_owner(&self) -> &str {
+        &self.repo_owner
+    }
+    fn repo_name(&self) -> &str {
+        &self.repo_name
+    }
 }
 
 /// Catalog service — merges seed + user + remote entries.
@@ -106,8 +123,14 @@ impl CatalogService {
         }
     }
 
-    /// Remove a source by name.
+    /// Remove a source by name. The seed source is built-in and cannot be
+    /// removed (C# parity: `RemoveSource` rejects `CatalogSourceType.Seed`).
     pub fn remove_source(&mut self, name: &str) -> CatalogResult<()> {
+        if matches!(self.sources.get(name), Some(CatalogSource::Seed)) {
+            return Err(CatalogError::SeedProtected {
+                source_name: name.to_string(),
+            });
+        }
         if self.sources.remove(name).is_some() {
             Ok(())
         } else {
@@ -147,11 +170,24 @@ impl CatalogService {
     }
 
     /// Merge entries from `AppConfig.tracked_apps` into the catalog as user
-    /// entries. Returns the number of entries merged.
+    /// entries. Returns the number of newly added user entries.
+    ///
+    /// C# parity (`CatalogMerger.Merge`): user entries override seed/remote
+    /// entries with the same owner/repo (user's config wins) instead of
+    /// creating duplicates; user-only entries are appended alphabetically.
     pub fn merge_from_config(&mut self, config: &AppConfig) -> usize {
-        let before = self.entries.len();
+        // Existing user entries participate in the merge as-is.
+        let mut user_entries: Vec<CatalogEntry> = self
+            .entries
+            .iter()
+            .filter(|e| e.source == "user")
+            .cloned()
+            .collect();
+        self.entries.retain(|e| e.source != "user");
+
+        let mut added = 0usize;
         for app in &config.tracked_apps {
-            self.entries.push(CatalogEntry {
+            let entry = CatalogEntry {
                 name: app.name.clone(),
                 repo_owner: app.repo_owner.clone(),
                 repo_name: app.repo_name.clone(),
@@ -161,9 +197,27 @@ impl CatalogService {
                 update_kind: app.update_kind,
                 strategy: app.strategy,
                 winget_package_id: app.winget_package_id.clone(),
-            });
+            };
+            // Within the user side: same owner/repo → later tracked app wins.
+            match user_entries.iter().position(|e| {
+                e.repo_owner.eq_ignore_ascii_case(&app.repo_owner)
+                    && e.repo_name.eq_ignore_ascii_case(&app.repo_name)
+            }) {
+                Some(idx) => user_entries[idx] = entry,
+                None => {
+                    user_entries.push(entry);
+                    added += 1;
+                }
+            }
         }
-        self.entries.len() - before
+
+        // User entries override seed/remote entries by owner/repo.
+        let seed_refs: Vec<&CatalogEntry> = self.entries.iter().collect();
+        let user_refs: Vec<&CatalogEntry> = user_entries.iter().collect();
+        let merged = appwatch_core::catalog_merger::merge(&seed_refs, &user_refs);
+        self.entries = merged.into_iter().cloned().collect();
+
+        added
     }
 
     /// List all catalog entries, optionally filtered by source.
@@ -290,6 +344,85 @@ mod tests {
 
         let user_entries = svc.list(Some("user"));
         assert_eq!(user_entries.len(), 2);
+    }
+
+    #[test]
+    fn merge_from_config_overrides_seed_entry_by_repo() {
+        // C# CatalogMerger.Merge parity: user entry with the same owner/repo
+        // replaces the seed entry instead of duplicating it.
+        let mut svc = CatalogService::new();
+        svc.add_seed_source("seed");
+        svc.add_user_source();
+
+        svc.add_entry(CatalogEntry {
+            name: "yt-dlp".to_string(),
+            repo_owner: "yt-dlp".to_string(),
+            repo_name: "yt-dlp".to_string(),
+            description: Some("original description".to_string()),
+            category: AppCategory::Uncategorized,
+            source: "seed".to_string(),
+            update_kind: UpdateKind::PortableExe,
+            strategy: UpdateStrategy::PortableReplace,
+            winget_package_id: None,
+        });
+
+        let mut config = AppConfig::default();
+        let mut app = TrackedApp::new(
+            "yt-dlp".to_string(),
+            "yt-dlp".to_string(),
+            "yt-dlp".to_string(),
+        );
+        app.description = Some("my custom description".to_string());
+        config.tracked_apps.push(app);
+
+        let merged = svc.merge_from_config(&config);
+        assert_eq!(merged, 1);
+
+        // Single entry, user's description wins, attributed to "user".
+        let all = svc.list(None);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].description.as_deref(), Some("my custom description"));
+        assert_eq!(all[0].source, "user");
+    }
+
+    #[test]
+    fn merge_from_config_is_idempotent() {
+        // Re-merging the same config must not create duplicates.
+        let mut svc = CatalogService::new();
+        svc.add_user_source();
+
+        let mut config = AppConfig::default();
+        config.tracked_apps.push(TrackedApp::new(
+            "App A".to_string(),
+            "owner".to_string(),
+            "repo".to_string(),
+        ));
+
+        let first = svc.merge_from_config(&config);
+        let second = svc.merge_from_config(&config);
+        assert_eq!(first, 1);
+        assert_eq!(second, 0, "re-merge must not add duplicates");
+        assert_eq!(svc.list(None).len(), 1);
+    }
+
+    #[test]
+    fn remove_source_rejects_seed() {
+        // C# parity: the seed source is built-in and cannot be removed.
+        let mut svc = CatalogService::new();
+        svc.add_seed_source("seed");
+        svc.add_user_source();
+
+        let err = svc.remove_source("seed").unwrap_err();
+        assert!(matches!(err, CatalogError::SeedProtected { .. }), "got: {err:?}");
+
+        // User source is removable.
+        assert!(svc.remove_source("user").is_ok());
+        // Unknown source still reports SourceNotFound.
+        let err = svc.remove_source("nope").unwrap_err();
+        assert!(
+            matches!(err, CatalogError::SourceNotFound { .. }),
+            "got: {err:?}"
+        );
     }
 
 }

@@ -170,11 +170,11 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **Depends on:** None
 
 ### T-054: Port PathMacroResolver
-- **File:** `rust/appwatch-core/src/app_paths.rs` (already exists)
+- **File:** `rust/appwatch-core/src/path_macro_resolver.rs`
 - **Source:** `AppWatch.Core/Domain/PathMacroResolver.cs`
 - **End state:** `replace`
-- **Status:** `[~]` Partial — AppPaths resolves paths incl. portable mode; standalone resolver not split out
-- **Tests:** macro expansion/contraction via AppPaths::resolve
+- **Status:** `[x]` Done — standalone resolver: `expand`/`contract` for `%APPS%`/`%USERPROFILE%`/`%LOCALAPPDATA%`/`%SYSTEMDRIVE%` + standard env-var expansion; AppPaths keeps portable-mode resolution
+- **Tests:** macro expansion/contraction suite in `path_macro_resolver::tests`
 - **Depends on:** T-049
 
 ### T-055: Port VersionArchive
@@ -246,11 +246,11 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **Depends on:** T-001
 
 ### T-018: Port CatalogService
-- **File:** `rust/appwatch-infra/src/catalog.rs`
-- **Source:** `AppWatch.App/Catalog/CatalogService.cs`
+- **File:** `rust/appwatch-infra/src/catalog.rs`, `rust/appwatch-core/src/catalog_merger.rs`
+- **Source:** `AppWatch.App/Catalog/CatalogService.cs`, `AppWatch.Core/Domain/CatalogMerger.cs`
 - **End state:** `replace`
-- **Status:** `[~]` Partial — basic merge only
-- **Tests:** merge seed+user+remote, cache hit/miss, source enable/disable/remove
+- **Status:** `[x]` Done — `CatalogMerger` ported to core (trait `CatalogEntryLike`; `merge`/`is_user_entry`/`merge_sources`; 7 C# tests verbatim + 3 MergeSources tests); `merge_from_config` now applies C# override semantics (user entries replace seed/remote by owner/repo, idempotent — was blind push → duplicates); `remove_source` rejects seed (C# parity, new `SeedProtected` error). Remote fetching lives in the UI layer (`fetch_remote_catalog` + `CatalogRefreshSource`); source list persisted via `AppConfig.catalog_sources`. Not ported (deliberate): C# `catalog_cache/` disk cache + `user_catalog.json` — Rust user catalog = tracked apps in config; remote entries are fetched on demand, not cached to disk (follow-up candidate).
+- **Tests:** merge seed+user+remote (10 core), override/idempotency/seed-guard (3 infra), source enable/disable/remove, UI catalog integration suite
 - **Depends on:** T-001, T-017
 
 **Gate 2:** `rust-anything gate` for appwatch-infra; integration test: download + verify + apply cycle

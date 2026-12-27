@@ -25,6 +25,7 @@
 //! - virus_total: VirusTotal — file hash reputation lookup
 //! - feed_web_client: FeedWebReleaseClient — RSS/Atom/web page release fetching
 //! - catalog_search: CatalogSearch — fuzzy catalog search with scoring
+//! - catalog_merger: CatalogMerger — seed/user/multi-source catalog merge
 //! - path_macro_resolver: PathMacroResolver — portable path macro expansion
 //! - background_check_order: BackgroundCheckOrder — rate-limit-aware check ordering
 //! - shim_service: ShimService — CLI shim generation and PATH registration
@@ -55,6 +56,7 @@ pub mod version_parser;
 pub mod winget_parser;
 pub mod feed_web_client;
 pub mod catalog_search;
+pub mod catalog_merger;
 pub mod path_macro_resolver;
 pub mod background_check_order;
 pub mod shim_service;
