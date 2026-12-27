@@ -1,6 +1,6 @@
 #!/usr/bin/env pwsh
-# scripts/package.ps1 — Package AppWatch as a rune bundle with MSIX installer.
-# Wave 5: T-038 — packaging script for distribution using `rune bundle`.
+# scripts/package.ps1 - Package AppWatch as a rune bundle with MSIX installer.
+# Wave 5: T-038 - packaging script for distribution using `rune bundle`.
 #
 # Creates a release-ready package of AppWatch using rune bundle.
 # Supports Windows MSIX installer and portable ZIP.
@@ -24,7 +24,8 @@ $BundleName = "appwatch-$Version"
 
 # Resolve version from Cargo.toml if not provided.
 if ([string]::IsNullOrEmpty($Version)) {
-    $cargoContent = Get-Content -Raw (Join-Path $RustDir "appwatch-ui" "Cargo.toml")
+    # NOTE: nested Join-Path — the 3-argument form is PowerShell 7+ only.
+    $cargoContent = Get-Content -Raw (Join-Path (Join-Path $RustDir "appwatch-ui") "Cargo.toml")
     $match = [regex]::Match($cargoContent, '^version = "([^"]+)"', 'Multiline')
     if ($match.Success) {
         $Version = $match.Groups[1].Value
@@ -49,10 +50,33 @@ if (-not $runeCmd) {
 & rune --list | Select-String "bundle" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "rune bundle command not available!" }
 
+# 1b. Ensure makeappx (Windows SDK) is reachable - the MSIX format needs it.
+#     It ships with the SDK but is typically NOT on PATH; auto-detect the
+#     newest x64 build under Windows Kits and prepend it to PATH.
+if (-not (Get-Command "makeappx" -ErrorAction SilentlyContinue)) {
+    $kitsBin = "C:\Program Files (x86)\Windows Kits\10\bin"
+    if (Test-Path $kitsBin) {
+        $candidate = Get-ChildItem $kitsBin -Recurse -Filter makeappx.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match "\\x64\\" } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+        if ($candidate) {
+            $env:Path = "$($candidate.DirectoryName);$env:Path"
+            Write-Host "makeappx added to PATH: $($candidate.FullName)" -ForegroundColor Yellow
+        }
+    }
+}
+if (-not (Get-Command "makeappx" -ErrorAction SilentlyContinue)) {
+    Write-Host "WARNING: makeappx not found - MSIX packaging will fail. Install the Windows SDK." -ForegroundColor Red
+}
+
 # 2. Build the release binary
 if (-not $SkipBuild) {
     Write-Host "`n[2/5] Building release binary..." -ForegroundColor Yellow
-    & cargo build --release --manifest-path "$RustDir/Cargo.toml" -p appwatch-ui
+    # NOTE: the workspace manifest is the ROOT Cargo.toml (members live under
+    # rust/); rust/Cargo.toml does not exist - an earlier version of this
+    # script pointed here and failed.
+    & cargo build --release --manifest-path (Join-Path $RootDir "Cargo.toml") -p appwatch-ui
     if ($LASTEXITCODE -ne 0) { throw "Build failed!" }
 }
 
@@ -100,7 +124,7 @@ if (-not $SkipSign) {
         & rune bundle --manifest-path (Join-Path $RootDir "Cargo.toml") --package appwatch-ui --bin appwatch-ui --out-dir $DistDir --format $BundleFormat --sign @bundleArgs
         if ($LASTEXITCODE -ne 0) { throw "Signing failed!" }
     } else {
-        Write-Host "No code-sign.pfx found — skipping signing." -ForegroundColor Yellow
+        Write-Host "No code-sign.pfx found - skipping signing." -ForegroundColor Yellow
     }
 } else {
     Write-Host "`n[5/5] Skipping code signing (-SkipSign)." -ForegroundColor Yellow
@@ -108,5 +132,5 @@ if (-not $SkipSign) {
 
 Write-Host "`n=== Package complete ===" -ForegroundColor Green
 Get-ChildItem -Path $DistDir | Where-Object { $_.Extension -in @(".msix", ".zip") } | ForEach-Object {
-    Write-Host "  $($_.Name) — $([math]::Round($_.Length / 1MB, 2)) MB" -ForegroundColor Cyan
+    Write-Host "  $($_.Name) - $([math]::Round($_.Length / 1MB, 2)) MB" -ForegroundColor Cyan
 }
