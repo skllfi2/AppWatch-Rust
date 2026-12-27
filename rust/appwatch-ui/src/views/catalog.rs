@@ -185,32 +185,19 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .any(|e| e.name.eq_ignore_ascii_case(&a.name))
         })
         .count();
+    // Use stat_card for better visual presentation
     let metrics = row()
         .w_full()
-        .gap(8.0)
+        .gap(12.0)
         .flex_wrap()
         .items_center()
-        .child(ui::metric_chip(
-            format!("{}: {}", s.t("catalog.title"), s.catalog_entries.len()),
-            &t,
-        ))
-        .child(ui::metric_chip(
-            format!("{}: {}", s.t("catalog.col_name"), entries.len()),
-            &t,
-        ))
-        .child(ui::metric_chip(
-            format!("{}: {}", s.t("catalog.installed"), installed),
-            &t,
-        ))
-        .child(ui::metric_chip(
-            format!(
-                "{}: {}",
-                s.t("catalog.add_source"),
-                s.config.catalog_sources.len() + 2
-            ),
-            &t,
-        ));
+        .child(ui::stat_card(&t, &s.t("catalog.title"), &s.catalog_entries.len().to_string(), Some("📚")))
+        .child(ui::stat_card(&t, &s.t("catalog.col_name"), &entries.len().to_string(), Some("👁️")))
+        .child(ui::stat_card(&t, &s.t("catalog.installed"), &installed.to_string(), Some("✅")))
+        .child(ui::stat_card(&t, &s.t("catalog.add_source"), &(s.config.catalog_sources.len() + 2).to_string(), Some("🔗")));
     container = container.child(metrics);
+    
+    container = container.child(ui::divider(&t));
 
     // Entries.
     if entries.is_empty() {
