@@ -7,7 +7,7 @@ bin = "appwatch-ui"
 name = "AppWatch"
 id = "com.appwatch.desktop"
 version = "0.1.0"
-publisher = "AppWatch"
+publisher = "CN=AppWatch"
 shortcut_basename = "AppWatch"
 formats = ["msix", "win-zip"]
 sign = false

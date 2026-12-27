@@ -96,12 +96,18 @@ $bundleArgs = @(
     "--name", "AppWatch",
     "--id", "com.appwatch.desktop",
     "--version", $Version,
-    "--publisher", "AppWatch",
+    # MSIX Identity Publisher must be a distinguished name (rune bundle
+    # --publisher <dn>, e.g. "CN=Example Corp"); a bare name fails
+    # makeappx manifest validation (error C00CE169).
+    "--publisher", "CN=AppWatch",
     "--shortcut-basename", "AppWatch"
 )
 
-# Add icon if exists
-$iconPath = Join-Path $RootDir "assets\appwatch.ico"
+# Add icon if exists. NOTE: MSIX Logo assets must be PNG/JPG (makeappx
+# pattern validation rejects .ico) — use assets/appwatch.png (300x300,
+# the C# original's Square150x150Logo). The .ico is kept for future PE
+# resource embedding.
+$iconPath = Join-Path $RootDir "assets\appwatch.png"
 if (Test-Path $iconPath) {
     $bundleArgs += @("--icon", $iconPath)
 }
