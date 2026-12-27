@@ -1694,8 +1694,14 @@ impl AppState {
         CommandResult::Ok
     }
 
-    /// Kick off background WinGet upgrades for the given package ids.
-    fn start_winget_upgrades(&mut self, ids: Vec<String>, verb: &'static str) -> CommandResult {
+    /// Kick off background WinGet upgrades for the given (package_id, name)
+    /// pairs. The display name enables the `--location` retry for packages
+    /// that demand an explicit install location (winget 0x8A15005F).
+    fn start_winget_upgrades(
+        &mut self,
+        ids: Vec<(String, String)>,
+        verb: &'static str,
+    ) -> CommandResult {
         if ids.is_empty() {
             self.status_message = Some("no packages selected".to_string());
             return CommandResult::Ok;
@@ -1708,9 +1714,16 @@ impl AppState {
                 let outcomes: Vec<(String, Result<(), String>)> = {
                     let svc = services.winget_service.lock().unwrap();
                     ids.into_iter()
-                        .map(|id| {
+                        .map(|(id, name)| {
                             let res = svc
-                                .upgrade_package_async(&id)
+                                .upgrade_package_async(
+                                    &id,
+                                    if name.is_empty() {
+                                        None
+                                    } else {
+                                        Some(name.as_str())
+                                    },
+                                )
                                 .map(|_| ())
                                 .map_err(|e| e.to_string());
                             (id, res)
@@ -2678,11 +2691,11 @@ impl AppState {
                 CommandResult::Updated
             }
             HostCommand::WingetUpdateSelected => {
-                let ids: Vec<String> = self
+                let ids: Vec<(String, String)> = self
                     .winget_upgrades
                     .iter()
                     .filter(|u| u.selected)
-                    .map(|u| u.package_id.clone())
+                    .map(|u| (u.package_id.clone(), u.name.clone()))
                     .collect();
                 self.start_winget_upgrades(ids, "winget upgrade")
             }
@@ -2717,7 +2730,9 @@ impl AppState {
                 CommandResult::Ok
             }
             HostCommand::WingetUpgradeOne { package_id } => {
-                self.start_winget_upgrades(vec![package_id], "winget upgrade")
+                // No display name available on this command path — the
+                // --location retry is skipped for it (name is empty).
+                self.start_winget_upgrades(vec![(package_id, String::new())], "winget upgrade")
             }
 
             // Package tools
@@ -2829,7 +2844,10 @@ impl AppState {
                             let pkgs = svc.get_upgrades_async().map_err(|e| e.to_string())?;
                             let mut ok = 0usize;
                             for p in pkgs {
-                                if svc.upgrade_package_async(&p.package_id).is_ok() {
+                                if svc
+                                    .upgrade_package_async(&p.package_id, Some(&p.name))
+                                    .is_ok()
+                                {
                                     ok += 1;
                                 }
                             }

@@ -233,8 +233,8 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-infra/src/winget.rs`
 - **Source:** `AppWatch.Infrastructure/WingetService.cs`
 - **End state:** `bindings` (if C# shim needed)
-- **Status:** `[~]` Partial — simplified parser
-- **Tests:** `get_upgrades_async()`, `upgrade_package_async()` with progress, exit code handling
+- **Status:** `[x]` Done — exit-code mapping fixed to real winget HRESULTs (0x8A150041 already-installed, 0x80070057 catalog-broken, 0x8A15005F location-required, 0x80072EE2/0x80072F7D transient — the old 1/2/3/4/5 mapping was fabricated and never fired); C# parity retries: transient → retry once after 3s, location-required → registry Add/Remove Programs lookup (HKLM/HKLM WOW6432Node/HKCU) + `--location` retry; `get_upgrades`/`search` exit handling mirrors C# (only catalog-broken is an error). Not ported (deferred): streaming per-phase progress + `WingetTempDownloadWatcher` + TTL cache — UI uses busy-state + outcome counts instead.
+- **Tests:** exit code mapping (real HRESULTs + fabricated codes must NOT fire), describe format, find_install_location, parser regression suite (8 tests)
 - **Depends on:** T-001
 
 ### T-017: Port JsonConfigStore
