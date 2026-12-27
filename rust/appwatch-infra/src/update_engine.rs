@@ -191,6 +191,28 @@ impl UpdateEngine {
         config: &AppConfig,
         arch: SystemArchitecture,
     ) -> UpdateEngineResult<UpdateCheckResult> {
+        // Repository blacklist (spec US3 scenario 6): block checks for blacklisted repos.
+        // FeedOrWeb apps have no GitHub repo, so the filter does not apply to them.
+        if app.update_kind != appwatch_core::models::UpdateKind::FeedOrWeb
+            && appwatch_core::repository_blacklist_filter::is_blacklisted(
+                Some(&app.repo_owner),
+                &app.repo_name,
+                None,
+            )
+        {
+            return Ok(UpdateCheckResult {
+                app: app.clone(),
+                status: UpdateStatus::Error,
+                new_release: None,
+                chosen_asset: None,
+                detail: Some(format!(
+                    "repository {}/{} matches the repository blacklist (noise filter); check blocked",
+                    app.repo_owner, app.repo_name
+                )),
+                strategy: app.strategy,
+            });
+        }
+
         let releases = if app.update_kind == appwatch_core::models::UpdateKind::FeedOrWeb {
             // Use FeedWebReleaseClient for FeedOrWeb apps
             let url = app
@@ -960,6 +982,72 @@ mod tests {
             auto_apply_updates: true,
             release_quarantine_hours: 0,
             ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn check_blocked_for_blacklisted_repo() {
+        // Spec US3 scenario 6: blacklisted repo → Error with a clear reason.
+        // The check returns before any network call, so this is deterministic.
+        let root = TempDir::new().unwrap();
+        let mut engine = UpdateEngine::new(
+            GitHubClient::new(None),
+            FileStore::new(),
+            VersionStore::new(root.path()),
+            root.path().join("staging"),
+        );
+
+        // "vinta/awesome-python" matches the default ^awesome- noise pattern.
+        let mut app = make_test_app();
+        app.repo_owner = "vinta".to_string();
+        app.repo_name = "awesome-python".to_string();
+
+        let result = engine
+            .check_for_updates(&app, &make_test_config(), SystemArchitecture::X86_64)
+            .await
+            .unwrap();
+
+        assert_eq!(result.status, UpdateStatus::Error);
+        let detail = result.detail.unwrap();
+        assert!(detail.contains("blacklist"), "detail: {detail}");
+        assert!(
+            detail.contains("vinta/awesome-python"),
+            "detail must name the repo: {detail}"
+        );
+    }
+
+    #[tokio::test]
+    async fn check_blacklist_skipped_for_feed_or_web_apps() {
+        // FeedOrWeb apps have no GitHub repo; a repo-name collision must not
+        // block their check. (Fetch fails without a URL — that is fine; we only
+        // assert the failure is NOT the blacklist error.)
+        let root = TempDir::new().unwrap();
+        let mut engine = UpdateEngine::new(
+            GitHubClient::new(None),
+            FileStore::new(),
+            VersionStore::new(root.path()),
+            root.path().join("staging"),
+        );
+
+        let mut app = make_test_app();
+        app.update_kind = appwatch_core::models::UpdateKind::FeedOrWeb;
+        app.repo_owner = "vinta".to_string();
+        app.repo_name = "awesome-python".to_string();
+        // No feed_or_web_url → NoUpdateAvailable error, not a blacklist error.
+
+        let result = engine
+            .check_for_updates(&app, &make_test_config(), SystemArchitecture::X86_64)
+            .await;
+
+        match result {
+            Ok(r) => {
+                let detail = r.detail.unwrap_or_default();
+                assert!(
+                    !detail.contains("blacklist"),
+                    "FeedOrWeb must not be blacklist-blocked: {detail}"
+                );
+            }
+            Err(_) => {} // GitHub/feed fetch failure — blacklist check passed
         }
     }
 

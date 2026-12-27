@@ -165,7 +165,7 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-core/src/repository_blacklist_filter.rs` (new)
 - **Source:** `AppWatch.Core/Domain/RepositoryBlacklistFilter.cs`
 - **End state:** `add`
-- **Status:** `[x]` Done
+- **Status:** `[x]` Done — superseded by T-070: original HashSet-based exact-match port replaced with C#-parity regex filter (default patterns + wildcards)
 - **Tests:** empty filter, blacklisted detection, with_entries, remove, case sensitivity
 - **Depends on:** None
 
@@ -616,8 +616,8 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 
 ### T-070: Release quarantine + repository blacklist
 - **File:** `rust/appwatch-core/src/` (new modules)
-- **Status:** `[ ]` Not started
-- **Tests:** quarantined release blocked, blacklisted repo filtered
+- **Status:** `[x]` Done — quarantine already enforced in `decision_engine` (`quarantine_hours`, wired in `update_engine`, e2e tests); `RepositoryBlacklistFilter` rewritten to C# parity (14 default noise regex patterns + custom patterns, `*` wildcard support, case-insensitive, matches repo name and `owner/repo`), wired into `check_for_updates` (blacklisted repo → `Error` with clear reason, spec US3 scenario 6) and Stars import (noise repos skipped)
+- **Tests:** quarantined release blocked (core e2e), blacklisted repo filtered (8 core filter tests incl. verbatim C# parity cases, 2 infra wiring tests)
 - **Depends on:** T-050, T-053
 
 ### T-071: VirusTotal integration

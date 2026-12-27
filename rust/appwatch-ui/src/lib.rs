@@ -2526,6 +2526,15 @@ impl AppState {
                                             continue;
                                         }
                                         let (owner, repo_name) = (parts[0], parts[1]);
+                                        // Filter noise repos (docs/samples/awesome/etc.) —
+                                        // RepositoryBlacklistFilter (C# parity: stars import).
+                                        if appwatch_core::repository_blacklist_filter::is_blacklisted(
+                                            Some(owner),
+                                            repo_name,
+                                            None,
+                                        ) {
+                                            continue;
+                                        }
                                         let app_name = repo_name.to_string();
                                         if s.tracked_apps
                                             .iter()
