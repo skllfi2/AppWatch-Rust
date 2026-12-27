@@ -11,8 +11,7 @@ use anyhow::{Context, Result};
 use regex::Regex;
 
 /// Default version matcher: matches v1.2.3, 2026.1, 4.5.6-beta, etc.
-const DEFAULT_VERSION_REGEX: &str =
-    r"(?:v|ver|version)?\s*(\d+(?:\.\d+)+(?:-[a-zA-Z0-9\.]+)?)";
+const DEFAULT_VERSION_REGEX: &str = r"(?:v|ver|version)?\s*(\d+(?:\.\d+)+(?:-[a-zA-Z0-9\.]+)?)";
 
 /// Feed/web release client — fetches latest release info from feeds or web pages.
 pub struct FeedWebReleaseClient {
@@ -65,14 +64,19 @@ impl FeedWebReleaseClient {
                 || media_type.to_lowercase().contains("atom")
                 || content.to_lowercase().contains("<feed")
                 || content.to_lowercase().contains("<rss"))
-        {
-            if let Some(release) = Self::try_parse_feed(&content, custom_regex, download_url_template)? {
+            && let Some(release) =
+                Self::try_parse_feed(&content, custom_regex, download_url_template)?
+            {
                 return Ok(Some(release));
             }
-        }
 
         // Web scraping fallback
-        Ok(Self::parse_html_page(&content, custom_regex, download_url_template, url)?)
+        Self::parse_html_page(
+            &content,
+            custom_regex,
+            download_url_template,
+            url,
+        )
     }
 
     /// Try to parse RSS/Atom feed content.
@@ -118,8 +122,8 @@ impl FeedWebReleaseClient {
 
             if let Some(ver) = version {
                 // Extract link
-                let link = Self::extract_xml_attribute(entry_content, "link", "href")
-                    .unwrap_or_default();
+                let link =
+                    Self::extract_xml_attribute(entry_content, "link", "href").unwrap_or_default();
 
                 // Extract published/updated date
                 let published = Self::extract_xml_tag(entry_content, "published")
@@ -286,8 +290,7 @@ impl FeedWebReleaseClient {
 
     /// Extract XML attribute from tag (e.g., `<link href="value"/>` → `value`).
     fn extract_xml_attribute(xml: &str, tag: &str, attr: &str) -> Option<String> {
-        let pattern =
-            Regex::new(&format!(r#"<{}\s+[^>]*{}="([^"]*)"[^>]*/?>"#, tag, attr)).ok()?;
+        let pattern = Regex::new(&format!(r#"<{}\s+[^>]*{}="([^"]*)"[^>]*/?>"#, tag, attr)).ok()?;
         pattern.captures(xml).map(|c| c[1].to_string())
     }
 }

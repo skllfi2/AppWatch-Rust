@@ -41,12 +41,14 @@ impl SystemAdoptionScanner {
     /// 1. Exact ExecutableName match
     /// 2. Exact ProductName match
     /// 3. Name or RepoName match
-    pub fn try_match(candidate: &DiscoveredBinary, catalog: &[CatalogEntry]) -> Option<CatalogEntry> {
+    pub fn try_match(
+        candidate: &DiscoveredBinary,
+        catalog: &[CatalogEntry],
+    ) -> Option<CatalogEntry> {
         // 1. Direct executable name match
         let exe_match = catalog.iter().find(|c| {
             if let Some(ref exe_name) = c.executable_name {
-                !exe_name.is_empty()
-                    && exe_name.eq_ignore_ascii_case(&candidate.file_name)
+                !exe_name.is_empty() && exe_name.eq_ignore_ascii_case(&candidate.file_name)
             } else {
                 false
             }
@@ -63,11 +65,11 @@ impl SystemAdoptionScanner {
 
         let base_match = catalog.iter().find(|c| {
             c.repo_name.eq_ignore_ascii_case(name_without_ext)
-                || (c.executable_name.as_ref().map_or(false, |exe| {
+                || (c.executable_name.as_ref().is_some_and(|exe| {
                     Path::new(exe)
                         .file_stem()
                         .and_then(|s| s.to_str())
-                        .map_or(false, |stem| stem.eq_ignore_ascii_case(name_without_ext))
+                        .is_some_and(|stem| stem.eq_ignore_ascii_case(name_without_ext))
                 }))
         });
         if let Some(entry) = base_match {
@@ -75,8 +77,8 @@ impl SystemAdoptionScanner {
         }
 
         // 3. ProductName from PE header match
-        if let Some(ref product_name) = candidate.product_name {
-            if !product_name.trim().is_empty() {
+        if let Some(ref product_name) = candidate.product_name
+            && !product_name.trim().is_empty() {
                 let product_match = catalog.iter().find(|c| {
                     c.name.eq_ignore_ascii_case(product_name)
                         || c.repo_name.eq_ignore_ascii_case(product_name)
@@ -85,7 +87,6 @@ impl SystemAdoptionScanner {
                     return Some(entry.clone());
                 }
             }
-        }
 
         None
     }
@@ -147,15 +148,14 @@ impl SystemAdoptionScanner {
         let mut file_version = None;
 
         // Try to read PE version info
-        if let Ok(metadata) = std::fs::metadata(file_path) {
-            if metadata.is_file() {
+        if let Ok(metadata) = std::fs::metadata(file_path)
+            && metadata.is_file() {
                 // Use winapi to read version info
                 // For now, we'll use a simplified approach
                 // In a full implementation, you'd use GetFileVersionInfoSizeW and GetFileVersionInfoW
                 product_name = None;
                 file_version = None;
             }
-        }
 
         DiscoveredBinary {
             file_path: file_path.to_string(),
@@ -394,7 +394,10 @@ mod tests {
             SystemAdoptionScanner::parse_category("devtools"),
             AppCategory::DevToolsAndCli
         );
-        assert_eq!(SystemAdoptionScanner::parse_category("AI"), AppCategory::AiAndLlm);
+        assert_eq!(
+            SystemAdoptionScanner::parse_category("AI"),
+            AppCategory::AiAndLlm
+        );
         assert_eq!(
             SystemAdoptionScanner::parse_category("system"),
             AppCategory::SystemUtilities
@@ -407,7 +410,11 @@ mod tests {
 
     #[test]
     fn test_scan_directory_nonexistent() {
-        let result = SystemAdoptionScanner::scan_directory("C:\\nonexistent\\dir", AdoptionSource::PathEnvironment, true);
+        let result = SystemAdoptionScanner::scan_directory(
+            "C:\\nonexistent\\dir",
+            AdoptionSource::PathEnvironment,
+            true,
+        );
         assert!(result.is_empty());
     }
 }

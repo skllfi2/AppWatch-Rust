@@ -67,10 +67,7 @@ struct VtStats {
 /// analysis stats (e.g. unknown hash → VT returns 404 with no stats).
 pub fn parse_vt_response(json: &str, sha256_hex: &str) -> Option<VirusTotalReport> {
     let response: VtResponse = serde_json::from_str(json).ok()?;
-    let stats = response
-        .data?
-        .attributes?
-        .last_analysis_stats?;
+    let stats = response.data?.attributes?.last_analysis_stats?;
 
     Some(VirusTotalReport {
         is_known: true,

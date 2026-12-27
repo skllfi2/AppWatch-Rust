@@ -17,11 +17,17 @@ pub struct HealthCheckOutcome {
 
 impl HealthCheckOutcome {
     pub fn healthy() -> Self {
-        Self { healthy: true, reason: None }
+        Self {
+            healthy: true,
+            reason: None,
+        }
     }
 
     pub fn unhealthy(reason: impl Into<String>) -> Self {
-        Self { healthy: false, reason: Some(reason.into()) }
+        Self {
+            healthy: false,
+            reason: Some(reason.into()),
+        }
     }
 }
 
@@ -125,15 +131,7 @@ mod tests {
     #[test]
     fn verify_startup_trivially_healthy_when_no_exe() {
         let cancel = AtomicBool::new(false);
-        let outcome = verify_startup(
-            None,
-            None,
-            |_| false,
-            |_| {},
-            |_| {},
-            None,
-            &cancel,
-        );
+        let outcome = verify_startup(None, None, |_| false, |_| {}, |_| {}, None, &cancel);
         assert!(outcome.healthy);
     }
 

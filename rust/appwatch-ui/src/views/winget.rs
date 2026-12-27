@@ -304,9 +304,7 @@ fn winget_entry(
                     if let Some(app) = s
                         .tracked_apps
                         .iter()
-                        .find(|a| {
-                            a.winget_package_id.as_deref() == Some(package_id2.as_str())
-                        })
+                        .find(|a| a.winget_package_id.as_deref() == Some(package_id2.as_str()))
                         .cloned()
                     {
                         s.dispatch(HostCommand::AppDetails { key: app.name });

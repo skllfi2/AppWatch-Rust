@@ -82,11 +82,7 @@ mod tests {
     use super::*;
 
     fn make_app(name: &str, status: Option<UpdateStatus>, error_count: i32) -> TrackedApp {
-        let mut app = TrackedApp::new(
-            name.to_string(),
-            "owner".to_string(),
-            "repo".to_string(),
-        );
+        let mut app = TrackedApp::new(name.to_string(), "owner".to_string(), "repo".to_string());
         app.last_check_status = status;
         app.consecutive_error_count = error_count;
         app
@@ -123,7 +119,10 @@ mod tests {
         let up_to_date_idx = result.iter().position(|a| a.name == "up_to_date").unwrap();
         let error_low_idx = result.iter().position(|a| a.name == "error_low").unwrap();
         let error_high_idx = result.iter().position(|a| a.name == "error_high").unwrap();
-        let never_checked_idx = result.iter().position(|a| a.name == "never_checked").unwrap();
+        let never_checked_idx = result
+            .iter()
+            .position(|a| a.name == "never_checked")
+            .unwrap();
 
         assert!(up_to_date_idx < error_high_idx);
         assert!(error_low_idx < error_high_idx);

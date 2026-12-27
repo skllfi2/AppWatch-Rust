@@ -120,20 +120,19 @@ impl CatalogSearch {
         let a_chars: Vec<char> = a.chars().collect();
         let b_chars: Vec<char> = b.chars().collect();
 
-        let mut prev = vec![0; b_chars.len() + 1];
+        // DP row init: prev[j] = j (edit distance of an empty prefix).
+        let mut prev: Vec<usize> = (0..=b_chars.len()).collect();
         let mut curr = vec![0; b_chars.len() + 1];
-
-        for j in 0..=b_chars.len() {
-            prev[j] = j;
-        }
 
         for i in 1..=a_chars.len() {
             curr[0] = i;
             for j in 1..=b_chars.len() {
-                let cost = if a_chars[i - 1] == b_chars[j - 1] { 0 } else { 1 };
-                curr[j] = (curr[j - 1] + 1)
-                    .min(prev[j] + 1)
-                    .min(prev[j - 1] + cost);
+                let cost = if a_chars[i - 1] == b_chars[j - 1] {
+                    0
+                } else {
+                    1
+                };
+                curr[j] = (curr[j - 1] + 1).min(prev[j] + 1).min(prev[j - 1] + cost);
             }
             std::mem::swap(&mut prev, &mut curr);
         }
@@ -165,23 +164,35 @@ mod tests {
 
     #[test]
     fn test_score_exact_match() {
-        assert_eq!(CatalogSearch::score(Some("git"), Some("GIT"), None), SCORE_EXACT);
+        assert_eq!(
+            CatalogSearch::score(Some("git"), Some("GIT"), None),
+            SCORE_EXACT
+        );
     }
 
     #[test]
     fn test_score_prefix_match() {
-        assert_eq!(CatalogSearch::score(Some("git"), Some("GitHub"), None), SCORE_PREFIX);
+        assert_eq!(
+            CatalogSearch::score(Some("git"), Some("GitHub"), None),
+            SCORE_PREFIX
+        );
     }
 
     #[test]
     fn test_score_substring_match() {
-        assert_eq!(CatalogSearch::score(Some("hub"), Some("GitHub"), None), SCORE_SUBSTRING);
+        assert_eq!(
+            CatalogSearch::score(Some("hub"), Some("GitHub"), None),
+            SCORE_SUBSTRING
+        );
     }
 
     #[test]
     fn test_score_typo_match() {
         // "ytdl" should match "yt-dlp" (Levenshtein ≤ 2)
-        assert_eq!(CatalogSearch::score(Some("ytdl"), Some("yt-dlp"), None), SCORE_TYPO);
+        assert_eq!(
+            CatalogSearch::score(Some("ytdl"), Some("yt-dlp"), None),
+            SCORE_TYPO
+        );
     }
 
     #[test]
@@ -245,17 +256,18 @@ mod tests {
         }
 
         let entries = vec![
-            Entry { name: "GitHub".to_string() },
-            Entry { name: "git".to_string() },
-            Entry { name: "GitLab".to_string() },
+            Entry {
+                name: "GitHub".to_string(),
+            },
+            Entry {
+                name: "git".to_string(),
+            },
+            Entry {
+                name: "GitLab".to_string(),
+            },
         ];
 
-        let result = CatalogSearch::rank(
-            &entries,
-            Some("git"),
-            |e| e.name.clone(),
-            |_| None,
-        );
+        let result = CatalogSearch::rank(&entries, Some("git"), |e| e.name.clone(), |_| None);
 
         // Should be: git (exact), GitHub (prefix), GitLab (prefix)
         assert_eq!(result.len(), 3);

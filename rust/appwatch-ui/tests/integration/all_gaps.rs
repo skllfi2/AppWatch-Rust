@@ -293,7 +293,7 @@ fn catalog_add_to_catalog_with_empty_name_succeeds() {
         winget_package_id: None,
     });
     // CatalogAddToCatalog doesn't validate empty name — it just adds the entry.
-    assert!(matches!(result, appwatch_ui::CommandResult::Updated { .. }));
+    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
 }
 
 #[test]

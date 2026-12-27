@@ -4,7 +4,7 @@
 //! Free tier: 4 lookups / minute. Requires a VirusTotal API key; without one,
 //! all lookups return `None` (unknown).
 
-use appwatch_core::virus_total::{parse_vt_response, VirusTotalReport};
+use appwatch_core::virus_total::{VirusTotalReport, parse_vt_response};
 use reqwest::header::{HeaderMap, USER_AGENT};
 use std::time::Duration;
 use thiserror::Error;

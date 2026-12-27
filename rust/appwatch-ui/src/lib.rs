@@ -2821,21 +2821,21 @@ impl AppState {
                             };
                             let mut ps = appwatch_core::process_utils::hidden_command("powershell");
                             ps.args([
-                                    "-NoProfile",
-                                    "-ExecutionPolicy",
-                                    "Bypass",
-                                    "-Command",
-                                    script,
-                                ])
-                                .output()
-                                .map_err(|e| e.to_string())
-                                .and_then(|o| {
-                                    if o.status.success() {
-                                        Ok(format!("{tool_c} installed"))
-                                    } else {
-                                        Err(String::from_utf8_lossy(&o.stderr).to_string())
-                                    }
-                                })
+                                "-NoProfile",
+                                "-ExecutionPolicy",
+                                "Bypass",
+                                "-Command",
+                                script,
+                            ])
+                            .output()
+                            .map_err(|e| e.to_string())
+                            .and_then(|o| {
+                                if o.status.success() {
+                                    Ok(format!("{tool_c} installed"))
+                                } else {
+                                    Err(String::from_utf8_lossy(&o.stderr).to_string())
+                                }
+                            })
                         } else {
                             let cmd = match tool_c.as_str() {
                                 "scoop" => "powershell",
@@ -3735,11 +3735,7 @@ impl AppState {
             HostCommand::TrayShow => {
                 #[cfg(windows)]
                 {
-                    let live = self
-                        .tray_slot
-                        .lock()
-                        .map(|g| g.is_some())
-                        .unwrap_or(false);
+                    let live = self.tray_slot.lock().map(|g| g.is_some()).unwrap_or(false);
                     if !live
                         && let (Some(handle), Some(shared)) =
                             (self.app_handle.clone(), self.tray_shared.clone())
@@ -4037,11 +4033,12 @@ mod tests {
         assert!(s.is_busy, "apply should be in flight");
         let msg = s.status_message.unwrap_or_default();
         assert!(msg.contains("auto-applying"), "status: {msg}");
-        assert!(s
-            .update_progress
-            .lock()
-            .unwrap()
-            .contains_key("ConsentedApp"));
+        assert!(
+            s.update_progress
+                .lock()
+                .unwrap()
+                .contains_key("ConsentedApp")
+        );
     }
 
     #[test]

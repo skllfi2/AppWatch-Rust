@@ -105,10 +105,20 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .gap(12.0)
             .flex_wrap()
             .items_center()
-            .child(ui::stat_card(&t, &s.t("history.filter_all"), &s.update_history.len().to_string(), Some("📜")))
-            .child(ui::stat_card(&t, &s.t("history.col_shown"), &history.len().to_string(), Some("👁️"))),
+            .child(ui::stat_card(
+                &t,
+                &s.t("history.filter_all"),
+                &s.update_history.len().to_string(),
+                Some("📜"),
+            ))
+            .child(ui::stat_card(
+                &t,
+                &s.t("history.col_shown"),
+                &history.len().to_string(),
+                Some("👁️"),
+            )),
     );
-    
+
     container = container.child(ui::divider(&k));
 
     if s.update_history.is_empty() {

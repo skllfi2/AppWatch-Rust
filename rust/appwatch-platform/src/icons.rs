@@ -169,7 +169,10 @@ mod tests {
     #[test]
     fn missing_file_returns_none() {
         let svc = IconExtractor::new();
-        assert!(svc.extract_icon(r"C:\definitely\missing\file.exe").is_none());
+        assert!(
+            svc.extract_icon(r"C:\definitely\missing\file.exe")
+                .is_none()
+        );
         assert_eq!(svc.icon_count(r"C:\definitely\missing\file.exe"), 0);
     }
 }

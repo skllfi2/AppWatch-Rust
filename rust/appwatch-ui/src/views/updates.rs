@@ -77,32 +77,50 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .gap(12.0)
         .flex_wrap()
         .items_center()
-        .child(ui::stat_card(&t, &s.t("tracked.filter_updates"), &updates.len().to_string(), Some("🔄")))
-        .child(ui::stat_card(&t, &s.t("tracked.filter_errors"), &errors.len().to_string(), Some("⚠️")))
-        .child(ui::stat_card(&t, &s.t("tracked.filter_up_to_date"), &up_to_date.to_string(), Some("✅")))
-        .child(ui::stat_card(&t, &s.t("tracked.filter_all"), &s.tracked_apps.len().to_string(), Some("📱")));
+        .child(ui::stat_card(
+            &t,
+            &s.t("tracked.filter_updates"),
+            &updates.len().to_string(),
+            Some("🔄"),
+        ))
+        .child(ui::stat_card(
+            &t,
+            &s.t("tracked.filter_errors"),
+            &errors.len().to_string(),
+            Some("⚠️"),
+        ))
+        .child(ui::stat_card(
+            &t,
+            &s.t("tracked.filter_up_to_date"),
+            &up_to_date.to_string(),
+            Some("✅"),
+        ))
+        .child(ui::stat_card(
+            &t,
+            &s.t("tracked.filter_all"),
+            &s.tracked_apps.len().to_string(),
+            Some("📱"),
+        ));
     container = container.child(metrics);
-    
+
     container = container.child(ui::divider(&k));
 
     if s.is_busy {
         // Indeterminate progress while the operation's fraction is unknown.
-        container = container.child(
-            ui::modern_card(
-                &t,
-                None,
-                vec![
-                    text(format!(
-                        "{}…",
-                        s.status_message
-                            .clone()
-                            .unwrap_or_else(|| s.t("updates.checking"))
-                    ))
-                    .color(t.text),
-                    ui::progress_bar(&k, None, Some(&s.t("updates.checking"))),
-                ],
-            )
-        );
+        container = container.child(ui::modern_card(
+            &t,
+            None,
+            vec![
+                text(format!(
+                    "{}…",
+                    s.status_message
+                        .clone()
+                        .unwrap_or_else(|| s.t("updates.checking"))
+                ))
+                .color(t.text),
+                ui::progress_bar(&k, None, Some(&s.t("updates.checking"))),
+            ],
+        ));
     }
 
     if updates.is_empty() {

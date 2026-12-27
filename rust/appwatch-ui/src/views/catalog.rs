@@ -143,7 +143,7 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             let cat_ok = s
                 .catalog_category
                 .is_none_or(|c| category_from_key(&e.category) == c);
-            
+
             // Use CatalogSearch for fuzzy matching if query is not empty
             if query.is_empty() {
                 cat_ok
@@ -191,12 +191,32 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .gap(12.0)
         .flex_wrap()
         .items_center()
-        .child(ui::stat_card(&t, &s.t("catalog.title"), &s.catalog_entries.len().to_string(), Some("📚")))
-        .child(ui::stat_card(&t, &s.t("catalog.col_name"), &entries.len().to_string(), Some("👁️")))
-        .child(ui::stat_card(&t, &s.t("catalog.installed"), &installed.to_string(), Some("✅")))
-        .child(ui::stat_card(&t, &s.t("catalog.add_source"), &(s.config.catalog_sources.len() + 2).to_string(), Some("🔗")));
+        .child(ui::stat_card(
+            &t,
+            &s.t("catalog.title"),
+            &s.catalog_entries.len().to_string(),
+            Some("📚"),
+        ))
+        .child(ui::stat_card(
+            &t,
+            &s.t("catalog.col_name"),
+            &entries.len().to_string(),
+            Some("👁️"),
+        ))
+        .child(ui::stat_card(
+            &t,
+            &s.t("catalog.installed"),
+            &installed.to_string(),
+            Some("✅"),
+        ))
+        .child(ui::stat_card(
+            &t,
+            &s.t("catalog.add_source"),
+            &(s.config.catalog_sources.len() + 2).to_string(),
+            Some("🔗"),
+        ));
     container = container.child(metrics);
-    
+
     container = container.child(ui::divider(&k));
 
     // Entries.
@@ -407,10 +427,18 @@ fn catalog_entry(
     // Use ui::badge for consistent styling
     let mut badges = row().gap(6.0).flex_wrap().items_center();
     badges = badges
-        .child(ui::badge(k, &ui::category_label(s, category_from_key(&entry.category)), ui::BadgeVariant::Subtle))
+        .child(ui::badge(
+            k,
+            &ui::category_label(s, category_from_key(&entry.category)),
+            ui::BadgeVariant::Subtle,
+        ))
         .child(ui::badge(k, &source_label, ui::BadgeVariant::Subtle));
     if is_installed {
-        badges = badges.child(ui::badge(k, &s.t("catalog.installed"), ui::BadgeVariant::Success));
+        badges = badges.child(ui::badge(
+            k,
+            &s.t("catalog.installed"),
+            ui::BadgeVariant::Success,
+        ));
     }
 
     let mut actions = row().gap(6.0).flex_wrap().items_center();
@@ -470,7 +498,7 @@ fn catalog_entry(
                     .color(t.text_secondary),
                 ),
         );
-    
+
     let description_text = text(if entry.description.is_empty() {
         "—"
     } else {
@@ -478,10 +506,6 @@ fn catalog_entry(
     })
     .font(rune::tok::type_::BODY)
     .color(t.text_secondary);
-    
-    ui::modern_card(
-        t,
-        None,
-        vec![header, description_text, badges, actions],
-    )
+
+    ui::modern_card(t, None, vec![header, description_text, badges, actions])
 }

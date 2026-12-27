@@ -174,7 +174,12 @@ mod tests {
 
     #[test]
     fn merge_user_overrides_seed() {
-        let seed = vec![entry("yt-dlp", "yt-dlp", "yt-dlp", Some("original description"))];
+        let seed = vec![entry(
+            "yt-dlp",
+            "yt-dlp",
+            "yt-dlp",
+            Some("original description"),
+        )];
         let user = vec![entry(
             "yt-dlp",
             "yt-dlp",
@@ -256,7 +261,10 @@ mod tests {
         // first-occurrence position (seed slot) but winning (remote) content
         assert_eq!(merged[0].description.as_deref(), Some("remote desc"));
         assert_eq!(merged[1].name, "Other");
-        assert_eq!(by_repo.get("owner/app").map(String::as_str), Some("remote:x"));
+        assert_eq!(
+            by_repo.get("owner/app").map(String::as_str),
+            Some("remote:x")
+        );
         assert_eq!(by_repo.get("owner/other").map(String::as_str), Some("seed"));
     }
 

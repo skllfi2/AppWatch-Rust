@@ -267,11 +267,10 @@ impl BackgroundMonitor {
 
             // C# parity: stop when burning the last requests; leave headroom
             // for user-initiated checks.
-            if let Some(remaining) = engine_guard.remaining_requests() {
-                if remaining <= RATE_LIMIT_HEADROOM {
+            if let Some(remaining) = engine_guard.remaining_requests()
+                && remaining <= RATE_LIMIT_HEADROOM {
                     break;
                 }
-            }
 
             let result = engine_guard
                 .check_for_updates(app, &config_guard, arch)
@@ -335,11 +334,10 @@ impl BackgroundMonitor {
         // Best-effort — a winget failure never fails the cycle (C# logs at
         // debug level and continues). winget.exe runs synchronously on the
         // monitor thread, which is dedicated to this loop.
-        if let Some(winget) = winget {
-            if let Ok(pkgs) = winget.get_upgrades_async() {
+        if let Some(winget) = winget
+            && let Ok(pkgs) = winget.get_upgrades_async() {
                 updates_found += pkgs.len();
             }
-        }
 
         // C# parity: the next cycle runs after max(1, check_interval_hours).
         let next_delay =
@@ -511,9 +509,7 @@ mod tests {
         let _rx = monitor.subscribe();
 
         // Start and immediately stop.
-        let start_result = monitor
-            .start(engine, apps, config, arch, None)
-            .await;
+        let start_result = monitor.start(engine, apps, config, arch, None).await;
         assert!(start_result.is_ok());
 
         monitor.stop().await;
@@ -536,5 +532,4 @@ mod tests {
         assert_eq!(app.category, AppCategory::Uncategorized);
         assert_eq!(app.source_origin, AppSourceOrigin::GitHubRelease);
     }
-
 }

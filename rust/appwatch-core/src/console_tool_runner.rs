@@ -196,12 +196,11 @@ impl ConsoleToolRunner {
         let mut path = Self::find_on_path(spec.exe);
 
         // On Windows, try .exe and .cmd extensions if not found
-        if path.is_none() && cfg!(windows) {
-            if !spec.exe.ends_with(".exe") && !spec.exe.ends_with(".cmd") {
+        if path.is_none() && cfg!(windows)
+            && !spec.exe.ends_with(".exe") && !spec.exe.ends_with(".cmd") {
                 path = Self::find_on_path(&format!("{}.exe", spec.exe))
                     .or_else(|| Self::find_on_path(&format!("{}.cmd", spec.exe)));
             }
-        }
 
         let path = match path {
             Some(p) => p,
@@ -429,7 +428,7 @@ mod tests {
     #[tokio::test]
     async fn test_update_tool_missing_runner() {
         let runner = ConsoleToolRunner::new();
-        
+
         // Try to update with a runner that likely doesn't exist
         // Note: Bun might be installed on some systems, so we just check that
         // the result is either a failure or indicates the runner was found

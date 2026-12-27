@@ -14,10 +14,7 @@ fn main() {
     // Give the process its toast identity (AppUserModelID) before any window
     // opens, so rune-notify toasts post under "AppWatch" on Windows and are a
     // no-op elsewhere.
-    let _ = rune_notify::register(&rune_notify::Identity::new(
-        tray::TRAY_APP_ID,
-        "AppWatch",
-    ));
+    let _ = rune_notify::register(&rune_notify::Identity::new(tray::TRAY_APP_ID, "AppWatch"));
 
     // Single instance: a second launch focuses the running instance's window
     // (restoring it if it was closed into the tray) instead of starting a
@@ -98,7 +95,11 @@ fn main() {
     // invisible zombie without a way out.
     #[cfg(windows)]
     {
-        if tray::create_tray(tray_handle, Arc::clone(&tray_slot), Arc::clone(&tray_shared)) {
+        if tray::create_tray(
+            tray_handle,
+            Arc::clone(&tray_slot),
+            Arc::clone(&tray_shared),
+        ) {
             app = app.keep_running();
         }
     }

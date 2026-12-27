@@ -21,7 +21,10 @@ pub type PreflightResult = (bool, Option<String>);
 /// - The path cannot be accessed (metadata query fails)
 pub fn check_disk_space(target_path: &str, required_bytes: u64) -> PreflightResult {
     if target_path.trim().is_empty() {
-        return (false, Some("Cannot determine volume root for path".to_string()));
+        return (
+            false,
+            Some("Cannot determine volume root for path".to_string()),
+        );
     }
 
     let path = Path::new(target_path);

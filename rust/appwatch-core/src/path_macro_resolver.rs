@@ -47,7 +47,11 @@ impl PathMacroResolver {
 
         // Expand %LOCALAPPDATA% macro
         if expanded.to_uppercase().starts_with(LOCALAPPDATA_MACRO) {
-            expanded = format!("{}{}", local_app_data, &expanded[LOCALAPPDATA_MACRO.len()..]);
+            expanded = format!(
+                "{}{}",
+                local_app_data,
+                &expanded[LOCALAPPDATA_MACRO.len()..]
+            );
         }
 
         // Expand %SYSTEMDRIVE% macro
@@ -107,16 +111,16 @@ impl PathMacroResolver {
 
     /// Resolve apps root directory (default or custom).
     fn resolve_apps_root(custom_root: Option<&str>) -> String {
-        if let Some(root) = custom_root {
-            if !root.trim().is_empty() {
+        if let Some(root) = custom_root
+            && !root.trim().is_empty() {
                 return Self::normalize_path(root);
             }
-        }
 
         // Default: %LOCALAPPDATA%\AppWatchData\Apps
         let local_app_data = Self::get_local_app_data();
-        Self::normalize_path(&format!("{}{}AppWatchData{}Apps", 
-            local_app_data, 
+        Self::normalize_path(&format!(
+            "{}{}AppWatchData{}Apps",
+            local_app_data,
             std::path::MAIN_SEPARATOR,
             std::path::MAIN_SEPARATOR
         ))
@@ -131,15 +135,15 @@ impl PathMacroResolver {
 
     /// Get local app data directory.
     fn get_local_app_data() -> String {
-        std::env::var("LOCALAPPDATA")
-            .unwrap_or_else(|_| {
-                let user_profile = Self::get_user_profile();
-                format!("{}{}AppData{}Local", 
-                    user_profile,
-                    std::path::MAIN_SEPARATOR,
-                    std::path::MAIN_SEPARATOR
-                )
-            })
+        std::env::var("LOCALAPPDATA").unwrap_or_else(|_| {
+            let user_profile = Self::get_user_profile();
+            format!(
+                "{}{}AppData{}Local",
+                user_profile,
+                std::path::MAIN_SEPARATOR,
+                std::path::MAIN_SEPARATOR
+            )
+        })
     }
 
     /// Get system drive root.
@@ -160,9 +164,9 @@ impl PathMacroResolver {
         let mut normalized = path.trim().to_string();
 
         // Remove trailing separators
-        while normalized.ends_with(std::path::MAIN_SEPARATOR) 
-            || normalized.ends_with('/') 
-            || normalized.ends_with('\\') 
+        while normalized.ends_with(std::path::MAIN_SEPARATOR)
+            || normalized.ends_with('/')
+            || normalized.ends_with('\\')
         {
             normalized.pop();
         }
@@ -239,7 +243,10 @@ mod tests {
     #[test]
     fn test_expand_empty_path() {
         assert_eq!(PathMacroResolver::expand(None, None), None);
-        assert_eq!(PathMacroResolver::expand(Some(""), None), Some("".to_string()));
+        assert_eq!(
+            PathMacroResolver::expand(Some(""), None),
+            Some("".to_string())
+        );
     }
 
     #[test]
@@ -269,7 +276,10 @@ mod tests {
     #[test]
     fn test_contract_empty_path() {
         assert_eq!(PathMacroResolver::contract(None, None), None);
-        assert_eq!(PathMacroResolver::contract(Some(""), None), Some("".to_string()));
+        assert_eq!(
+            PathMacroResolver::contract(Some(""), None),
+            Some("".to_string())
+        );
     }
 
     #[test]
@@ -291,10 +301,10 @@ mod tests {
         unsafe {
             std::env::set_var("APPWATCH_TEST_VAR", "test_value");
         }
-        
+
         let result = PathMacroResolver::expand_environment_variables("%APPWATCH_TEST_VAR%");
         assert_eq!(result, "test_value");
-        
+
         unsafe {
             std::env::remove_var("APPWATCH_TEST_VAR");
         }

@@ -82,78 +82,48 @@ mod tests {
 
     #[test]
     fn test_has_update_true() {
-        let update = PackageToolUpdate::new(
-            PackageRunnerType::Npm,
-            "test-package",
-            "1.0.0",
-            "2.0.0",
-        );
+        let update =
+            PackageToolUpdate::new(PackageRunnerType::Npm, "test-package", "1.0.0", "2.0.0");
         assert!(update.has_update());
     }
 
     #[test]
     fn test_has_update_false_same_version() {
-        let update = PackageToolUpdate::new(
-            PackageRunnerType::Npm,
-            "test-package",
-            "1.0.0",
-            "1.0.0",
-        );
+        let update =
+            PackageToolUpdate::new(PackageRunnerType::Npm, "test-package", "1.0.0", "1.0.0");
         assert!(!update.has_update());
     }
 
     #[test]
     fn test_has_update_false_empty_available() {
-        let update = PackageToolUpdate::new(
-            PackageRunnerType::Npm,
-            "test-package",
-            "1.0.0",
-            "",
-        );
+        let update = PackageToolUpdate::new(PackageRunnerType::Npm, "test-package", "1.0.0", "");
         assert!(!update.has_update());
     }
 
     #[test]
     fn test_has_update_false_whitespace_available() {
-        let update = PackageToolUpdate::new(
-            PackageRunnerType::Npm,
-            "test-package",
-            "1.0.0",
-            "   ",
-        );
+        let update = PackageToolUpdate::new(PackageRunnerType::Npm, "test-package", "1.0.0", "   ");
         assert!(!update.has_update());
     }
 
     #[test]
     fn test_has_update_case_insensitive() {
-        let update = PackageToolUpdate::new(
-            PackageRunnerType::Npm,
-            "test-package",
-            "1.0.0",
-            "1.0.0",
-        );
+        let update =
+            PackageToolUpdate::new(PackageRunnerType::Npm, "test-package", "1.0.0", "1.0.0");
         assert!(!update.has_update());
     }
 
     #[test]
     fn test_version_diff_with_update() {
-        let update = PackageToolUpdate::new(
-            PackageRunnerType::Npm,
-            "test-package",
-            "1.0.0",
-            "2.0.0",
-        );
+        let update =
+            PackageToolUpdate::new(PackageRunnerType::Npm, "test-package", "1.0.0", "2.0.0");
         assert_eq!(update.version_diff(), "1.0.0 → 2.0.0");
     }
 
     #[test]
     fn test_version_diff_no_update() {
-        let update = PackageToolUpdate::new(
-            PackageRunnerType::Npm,
-            "test-package",
-            "1.0.0",
-            "1.0.0",
-        );
+        let update =
+            PackageToolUpdate::new(PackageRunnerType::Npm, "test-package", "1.0.0", "1.0.0");
         assert_eq!(update.version_diff(), "1.0.0 (up to date)");
     }
 

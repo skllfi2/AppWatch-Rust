@@ -413,7 +413,10 @@ mod tests {
         svc.add_user_source();
 
         let err = svc.remove_source("seed").unwrap_err();
-        assert!(matches!(err, CatalogError::SeedProtected { .. }), "got: {err:?}");
+        assert!(
+            matches!(err, CatalogError::SeedProtected { .. }),
+            "got: {err:?}"
+        );
 
         // User source is removable.
         assert!(svc.remove_source("user").is_ok());
@@ -424,5 +427,4 @@ mod tests {
             "got: {err:?}"
         );
     }
-
 }

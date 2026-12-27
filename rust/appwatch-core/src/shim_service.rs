@@ -15,12 +15,11 @@ impl ShimService {
     ///
     /// Default: `%LOCALAPPDATA%\AppWatchData\shims`
     pub fn shims_directory() -> PathBuf {
-        let local_app_data = std::env::var("LOCALAPPDATA")
-            .unwrap_or_else(|_| {
-                let user_profile = std::env::var("USERPROFILE")
-                    .unwrap_or_else(|_| "C:\\Users\\Default".to_string());
-                format!("{}\\AppData\\Local", user_profile)
-            });
+        let local_app_data = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| {
+            let user_profile =
+                std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users\\Default".to_string());
+            format!("{}\\AppData\\Local", user_profile)
+        });
 
         Path::new(&local_app_data)
             .join("AppWatchData")
@@ -39,17 +38,17 @@ impl ShimService {
     /// # Arguments
     /// * `shim_path` - Path to the .cmd file to create
     /// * `target_exe_path` - Path to the actual executable
-    pub fn write_cmd_shim_file(shim_path: &Path, target_exe_path: &Path) -> Result<(), std::io::Error> {
+    pub fn write_cmd_shim_file(
+        shim_path: &Path,
+        target_exe_path: &Path,
+    ) -> Result<(), std::io::Error> {
         // Ensure parent directory exists
         if let Some(parent) = shim_path.parent() {
             fs::create_dir_all(parent)?;
         }
 
         // Create .cmd script content
-        let script = format!(
-            "@echo off\r\n\"{}\" %*\r\n",
-            target_exe_path.display()
-        );
+        let script = format!("@echo off\r\n\"{}\" %*\r\n", target_exe_path.display());
 
         fs::write(shim_path, script)?;
         Ok(())
@@ -90,18 +89,20 @@ impl ShimService {
     /// `true` if successful or already registered, `false` on error
     #[cfg(windows)]
     pub fn ensure_in_user_path() -> bool {
-        use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
         use winreg::RegKey;
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
 
         let shims_dir = Self::shims_directory();
-        let shims_dir_str = shims_dir.to_string_lossy().trim_end_matches('\\').trim_end_matches('/').to_string();
+        let shims_dir_str = shims_dir
+            .to_string_lossy()
+            .trim_end_matches('\\')
+            .trim_end_matches('/')
+            .to_string();
 
         match RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags("Environment", KEY_WRITE) {
             Ok(key) => {
                 // Read current PATH (without expanding environment variables)
-                let current_path: String = key
-                    .get_value("Path")
-                    .unwrap_or_else(|_| String::new());
+                let current_path: String = key.get_value("Path").unwrap_or_else(|_| String::new());
 
                 // Check if shims directory is already in PATH
                 let segments: Vec<&str> = current_path
@@ -127,10 +128,7 @@ impl ShimService {
                 };
 
                 // Write to registry as REG_EXPAND_SZ
-                match key.set_value("Path", &new_path) {
-                    Ok(_) => true,
-                    Err(_) => false,
-                }
+                key.set_value("Path", &new_path).is_ok()
             }
             Err(_) => false,
         }
@@ -183,14 +181,14 @@ mod tests {
     #[test]
     fn test_create_shim() {
         let temp_dir = TempDir::new().unwrap();
-        
+
         // Note: This test will use the real shims directory
         // In a real scenario, you might want to mock this
         let target_exe = temp_dir.path().join("test-tool.exe");
         fs::write(&target_exe, b"dummy").unwrap();
 
         let result = ShimService::create_shim("test-tool", &target_exe);
-        
+
         // Should succeed (directory will be created)
         assert!(result.is_ok());
         let shim_path = result.unwrap();

@@ -40,14 +40,8 @@ pub fn button(label: impl Into<String>, variant: ButtonVariant, _k: &Kit) -> But
     Button::new(label).variant(variant)
 }
 
-
-
 /// Modern card component with optional header and actions.
-pub fn modern_card(
-    t: &rune::tok::Theme,
-    title: Option<&str>,
-    children: Vec<El>,
-) -> El {
+pub fn modern_card(t: &rune::tok::Theme, title: Option<&str>, children: Vec<El>) -> El {
     let mut card = col()
         .w_full()
         .padding(16.0)
@@ -55,19 +49,15 @@ pub fn modern_card(
         .fill(t.card)
         .border(1.0, t.card_border)
         .radius(12.0);
-    
+
     if let Some(title_text) = title {
-        card = card.child(
-            text(title_text)
-                .font(CARD_TITLE)
-                .color(t.text)
-        );
+        card = card.child(text(title_text).font(CARD_TITLE).color(t.text));
     }
-    
+
     for child in children {
         card = card.child(child);
     }
-    
+
     card
 }
 
@@ -100,12 +90,7 @@ pub fn divider(k: &Kit) -> El {
 }
 
 /// Stat card for displaying metrics.
-pub fn stat_card(
-    t: &rune::tok::Theme,
-    label: &str,
-    value: &str,
-    icon: Option<&str>,
-) -> El {
+pub fn stat_card(t: &rune::tok::Theme, label: &str, value: &str, icon: Option<&str>) -> El {
     col()
         .w_full()
         .padding(12.0)
@@ -122,17 +107,9 @@ pub fn stat_card(
                         .font(CARD_TITLE)
                         .color(t.text_secondary),
                 )
-                .child(
-                    text(label)
-                        .font(CAPTION)
-                        .color(t.text_secondary),
-                ),
+                .child(text(label).font(CAPTION).color(t.text_secondary)),
         )
-        .child(
-            text(value)
-                .font(PAGE_TITLE)
-                .color(t.text),
-        )
+        .child(text(value).font(PAGE_TITLE).color(t.text))
 }
 
 /// Page header: title and subtitle.
@@ -301,7 +278,9 @@ pub fn caption(t: &rune::tok::Theme, s: String) -> El {
 
 /// Small pill showing a metric / count — a subtle `rune_kit::Badge`.
 pub fn metric_chip(k: &Kit, label: String) -> El {
-    KitBadge::new(label).variant(KitBadgeVariant::Subtle).build(k)
+    KitBadge::new(label)
+        .variant(KitBadgeVariant::Subtle)
+        .build(k)
 }
 
 /// A horizontal row of buttons/spacers.

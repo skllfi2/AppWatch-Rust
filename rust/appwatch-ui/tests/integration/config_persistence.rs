@@ -123,9 +123,16 @@ fn app_config_defaults_have_schema_version_2() {
 
 #[test]
 fn tracked_app_defaults_have_safe_strategy() {
-    let app = TrackedApp::new("TestApp".to_string(), "owner".to_string(), "repo".to_string());
+    let app = TrackedApp::new(
+        "TestApp".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     assert_eq!(app.strategy, UpdateStrategy::Auto);
-    assert_eq!(app.update_kind, appwatch_core::models::UpdateKind::PortableZip);
+    assert_eq!(
+        app.update_kind,
+        appwatch_core::models::UpdateKind::PortableZip
+    );
     assert!(app.ignore_prereleases);
 }
 
@@ -149,7 +156,8 @@ fn config_save_load_roundtrip_with_tracked_apps() {
     let json = serde_json::to_string_pretty(&config).unwrap();
     fs::write(&paths.config_file, &json).unwrap();
 
-    let loaded: AppConfig = serde_json::from_str(&fs::read_to_string(&paths.config_file).unwrap()).unwrap();
+    let loaded: AppConfig =
+        serde_json::from_str(&fs::read_to_string(&paths.config_file).unwrap()).unwrap();
     assert_eq!(loaded.tracked_apps.len(), 1);
     assert_eq!(loaded.tracked_apps[0].name, "PersistedApp");
     assert!(loaded.auto_apply_updates);
@@ -163,7 +171,11 @@ fn app_config_auto_apply_defaults_false() {
 
 #[test]
 fn tracked_app_defaults_enabled_and_consent_off() {
-    let app = TrackedApp::new("TestApp".to_string(), "owner".to_string(), "repo".to_string());
+    let app = TrackedApp::new(
+        "TestApp".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     assert!(app.enabled);
     assert!(!app.auto_apply_consent);
     assert!(app.ignore_prereleases);
@@ -189,12 +201,20 @@ fn app_config_theme_default_is_system() {
 
 #[test]
 fn tracked_app_defaults_auto_detect_version() {
-    let app = TrackedApp::new("TestApp".to_string(), "owner".to_string(), "repo".to_string());
+    let app = TrackedApp::new(
+        "TestApp".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     assert!(app.auto_detect_version);
 }
 
 #[test]
 fn tracked_app_defaults_launch_after_update_false() {
-    let app = TrackedApp::new("TestApp".to_string(), "owner".to_string(), "repo".to_string());
+    let app = TrackedApp::new(
+        "TestApp".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     assert!(!app.launch_after_update);
 }

@@ -9,7 +9,7 @@ use std::os::windows::ffi::OsStrExt;
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    FindWindowW, SW_RESTORE, SetForegroundWindow, ShowWindow,
 };
 use windows::core::PCWSTR;
 
@@ -29,8 +29,7 @@ pub fn focus_window_by_title(title: &str) -> bool {
 
     // FindWindowW matches the top-level window text; the Rune window title is
     // the `AppSpec` title (see `appwatch_ui::tray::APP_WINDOW_TITLE`).
-    let hwnd =
-        unsafe { FindWindowW(PCWSTR::null(), PCWSTR::from_raw(title_w.as_ptr())) };
+    let hwnd = unsafe { FindWindowW(PCWSTR::null(), PCWSTR::from_raw(title_w.as_ptr())) };
     let Ok(hwnd) = hwnd else {
         return false;
     };

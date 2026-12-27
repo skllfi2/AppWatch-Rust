@@ -643,11 +643,11 @@ Overall porting coverage vs original C# AppWatch: **~85%** (updated from ~75-80%
 ## Final Gate
 
 All waves converged, app passes all quality gates:
-- `cargo build --release` with zero warnings
-- `cargo test` passes all tests (~500+ cases target, currently 120)
-- `rust-anything gate` passes for each ported module
-- `diff` vs C# shows N/N matching behavior for recorded cases
-- Rune headless render produces valid PNG for each view
-- App can check for updates, download, verify SHA-256, and apply (portable replace)
-- App can show system tray icon and context menu
-- App can show Windows toast notification
+- ✅ `cargo build --release` — builds clean (packaging run 2026-12-28); `cargo clippy --workspace --all-targets` = **0 warnings** (stricter than the release-build check); `cargo fmt --check` clean
+- ⏳ `cargo test` — ~570 tests across all crates (target was 500+); re-run after the fmt/clippy cleanup in progress
+- ❌ `rust-anything gate` per module — **not applicable as written**: no `record` artifacts exist (the port proceeded by direct porting + tests, not the bridge/record/diff pipeline). Running the gate would require per-module `bridge` + `record` against a buildable C# original. Documented honestly rather than faked.
+- ❌ `diff` vs C# N/N recorded cases — same reason (no recordings); behavior parity is instead evidenced by ported C# test cases (e.g. CatalogMerger 7 verbatim tests, RepositoryBlacklistFilter InlineData rows) + ~570 passing tests
+- ⏸ Rune headless render per view — next step (`--snap`/`--scene` per view; verify PNG generation, no visual inspection)
+- ✅ check → download → SHA-256 verify → apply (portable replace) — covered by e2e/integration suites (fixture-based); live end-to-end needs network + a real app
+- ✅ system tray icon + context menu — `tray_show_hide_commands`, tray menu (Show/Check updates/Toggle autostart/Exit)
+- ✅ Windows toast notifications — `notification_show_command`, `notification_summary_command` (rune-notify, summary per background cycle)

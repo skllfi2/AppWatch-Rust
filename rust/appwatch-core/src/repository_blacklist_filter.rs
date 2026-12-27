@@ -126,7 +126,11 @@ mod tests {
             "cool-tool",
             Some(&custom)
         ));
-        assert!(!is_blacklisted(Some("user"), "production-app", Some(&custom)));
+        assert!(!is_blacklisted(
+            Some("user"),
+            "production-app",
+            Some(&custom)
+        ));
     }
 
     // ── Additional coverage ────────────────────────────────────────────
@@ -154,14 +158,22 @@ mod tests {
     #[test]
     fn whitespace_patterns_are_skipped() {
         let custom: Vec<String> = ["", "   "].iter().map(|s| s.to_string()).collect();
-        assert!(!is_blacklisted(Some("user"), "production-app", Some(&custom)));
+        assert!(!is_blacklisted(
+            Some("user"),
+            "production-app",
+            Some(&custom)
+        ));
     }
 
     #[test]
     fn invalid_custom_regex_is_skipped_not_fatal() {
         let custom: Vec<String> = ["[unclosed"].iter().map(|s| s.to_string()).collect();
         // Invalid pattern is skipped; valid default patterns still apply.
-        assert!(!is_blacklisted(Some("user"), "production-app", Some(&custom)));
+        assert!(!is_blacklisted(
+            Some("user"),
+            "production-app",
+            Some(&custom)
+        ));
         assert!(is_blacklisted(Some("user"), "docs", Some(&custom)));
     }
 
@@ -169,7 +181,11 @@ mod tests {
     fn full_name_wildcard_matches_owner_prefix() {
         // "experimental/*" must match via the owner/repo full name, not the repo name.
         let custom: Vec<String> = ["experimental/*"].iter().map(|s| s.to_string()).collect();
-        assert!(is_blacklisted(Some("experimental"), "cool-tool", Some(&custom)));
+        assert!(is_blacklisted(
+            Some("experimental"),
+            "cool-tool",
+            Some(&custom)
+        ));
         assert!(!is_blacklisted(Some("stable"), "cool-tool", Some(&custom)));
     }
 }

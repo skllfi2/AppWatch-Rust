@@ -61,11 +61,7 @@ mod tests {
 
     #[test]
     fn newest_first_orders_by_time_desc() {
-        let entries = vec![
-            entry("old", 1000),
-            entry("new", 2000),
-            entry("mid", 1500),
-        ];
+        let entries = vec![entry("old", 1000), entry("new", 2000), entry("mid", 1500)];
         let result = newest_first(&entries);
         assert_eq!(result.len(), 3);
         assert_eq!(result[0].label, "new");
@@ -75,11 +71,7 @@ mod tests {
 
     #[test]
     fn newest_first_breaks_ties_by_label_desc() {
-        let entries = vec![
-            entry("a", 1000),
-            entry("b", 1000),
-            entry("c", 1000),
-        ];
+        let entries = vec![entry("a", 1000), entry("b", 1000), entry("c", 1000)];
         let result = newest_first(&entries);
         assert_eq!(result[0].label, "c");
         assert_eq!(result[1].label, "b");
@@ -97,11 +89,7 @@ mod tests {
 
     #[test]
     fn pick_prune_targets_keeps_n() {
-        let entries = vec![
-            entry("v1", 1000),
-            entry("v2", 2000),
-            entry("v3", 3000),
-        ];
+        let entries = vec![entry("v1", 1000), entry("v2", 2000), entry("v3", 3000)];
         let targets = pick_prune_targets(&entries, 1);
         assert_eq!(targets.len(), 2);
         assert!(targets.iter().any(|e| e.label == "v1"));

@@ -277,7 +277,10 @@ mod tests {
         assert_eq!(upgrades.len(), 1);
         assert_eq!(upgrades[0].package_id, "Yandex.Browser");
         assert_eq!(upgrades[0].current_version, Some("26.11.3.960".to_string()));
-        assert_eq!(upgrades[0].available_version, Some("26.12.1.2556".to_string()));
+        assert_eq!(
+            upgrades[0].available_version,
+            Some("26.12.1.2556".to_string())
+        );
     }
 
     #[test]

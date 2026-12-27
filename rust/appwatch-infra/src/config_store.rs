@@ -254,8 +254,16 @@ mod tests {
     #[tokio::test]
     async fn deduplicate_no_dupes() {
         let mut config = AppConfig::default();
-        config.tracked_apps.push(TrackedApp::new("App1".to_string(), "o1".to_string(), "r1".to_string()));
-        config.tracked_apps.push(TrackedApp::new("App2".to_string(), "o2".to_string(), "r2".to_string()));
+        config.tracked_apps.push(TrackedApp::new(
+            "App1".to_string(),
+            "o1".to_string(),
+            "r1".to_string(),
+        ));
+        config.tracked_apps.push(TrackedApp::new(
+            "App2".to_string(),
+            "o2".to_string(),
+            "r2".to_string(),
+        ));
         let removed = JsonConfigStore::deduplicate_tracked_apps(&mut config);
         assert_eq!(removed, 0);
         assert_eq!(config.tracked_apps.len(), 2);

@@ -229,12 +229,11 @@ impl UpdateEngine {
 
         let releases = if app.update_kind == appwatch_core::models::UpdateKind::FeedOrWeb {
             // Use FeedWebReleaseClient for FeedOrWeb apps
-            let url = app
-                .feed_or_web_url
-                .as_ref()
-                .ok_or_else(|| UpdateEngineError::NoUpdateAvailable {
+            let url = app.feed_or_web_url.as_ref().ok_or_else(|| {
+                UpdateEngineError::NoUpdateAvailable {
                     app_name: app.name.clone(),
-                })?;
+                }
+            })?;
 
             let custom_regex = app.web_version_regex.as_deref();
             let download_template = app.download_url_template.as_deref();
@@ -1053,16 +1052,14 @@ mod tests {
             .check_for_updates(&app, &make_test_config(), SystemArchitecture::X86_64)
             .await;
 
-        match result {
-            Ok(r) => {
-                let detail = r.detail.unwrap_or_default();
-                assert!(
-                    !detail.contains("blacklist"),
-                    "FeedOrWeb must not be blacklist-blocked: {detail}"
-                );
-            }
-            Err(_) => {} // GitHub/feed fetch failure — blacklist check passed
+        if let Ok(r) = result {
+            let detail = r.detail.unwrap_or_default();
+            assert!(
+                !detail.contains("blacklist"),
+                "FeedOrWeb must not be blacklist-blocked: {detail}"
+            );
         }
+        // Err(_) — GitHub/feed fetch failure: the blacklist check passed
     }
 
     #[test]

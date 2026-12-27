@@ -113,7 +113,10 @@ mod tests {
 
     #[test]
     fn personalize_key_is_correct() {
-        assert_eq!(PERSONALIZE_KEY, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
+        assert_eq!(
+            PERSONALIZE_KEY,
+            "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+        );
     }
 
     #[test]

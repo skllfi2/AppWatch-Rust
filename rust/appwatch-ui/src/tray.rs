@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use rune::{AppHandle, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 use crate::localization::Language;
-use crate::{AppState, HostCommand, EN_JSON, RU_JSON};
+use crate::{AppState, EN_JSON, HostCommand, RU_JSON};
 
 /// Stable app id for the tray icon and the toast identity (`rune-notify`).
 pub const TRAY_APP_ID: &str = "com.appwatch.desktop";

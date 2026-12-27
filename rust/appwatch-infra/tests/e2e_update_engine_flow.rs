@@ -46,7 +46,8 @@ fn create_test_zip(path: &std::path::Path, version: &str) {
     zip.start_file("version.txt", options).unwrap();
     zip.write_all(version.as_bytes()).unwrap();
     zip.start_file("app.exe", options).unwrap();
-    zip.write_all(b"MZ\x00\x00\x00\x00\x04\x00\x00\x00").unwrap(); // Minimal PE header
+    zip.write_all(b"MZ\x00\x00\x00\x00\x04\x00\x00\x00")
+        .unwrap(); // Minimal PE header
     zip.finish().unwrap();
 }
 
@@ -136,7 +137,10 @@ async fn e2e_health_check_failure_rolls_back_to_previous_version() {
     assert!(result.is_err());
     let err = result.unwrap_err();
     assert!(
-        matches!(err, appwatch_infra::update_engine::UpdateEngineError::HealthCheckFailed { .. }),
+        matches!(
+            err,
+            appwatch_infra::update_engine::UpdateEngineError::HealthCheckFailed { .. }
+        ),
         "Expected HealthCheckFailed, got: {:?}",
         err
     );
@@ -173,13 +177,7 @@ async fn e2e_version_store_archives_previous_version() {
 
     // Apply update
     let result = engine
-        .apply_update(
-            &mut app,
-            &zip_path,
-            &install_dir,
-            "2.0.0",
-            || true,
-        )
+        .apply_update(&mut app, &zip_path, &install_dir, "2.0.0", || true)
         .await;
 
     assert!(result.is_ok());
@@ -187,7 +185,10 @@ async fn e2e_version_store_archives_previous_version() {
     // Verify version was archived in version store (using separate instance)
     let versions = version_store.list("TestApp").await.unwrap();
     assert!(!versions.is_empty(), "Version should be archived");
-    assert_eq!(versions[0].version, "1.0.0", "Archived version should be 1.0.0");
+    assert_eq!(
+        versions[0].version, "1.0.0",
+        "Archived version should be 1.0.0"
+    );
 }
 
 #[tokio::test]

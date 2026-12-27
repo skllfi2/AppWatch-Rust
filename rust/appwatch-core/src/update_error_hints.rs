@@ -35,7 +35,9 @@ pub fn digest_mismatch_hint(expected: &str, actual: &str) -> String {
 /// Generate a user-friendly hint for an installer trust failure.
 pub fn installer_trust_hint(reason: &str, allow_unsigned: bool) -> String {
     if allow_unsigned {
-        return format!("Installer trust check failed ({reason}), but unsigned installers are allowed for this app.");
+        return format!(
+            "Installer trust check failed ({reason}), but unsigned installers are allowed for this app."
+        );
     }
     format!(
         "Installer trust check failed: {reason}. The installer will not be launched unless it is signed by a trusted certificate."

@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn config_off_app_on_returns_false() {
         let cfg = make_config(); // auto_apply_updates = false
-        let app = make_app();    // enabled = true, consent = true
+        let app = make_app(); // enabled = true, consent = true
         assert!(!should_auto_apply(&cfg, &app));
     }
 }

@@ -105,7 +105,11 @@ fn dispatch_stop_update_all() {
 #[test]
 fn updates_view_error_status_filtered() {
     let mut s = empty_state();
-    let mut app = TrackedApp::new("Error App".to_string(), "owner".to_string(), "repo".to_string());
+    let mut app = TrackedApp::new(
+        "Error App".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     app.last_check_status = Some(UpdateStatus::Error);
     app.current_version = Some("1.0.0".to_string());
     s.tracked_apps.push(app);
@@ -121,15 +125,15 @@ fn updates_view_error_status_filtered() {
 #[test]
 fn updates_view_disabled_status_filtered() {
     let mut s = empty_state();
-    let mut app = TrackedApp::new("Disabled App".to_string(), "owner".to_string(), "repo".to_string());
+    let mut app = TrackedApp::new(
+        "Disabled App".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     app.enabled = false;
     app.last_check_status = Some(UpdateStatus::Disabled);
     s.tracked_apps.push(app);
-    let disabled: Vec<_> = s
-        .tracked_apps
-        .iter()
-        .filter(|a| !a.enabled)
-        .collect();
+    let disabled: Vec<_> = s.tracked_apps.iter().filter(|a| !a.enabled).collect();
     assert_eq!(disabled.len(), 1);
     assert_eq!(disabled[0].name, "Disabled App");
 }
@@ -137,7 +141,11 @@ fn updates_view_disabled_status_filtered() {
 #[test]
 fn updates_view_pinned_status_filtered() {
     let mut s = empty_state();
-    let mut app = TrackedApp::new("Pinned App".to_string(), "owner".to_string(), "repo".to_string());
+    let mut app = TrackedApp::new(
+        "Pinned App".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     app.last_check_status = Some(UpdateStatus::Pinned);
     app.pinned_version = Some("1.0.0".to_string());
     s.tracked_apps.push(app);
@@ -171,19 +179,39 @@ fn updates_view_mixed_statuses() {
     s.tracked_apps.push(tracked_app_available("App One"));
     s.tracked_apps.push(tracked_app_uptodate("App Two"));
 
-    let mut error_app = TrackedApp::new("Error App".to_string(), "owner".to_string(), "repo".to_string());
+    let mut error_app = TrackedApp::new(
+        "Error App".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     error_app.last_check_status = Some(UpdateStatus::Error);
     error_app.current_version = Some("0.9.0".to_string());
     s.tracked_apps.push(error_app);
 
-    let mut disabled_app = TrackedApp::new("Disabled App".to_string(), "owner".to_string(), "repo".to_string());
+    let mut disabled_app = TrackedApp::new(
+        "Disabled App".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     disabled_app.enabled = false;
     disabled_app.last_check_status = Some(UpdateStatus::Disabled);
     s.tracked_apps.push(disabled_app);
 
-    let available = s.tracked_apps.iter().filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpdateAvailable))).count();
-    let uptodate = s.tracked_apps.iter().filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpToDate))).count();
-    let errors = s.tracked_apps.iter().filter(|a| matches!(a.last_check_status, Some(UpdateStatus::Error))).count();
+    let available = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpdateAvailable)))
+        .count();
+    let uptodate = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::UpToDate)))
+        .count();
+    let errors = s
+        .tracked_apps
+        .iter()
+        .filter(|a| matches!(a.last_check_status, Some(UpdateStatus::Error)))
+        .count();
     let disabled = s.tracked_apps.iter().filter(|a| !a.enabled).count();
 
     assert_eq!(available, 1);
@@ -196,7 +224,11 @@ fn updates_view_mixed_statuses() {
 #[test]
 fn updates_view_no_matching_asset_filtered() {
     let mut s = empty_state();
-    let mut app = TrackedApp::new("NoAsset App".to_string(), "owner".to_string(), "repo".to_string());
+    let mut app = TrackedApp::new(
+        "NoAsset App".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    );
     app.last_check_status = Some(UpdateStatus::NoMatchingAsset);
     s.tracked_apps.push(app);
     let no_asset: Vec<_> = s
@@ -223,7 +255,8 @@ fn updates_view_all_statuses_present() {
     pinned_app.pinned_version = Some("1.0.0".to_string());
     s.tracked_apps.push(pinned_app);
 
-    let mut disabled_app = TrackedApp::new("Disabled".to_string(), "o".to_string(), "r".to_string());
+    let mut disabled_app =
+        TrackedApp::new("Disabled".to_string(), "o".to_string(), "r".to_string());
     disabled_app.enabled = false;
     disabled_app.last_check_status = Some(UpdateStatus::Disabled);
     s.tracked_apps.push(disabled_app);

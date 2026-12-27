@@ -12,7 +12,11 @@ use appwatch_core::version_parser::is_newer;
 
 /// Helper to create a test app with safe defaults.
 fn test_app() -> TrackedApp {
-    TrackedApp::new("TestApp".to_string(), "owner".to_string(), "repo".to_string())
+    TrackedApp::new(
+        "TestApp".to_string(),
+        "owner".to_string(),
+        "repo".to_string(),
+    )
 }
 
 /// Helper to create a release with assets.
@@ -32,7 +36,9 @@ fn test_asset(name: &str) -> ReleaseAsset {
         name: name.to_string(),
         download_url: format!("https://example.com/{name}"),
         size: 1024,
-        digest_sha256: Some("a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2".to_string()),
+        digest_sha256: Some(
+            "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2".to_string(),
+        ),
     }
 }
 

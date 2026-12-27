@@ -16,7 +16,7 @@ fn card(s: &AppState, t: &rune::tok::Theme, title_key: &str, desc: &str, childre
         text(desc).font(ui::CAPTION).color(t.text_secondary),
     ];
     header_children.extend(children);
-    
+
     ui::modern_card(t, None, header_children)
 }
 
@@ -346,8 +346,12 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s.t("settings.pat_set_placeholder")
     };
     let pat_children = vec![
-        row().w_full().gap(8.0).flex_wrap().items_center().child(
-            ui::badge(
+        row()
+            .w_full()
+            .gap(8.0)
+            .flex_wrap()
+            .items_center()
+            .child(ui::badge(
                 &k,
                 &pat_status_text,
                 if pat_is_set {
@@ -355,8 +359,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 } else {
                     ui::BadgeVariant::Warning
                 },
-            )
-        ),
+            )),
         text_input(&s.pat_input, rune::tok::type_::BODY)
             .key("github-pat-input")
             .label(s.t("settings.pat_input"))

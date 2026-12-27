@@ -285,7 +285,11 @@ fn app_detail_card(
                         .font(ui::CAPTION)
                         .color(t.text_secondary),
                 )
-                .child(ui::badge(k, &status_text(s, status), ui::status_badge_variant(status))),
+                .child(ui::badge(
+                    k,
+                    &status_text(s, status),
+                    ui::status_badge_variant(status),
+                )),
         )
         .child(actions)
         .child(toggles);

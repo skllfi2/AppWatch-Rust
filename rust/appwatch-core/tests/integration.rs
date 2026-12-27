@@ -68,7 +68,8 @@ fn e2e_quarantine_blocks_fresh_release() {
         published_at: chrono::Utc::now() - chrono::Duration::minutes(30),
         assets: vec![ReleaseAsset {
             name: "test-1.0.1.zip".to_string(),
-            download_url: "https://github.com/o/r/releases/download/1.0.1/test-1.0.1.zip".to_string(),
+            download_url: "https://github.com/o/r/releases/download/1.0.1/test-1.0.1.zip"
+                .to_string(),
             size: 1000,
             digest_sha256: None,
         }],
@@ -94,7 +95,8 @@ fn e2e_pinned_version_blocks_update() {
         published_at: chrono::Utc::now() - chrono::Duration::hours(24),
         assets: vec![ReleaseAsset {
             name: "test-2.0.0.zip".to_string(),
-            download_url: "https://github.com/o/r/releases/download/2.0.0/test-2.0.0.zip".to_string(),
+            download_url: "https://github.com/o/r/releases/download/2.0.0/test-2.0.0.zip"
+                .to_string(),
             size: 1000,
             digest_sha256: None,
         }],
@@ -117,7 +119,8 @@ fn e2e_disabled_app_no_update() {
         published_at: chrono::Utc::now() - chrono::Duration::hours(24),
         assets: vec![ReleaseAsset {
             name: "test-2.0.0.zip".to_string(),
-            download_url: "https://github.com/o/r/releases/download/2.0.0/test-2.0.0.zip".to_string(),
+            download_url: "https://github.com/o/r/releases/download/2.0.0/test-2.0.0.zip"
+                .to_string(),
             size: 1000,
             digest_sha256: None,
         }],
@@ -139,7 +142,8 @@ fn e2e_no_matching_asset() {
         published_at: chrono::Utc::now() - chrono::Duration::hours(24),
         assets: vec![ReleaseAsset {
             name: "test-2.0.0-macos.dmg".to_string(),
-            download_url: "https://github.com/o/r/releases/download/2.0.0/test-2.0.0-macos.dmg".to_string(),
+            download_url: "https://github.com/o/r/releases/download/2.0.0/test-2.0.0-macos.dmg"
+                .to_string(),
             size: 1000,
             digest_sha256: None,
         }],
@@ -163,7 +167,9 @@ fn e2e_auto_apply_requires_global_flag() {
     assert!(!should_auto_apply(&config, &app));
 
     // With global flag on, consent on, app enabled -> should auto apply
-    let mut config2 = AppConfig::default();
-    config2.auto_apply_updates = true;
+    let config2 = AppConfig {
+        auto_apply_updates: true,
+        ..Default::default()
+    };
     assert!(should_auto_apply(&config2, &app));
 }
