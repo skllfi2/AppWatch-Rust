@@ -1490,41 +1490,42 @@ impl AppState {
                                     appwatch_infra::background_monitor::MonitorEvent::CheckCompleted {
                                         app_name,
                                         result,
-                                    } => Some(format!("background: {app_name}: {result:?}")),
+                                    } => format!("background: {app_name}: {result:?}"),
                                     appwatch_infra::background_monitor::MonitorEvent::ErrorOccurred {
                                         app_name,
                                         error,
-                                    } => Some(format!("background {app_name}: {error}")),
-                                    appwatch_infra::background_monitor::MonitorEvent::NoUpdatesFound => {
-                                        None
-                                    }
+                                    } => format!("background {app_name}: {error}"),
+                                    appwatch_infra::background_monitor::MonitorEvent::CycleCompleted {
+                                        updates_found,
+                                    } => format!(
+                                        "background check finished: {updates_found} update(s) available"
+                                    ),
                                 };
-                                // Toast when a background check found an update
-                                // (gated by the user's toast setting below).
-                                // The monitor only emits CheckCompleted for apps
-                                // whose status is UpdateAvailable, so every
-                                // CheckCompleted event means "update found".
-                                let toast_app = match &ev {
-                                    appwatch_infra::background_monitor::MonitorEvent::CheckCompleted {
-                                        app_name,
-                                        ..
-                                    } => Some(app_name.clone()),
-                                    _ => None,
+                                // C# parity: one summary toast per cycle
+                                // (IToastService.ShowSummary), not per app —
+                                // gated by the user's toast setting.
+                                let cycle_updates = match &ev {
+                                    appwatch_infra::background_monitor::MonitorEvent::CycleCompleted {
+                                        updates_found,
+                                    } => *updates_found,
+                                    _ => 0,
                                 };
                                 let h = handle.clone();
                                 h.update(move |s, _| {
                                     s.monitor_events = s.monitor_events.saturating_add(1);
-                                    if let Some(msg) = message {
-                                        s.status_message = Some(msg);
-                                    }
-                                    if let Some(app_name) = toast_app
-                                        && s.config.toast_notifications_enabled
-                                    {
-                                        let title = s.t("notification.title");
+                                    s.status_message = Some(message);
+                                    if cycle_updates > 0 && s.config.toast_notifications_enabled {
+                                        let title = s.t("notification.summary_title");
                                         let body = s
-                                            .t("notification.update_available")
-                                            .replace("{app}", &app_name);
+                                            .t("notification.summary_body")
+                                            .replace("{count}", &cycle_updates.to_string());
                                         post_toast(&title, &body);
+                                        #[cfg(windows)]
+                                        if let Some(sound) = s.services.sound.as_ref() {
+                                            let _ = sound
+                                                .lock()
+                                                .map(|snd| snd.play_notification());
+                                        }
                                     }
                                 });
                             }
@@ -3714,12 +3715,12 @@ impl AppState {
                 CommandResult::Ok
             }
             HostCommand::NotificationSummary { count } => {
-                let title = self.t("notification.title");
-                let body = if count == 1 {
-                    "1 update available".to_string()
-                } else {
-                    format!("{count} updates available")
-                };
+                // C# ToastService.ShowSummary parity: localized summary title
+                // + body (was hardcoded English).
+                let title = self.t("notification.summary_title");
+                let body = self
+                    .t("notification.summary_body")
+                    .replace("{count}", &count.to_string());
                 post_toast(&title, &body);
                 self.status_message = Some(format!("{count} update(s) available"));
                 CommandResult::Ok

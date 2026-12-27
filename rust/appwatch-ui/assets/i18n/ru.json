@@ -239,6 +239,8 @@
   "nav.winget": "WinGet",
   "nav.winget_tooltip": "Обновления пакетов WinGet",
   "notification.error": "Ошибка AppWatch: {message}",
+  "notification.summary_body": "Приложений с обновлениями: {count}",
+  "notification.summary_title": "Доступны обновления",
   "notification.test_desc": "Отправить тестовое toast-уведомление",
   "notification.title": "AppWatch",
   "notification.update_applied": "Обновление применено для {app}: {version}",

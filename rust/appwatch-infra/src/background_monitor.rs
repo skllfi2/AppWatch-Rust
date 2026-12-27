@@ -32,8 +32,10 @@ pub enum MonitorEvent {
         app_name: String,
         result: ApplyResult,
     },
-    /// No updates found for any app.
-    NoUpdatesFound,
+    /// A check cycle finished; `updates_found` counts apps with available
+    /// updates. The UI batches this into a single summary toast per cycle
+    /// (C# `IToastService.ShowSummary` parity — no per-app toasts).
+    CycleCompleted { updates_found: usize },
     /// An error occurred during a check cycle.
     ErrorOccurred { app_name: String, error: String },
 }
@@ -151,7 +153,7 @@ impl BackgroundMonitor {
     ///   the window, keeping headroom for user-initiated checks
     /// - record each verdict via `BackgroundCheckOrder::record_outcome` so the
     ///   next cycle's priority and error backoff evolve
-    /// - emit `NoUpdatesFound` only when the cycle actually found nothing
+    /// - emit `CycleCompleted` with the found count for the summary toast
     async fn run_check_cycle(
         engine: &Arc<tokio::sync::Mutex<UpdateEngine>>,
         apps: &Arc<tokio::sync::Mutex<Vec<TrackedApp>>>,
@@ -257,9 +259,7 @@ impl BackgroundMonitor {
             }
         }
 
-        if updates_found == 0 {
-            let _ = event_tx.send(MonitorEvent::NoUpdatesFound);
-        }
+        let _ = event_tx.send(MonitorEvent::CycleCompleted { updates_found });
     }
 }
 
@@ -315,7 +315,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn empty_cycle_emits_no_updates_found() {
+    async fn empty_cycle_emits_cycle_completed() {
         let root = TempDir::new().unwrap();
         let config = Arc::new(RwLock::new(AppConfig::default()));
         let engine: Arc<tokio::sync::Mutex<UpdateEngine>> =
@@ -336,14 +336,13 @@ mod tests {
             .await
             .unwrap();
 
-        // The initial cycle with no apps must emit NoUpdatesFound promptly
-        // (no network calls — the app list is empty). Previously the event
-        // was emitted unconditionally, even after updates were found.
+        // The initial cycle with no apps must emit CycleCompleted{0} promptly
+        // (no network calls — the app list is empty).
         let ev = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await
             .expect("cycle event timed out")
             .expect("receiver error");
-        assert!(matches!(ev, MonitorEvent::NoUpdatesFound));
+        assert!(matches!(ev, MonitorEvent::CycleCompleted { updates_found: 0 }));
 
         monitor.stop().await;
     }
