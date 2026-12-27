@@ -6,22 +6,25 @@ Each task is atomic, testable, and maps to a spec-kit unit.
 
 Status markers: `[x]` done, `[~]` partial/in progress, `[ ]` not started.
 
-## Current status (2026-12-27)
+## Current status (2026-12-27, вечер)
 
-Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-30%).
+Overall porting coverage vs original C# AppWatch: **~85%** (updated from ~75-80%).
 
-**Domain Core (appwatch-core): ~98% parity** — all critical and important modules implemented:
-- ✅ T-001 through T-012: Core models, decision engine, policy, gate, trust policy, parsers
-- ✅ T-049 through T-055: AppPaths, Preflight, UpdateHealthCheck, UpdateErrorHints, RepositoryBlacklistFilter, VersionArchive, PathMacroResolver
-- ✅ **NEW**: FeedWebReleaseClient, CatalogSearch, BackgroundCheckOrder, ShimService, SystemAdoptionScanner, ConsoleToolRunner, PackageToolUpdate
+**Closed this session (16 commits):**
+- ✅ T-016 WingetService — real HRESULT exit codes (were fabricated 1-5), C# parity retries (transient 3s / `--location` via registry lookup)
+- ✅ T-018 CatalogService — CatalogMerger parity (trait-based, 7 C# tests verbatim) + override semantics + seed protection
+- ✅ T-037 BackgroundMonitor — full C# cycle semantics: record_outcome, rate-limit headroom, CycleCompleted + summary toast, consent-gated auto-apply, winget scan, schedule persistence (C12)
+- ✅ T-048 Convergence — Lane A JS plugins removed (`rune-plugin-spec` never existed; native dialogs won)
+- ✅ T-069 DPAPI hardening (LocalFree, UTF-8 round-trip), T-070 blacklist parity + wiring (check + stars import)
+- ✅ Flaky version ordering fixed (mtime collision → label tie-break); stale statuses synced (T-024/25/49/54/62-65/72)
+
+**Domain Core (appwatch-core): ~98% parity** — all critical and important modules implemented.
 
 **Remaining work:**
-- **Phase 2 (Infra)**: T-013 through T-018 done/partial; T-056 through T-059 new
-- **Phase 3 (Platform)**: T-019 through T-025 done/partial; T-060 through T-061 new (UI wiring)
-- **Phase 4 (UI)**: T-026 through T-035 done/partial; T-062 through T-068 new
-- **Phase 5 (Integration/Distribution)**: T-036 done; T-037 through T-041 not started/partial; T-069 through T-079 new
+- **Phase 5 (Integration/Distribution)**: T-038 packaging (win-zip done, MSIX not built); T-039 code signing (blocked: needs PFX/signtool); T-041 docs (partial — Lane A sync done, remaining review)
+- **Final Gate**: release build zero warnings, headless render verification, `rust-anything` gate per module
 
-**Test coverage:** 235 unit tests + 8 integration tests = **243 tests, all passing**
+**Test coverage:** ~570 tests across all crates (260 core + 95 infra + 66 platform + 7 UI lib + ~110 UI integration + 31 e2e), **all passing**
 
 ---
 

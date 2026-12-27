@@ -269,9 +269,9 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - [ ] RollbackVersionDialog
 
 ### Wave 4.10: App Details Page
-- [~] Release notes display
-- [~] Version history / rollback
-- [~] Pin/skip version controls
+- [x] Release notes display (`release_notes_card`: latest notes + view button)
+- [x] Version history / rollback (rollback dialog + engine rollback, integration-tested)
+- [x] Pin/skip version controls (`pin_skip_card`, toggle/reset rules, integration-tested)
 
 ### Wave 4.5: UI Lane A — JS PsychoScript Plugins (temporary bridge) — CONVERGED 2026-12-27
 - [x] Scaffold `rust/appwatch-ui/plugins/` directory with `plugin.toml` per plugin
