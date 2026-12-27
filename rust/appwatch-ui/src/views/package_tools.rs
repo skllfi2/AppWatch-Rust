@@ -42,16 +42,11 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     }
 
-    let install_card = col()
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
-        .child(ui::section_title(&t, s.t("package_tools.btn_install")))
-        .child(tool_row)
-        .child(
+    let install_card = ui::modern_card(
+        &t,
+        Some(&s.t("package_tools.btn_install")),
+        vec![
+            tool_row,
             row()
                 .w_full()
                 .gap(8.0)
@@ -90,7 +85,8 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         })
                         .build(&k),
                 ),
-        );
+        ],
+    );
     container = container.child(install_card);
     container = container.child(ui::divider(&t));
 
