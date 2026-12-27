@@ -175,11 +175,11 @@ fn update_card(
                         .font(ui::CAPTION)
                         .color(rune::tok::accent(3, is_dark)),
                 )
-                .child(
-                    text(s.t("tracked.status_update_available"))
-                        .font(ui::CAPTION)
-                        .color(rune::tok::accent(3, is_dark)),
-                ),
+                .child(ui::badge(
+                    t,
+                    &s.t("tracked.status_update_available"),
+                    ui::BadgeVariant::Info,
+                )),
         );
     if let Some(pb) = progress_block(s, t, &app.name) {
         body = body.child(pb);
@@ -221,13 +221,6 @@ fn update_card(
                 .build(k),
         );
 
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
-        .child(body)
-        .child(actions)
+    // Use modern_card for consistent styling
+    ui::modern_card(t, None, vec![body, actions])
 }
