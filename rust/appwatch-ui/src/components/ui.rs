@@ -131,19 +131,20 @@ pub fn progress_bar(
         );
     }
     
-    // Use a simpler approach: background track with foreground bar
+    // Background track with proportional foreground bar (w_frac = % of parent).
     col.child(
         row()
             .w_full()
             .h(8.0)
             .radius(4.0)
-            .fill(t.card_border)
+            .fill(t.control_track)
             .child(
                 row()
                     .h(8.0)
                     .radius(4.0)
-                    .fill(t.text)
-                    .w_full(), // Will be constrained by parent
+                    .fill(rune::tok::accent(0, t_is_dark_hint(t)))
+                    // Keep a sliver visible at 0% so the track doesn't look broken.
+                    .w_frac(clamped.max(0.01)),
             ),
     )
 }

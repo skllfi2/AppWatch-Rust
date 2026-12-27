@@ -348,36 +348,7 @@ pub fn progress_block(s: &AppState, t: &rune::tok::Theme, key: &str) -> Option<E
         UpdateStage::Done => "journal.stage.done",
     };
     let label = s.t(stage);
-    Some(
-        col()
-            .w_full()
-            .gap(4.0)
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .child(text(label).font(ui::CAPTION).color(t.text_secondary))
-                    .child(
-                        text(format!("{:.0}%", progress.fraction * 100.0))
-                            .font(ui::CAPTION)
-                            .color(t.text_secondary),
-                    ),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .h(6.0)
-                    .fill(t.control_track)
-                    .radius(3.0)
-                    .child(
-                        row()
-                            .h(6.0)
-                            .w((progress.fraction.clamp(0.0, 1.0) * 180.0).max(4.0))
-                            .fill(rune::tok::accent(0, true))
-                            .radius(3.0),
-                    ),
-            ),
-    )
+    Some(ui::progress_bar(t, progress.fraction, Some(&label)))
 }
 
 /// Action buttons shared by cards and compact rows.
