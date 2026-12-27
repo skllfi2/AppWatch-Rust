@@ -61,3 +61,4 @@ pub mod shim_service;
 pub mod system_adoption_scanner;
 pub mod console_tool_runner;
 pub mod package_tool_update;
+pub mod process_utils;

@@ -75,15 +75,14 @@ impl WingetService {
 
     /// Check if winget is available on the system.
     pub fn is_available(&self) -> bool {
-        std::process::Command::new("winget")
-            .arg("--version")
-            .output()
-            .is_ok()
+        let mut cmd = appwatch_core::process_utils::hidden_command("winget");
+        cmd.arg("--version").output().is_ok()
     }
 
     /// List available upgrades: `winget upgrade --accept-package-agreements`.
     pub fn get_upgrades_async(&self) -> WingetResult<Vec<WingetPackage>> {
-        let output = std::process::Command::new("winget")
+        let mut cmd = appwatch_core::process_utils::hidden_command("winget");
+        let output = cmd
             .args([
                 "upgrade",
                 "--accept-package-agreements",
@@ -114,7 +113,8 @@ impl WingetService {
 
     /// Upgrade a single package: `winget upgrade <package_id> --accept-package-agreements`.
     pub fn upgrade_package_async(&self, package_id: &str) -> WingetResult<WingetExitCode> {
-        let output = std::process::Command::new("winget")
+        let mut cmd = appwatch_core::process_utils::hidden_command("winget");
+        let output = cmd
             .args([
                 "upgrade",
                 package_id,
@@ -145,7 +145,8 @@ impl WingetService {
 
     /// Search for a package: `winget search <query>`.
     pub fn search_async(&self, query: &str) -> WingetResult<Vec<WingetPackage>> {
-        let output = std::process::Command::new("winget")
+        let mut cmd = appwatch_core::process_utils::hidden_command("winget");
+        let output = cmd
             .args(["search", query, "--source", "winget"])
             .output()
             .map_err(WingetError::Io)?;
@@ -170,7 +171,8 @@ impl WingetService {
 
     /// Install a package: `winget install <package_id> --accept-package-agreements`.
     pub fn install_async(&self, package_id: &str) -> WingetResult<WingetExitCode> {
-        let output = std::process::Command::new("winget")
+        let mut cmd = appwatch_core::process_utils::hidden_command("winget");
+        let output = cmd
             .args([
                 "install",
                 package_id,
@@ -198,7 +200,8 @@ impl WingetService {
 
     /// Uninstall a package: `winget uninstall <package_id>`.
     pub fn uninstall_async(&self, package_id: &str) -> WingetResult<WingetExitCode> {
-        let output = std::process::Command::new("winget")
+        let mut cmd = appwatch_core::process_utils::hidden_command("winget");
+        let output = cmd
             .args(["uninstall", package_id])
             .output()
             .map_err(WingetError::Io)?;

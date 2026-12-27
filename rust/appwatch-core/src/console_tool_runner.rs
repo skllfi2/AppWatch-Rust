@@ -7,7 +7,7 @@
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// Package runner type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -307,7 +307,8 @@ impl ConsoleToolRunner {
 
     /// Get version of an executable by running it with --version flag.
     fn get_version(executable_path: &str, version_arg: &str) -> Option<String> {
-        let output = Command::new(executable_path)
+        let mut cmd = crate::process_utils::hidden_command(executable_path);
+        let output = cmd
             .args(version_arg.split_whitespace())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -330,7 +331,8 @@ impl ConsoleToolRunner {
         arguments: &str,
         log_progress: Option<&dyn Fn(&str)>,
     ) -> Result<ConsoleToolExecutionResult> {
-        let mut child = Command::new(file_name)
+        let mut cmd = crate::process_utils::hidden_command(file_name);
+        let mut child = cmd
             .args(arguments.split_whitespace())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

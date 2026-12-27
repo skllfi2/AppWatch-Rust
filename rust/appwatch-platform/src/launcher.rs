@@ -35,13 +35,17 @@ impl AppLauncher {
 
     /// Launch an executable and wait for it to complete.
     ///
+    /// Internal invocations (installers, updaters): the console window is
+    /// suppressed with `CREATE_NO_WINDOW` so no cmd/PS window flashes.
+    /// GUI installers are unaffected by the flag.
+    ///
     /// Returns the exit status if the process completed successfully.
     pub fn launch_and_wait(
         &self,
         executable_path: &str,
         arguments: &[&str],
     ) -> Result<i32, Box<dyn std::error::Error>> {
-        let mut cmd = Command::new(executable_path);
+        let mut cmd = appwatch_core::process_utils::hidden_command(executable_path);
         cmd.args(arguments);
 
         let status = cmd

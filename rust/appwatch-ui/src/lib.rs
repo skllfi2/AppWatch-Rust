@@ -2739,8 +2739,8 @@ impl AppState {
                                     return;
                                 }
                             };
-                            std::process::Command::new("powershell")
-                                .args([
+                            let mut ps = appwatch_core::process_utils::hidden_command("powershell");
+                            ps.args([
                                     "-NoProfile",
                                     "-ExecutionPolicy",
                                     "Bypass",
@@ -2763,7 +2763,7 @@ impl AppState {
                                 "winget" => "winget",
                                 _ => tool_c.as_str(),
                             };
-                            let mut c = std::process::Command::new(cmd);
+                            let mut c = appwatch_core::process_utils::hidden_command(cmd);
                             if tool_c == "scoop" {
                                 c.args([
                                     "-NoProfile",
