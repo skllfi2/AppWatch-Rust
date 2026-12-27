@@ -10,10 +10,12 @@ Status markers: `[x]` done, `[~]` partial/in progress, `[ ]` not started.
 
 Overall porting coverage vs original C# AppWatch: **~85%** (updated from ~75-80%).
 
-**Closed this session (16 commits):**
+**Closed this session (20 commits):**
 - ✅ T-016 WingetService — real HRESULT exit codes (were fabricated 1-5), C# parity retries (transient 3s / `--location` via registry lookup)
 - ✅ T-018 CatalogService — CatalogMerger parity (trait-based, 7 C# tests verbatim) + override semantics + seed protection
 - ✅ T-037 BackgroundMonitor — full C# cycle semantics: record_outcome, rate-limit headroom, CycleCompleted + summary toast, consent-gated auto-apply, winget scan, schedule persistence (C12)
+- ✅ T-038 Packaging — win-zip (18.83 MB) + MSIX (19.42 MB) build: makeappx autodetect, publisher DN, PNG logo, PS 5.1 fixes
+- ✅ T-041 Documentation — all docs synced (ARCHITECTURE/DIFF/MIGRATION/USER_GUIDE/README/SPEC/PLAN/TASKS)
 - ✅ T-048 Convergence — Lane A JS plugins removed (`rune-plugin-spec` never existed; native dialogs won)
 - ✅ T-069 DPAPI hardening (LocalFree, UTF-8 round-trip), T-070 blacklist parity + wiring (check + stars import)
 - ✅ Flaky version ordering fixed (mtime collision → label tie-break); stale statuses synced (T-024/25/49/54/62-65/72)
@@ -21,8 +23,8 @@ Overall porting coverage vs original C# AppWatch: **~85%** (updated from ~75-80%
 **Domain Core (appwatch-core): ~98% parity** — all critical and important modules implemented.
 
 **Remaining work:**
-- **Phase 5 (Integration/Distribution)**: T-038 packaging (win-zip done, MSIX not built); T-039 code signing (blocked: needs PFX/signtool); T-041 docs (partial — Lane A sync done, remaining review)
-- **Final Gate**: release build zero warnings, headless render verification, `rust-anything` gate per module
+- **Phase 5 (Integration/Distribution)**: T-039 code signing (blocked: needs PFX/signtool — user certificate); MSIX artifacts build but are unsigned
+- **Final Gate**: release build zero warnings, clippy/fmt clean, headless render verification, `rust-anything` gate per module
 
 **Test coverage:** ~570 tests across all crates (260 core + 95 infra + 66 platform + 7 UI lib + ~110 UI integration + 31 e2e), **all passing**
 
@@ -577,8 +579,8 @@ Overall porting coverage vs original C# AppWatch: **~85%** (updated from ~75-80%
 - **File:** `scripts/package.ps1`, `rune.toml`
 - **Source:** New
 - **End state:** `replace`
-- **Status:** `[~]` Partial — win-zip x64 built, MSIX not built
-- **Tests:** `rune bundle` produces standalone Windows executable
+- **Status:** `[x]` Done — both formats build: win-zip x64 (18.83 MB) + MSIX (19.42 MB, unsigned — signing is T-039, needs PFX). Fixed en route: makeappx auto-detection (SDK tool not on PATH — root cause of the failed 24.12 staging), workspace manifest path (root Cargo.toml, not rust/), PS 5.1 compatibility (nested Join-Path; ASCII normalization — em dashes without BOM decode as CP1251 and break the parser), MSIX publisher DN (`CN=AppWatch` — makeappx schema rejects bare names), PNG logo (makeappx rejects .ico for Logo assets), real 300×300 icon from the C# original
+- **Tests:** `rune bundle` produces win-zip + MSIX with sha256 receipt in bundle.json
 - **Depends on:** T-036
 
 ### T-039: Code signing
@@ -601,7 +603,7 @@ Overall porting coverage vs original C# AppWatch: **~85%** (updated from ~75-80%
 - **File:** `docs/`
 - **Source:** `AppWatch/DESIGN.md`, `ROADMAP_AND_POSITIONING.md`
 - **End state:** `replace`
-- **Status:** `[~]` Partial — SPEC, PLAN, TASKS, ARCHITECTURE, MIGRATION, DIFF_VS_CSHARP updated
+- **Status:** `[x]` Done — all docs synced to the verified state (2026-12-28): SPEC/PLAN/TASKS + ARCHITECTURE/MIGRATION/DIFF_VS_CSHARP/USER_GUIDE/README/RUNE_UI_SOLUTIONS (stale markers corrected: module tables, security model, test counts ~570, Lane A convergence, native WinVerifyTrust/DPAPI, 8 nav sections, MSIX artifacts). The port uses its own doc set (SPEC/PLAN/CONSTITUTION + docs/*) covering the C# DESIGN.md/ROADMAP_AND_POSITIONING.md roles; content-level diff vs those two files not performed (positioning docs are product-side, out of code-port scope)
 - **Tests:** N/A (documentation review)
 - **Depends on:** All
 

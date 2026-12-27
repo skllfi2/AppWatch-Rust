@@ -29,17 +29,17 @@ AppWatch-Rust/
 
 ## Status
 
-Porting progress vs original C# AppWatch (`github.com/skllfi2/AppWatch`, master, pushed 2026-12-21). Overall implementation coverage: **~25–30%** (see `docs/DIFF_VS_CSHARP.md` for the full diff matrix).
+Porting progress vs original C# AppWatch (`github.com/skllfi2/AppWatch`, master, pushed 2026-12-21). Overall implementation coverage: **~85%** (see `docs/DIFF_VS_CSHARP.md` for the full diff matrix).
 
 | Wave | Module | Status | Coverage |
 |------|--------|--------|----------|
-| 1 | `appwatch-core` — domain models, decision engine, policy, gate, trust policy | ✅ Implemented | ~45–50% of Core modules ported |
-| 1 | `appwatch-core` — version parser, checksum parser, markdown cleaner, asset content, profile manager | ✅ Implemented | |
-| 2 | `appwatch-infra` — file store, version store, GitHub client, config store, catalog, background monitor, update engine | ⚠️ Partial | ~35–40% of Infra modules ported |
-| 3 | `appwatch-platform` — process service, trust service, elevation, autostart, launcher, tray, notifications | ⚠️ Partial | ~45% (services exist, not wired to UI) |
-| 4 | `appwatch-ui` — Rune views (main, tracked apps, catalog, winget, settings, dialogs, app details) + components | ⚠️ Partial | ~15–20% of UI functionality |
-| 4.5 | UI Lane A — JS PsychoScript plugins (add-edit-app, batch-import, system-scanner, settings-*) + contract.json | ✅ Scaffolded | Not loaded by Rune host |
-| 5 | Packaging (rune bundle → win-zip) | ✅ Implemented (`scripts/package.ps1`) | win-zip x64 only |
+| 1 | `appwatch-core` — domain models, decision engine, policy, gate, trust policy, parsers | ✅ Ported | ~98% of Core modules |
+| 1.1 | `appwatch-core` — missing domain modules (preflight, health check, error hints, blacklist filter, version archive, path macros, catalog merger/search, adoption scanner, console tool runner, shim service) | ✅ Ported | |
+| 2 | `appwatch-infra` — file store, version store, GitHub client, config store, catalog, background monitor, update engine, winget, self-update | ✅ Ported | Full C# cycle semantics (T-037) |
+| 3 | `appwatch-platform` — process, trust (native WinVerifyTrust), elevation, autostart, launcher, tray, notifications, sound, icons, theme, shortcuts, system scanner | ✅ Ported + wired | |
+| 4 | `appwatch-ui` — Rune views (8 sections), dialogs, onboarding, localization (570 keys en/ru), theme | ✅ Mostly ported | Settings ~15% of the original 18 |
+| 4.5 | UI Lane A — JS PsychoScript plugins | ✅ Converged → removed (T-048) | Native dialogs won; `contract.json` kept |
+| 5 | Packaging (rune bundle → win-zip + MSIX) | ✅ Implemented (`scripts/package.ps1`) | win-zip x64 built; MSIX via `rune bundle` |
 | 5 | Code signing (Authenticode) | 📋 Ready (`scripts/sign.ps1`, requires PFX) | Not configured |
 | 5 | CI/CD pipeline | ✅ Implemented (`.github/workflows/ci.yml`) | check, test, clippy, fmt |
 
@@ -93,7 +93,7 @@ tooling work. Render the UI to PNG without opening a window:
 
 ```powershell
 cargo run --release -p appwatch-ui -- --snap preview.png --scale 1
-# also: --scene catalog|winget|settings|about
+# also: --scene updates|catalog|winget|settings|package-tools|history|about|app-details|onboarding|add-app-dialog
 ```
 
 ## License

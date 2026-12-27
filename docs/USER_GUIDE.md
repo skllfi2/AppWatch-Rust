@@ -6,19 +6,22 @@ AppWatch is an application update manager for Windows. It tracks your installed 
 
 ### First Launch
 
-1. Download and extract the AppWatch package
-2. Run `appwatch.exe`
+1. Download and extract the AppWatch package (or install the MSIX)
+2. Run AppWatch (`appwatch-ui.exe`)
 3. The onboarding wizard will guide you through initial setup
 
 ### Main Window
 
-The main window has five tabs:
+The main window has eight sections:
 
-| Tab | Description |
-|-----|-------------|
+| Section | Description |
+|---------|-------------|
 | **Apps** | Tracked applications with update status |
+| **Updates** | Summary of available updates with Quick Check / Update All |
 | **Catalog** | Browse and install applications from the catalog |
 | **WinGet** | Manage WinGet packages and upgrades |
+| **Package Tools** | Scoop / Choco / Global package updates |
+| **History** | Update journal with filters (all / success / errors) |
 | **Settings** | Configure AppWatch behavior |
 | **About** | Version and license information |
 
@@ -27,7 +30,7 @@ The main window has five tabs:
 ### Add an Application
 
 1. Go to the **Apps** tab
-2. Click **Add / Edit App** in the dialogs
+2. Click **Add / Edit App**
 3. Enter:
    - Application name
    - GitHub repository (owner/repo)
@@ -94,6 +97,29 @@ The catalog contains applications available for installation:
 2. Browse applications by name and description
 3. Click **Install** to add an app to tracking
 4. Installed apps appear in the **Apps** tab
+
+## Package Tools
+
+AppWatch can update packages managed by Scoop, Chocolatey, or installed globally:
+
+1. Go to the **Package Tools** tab
+2. Scan for available updates
+3. Select packages and update them
+
+## History
+
+The **History** tab shows the update journal:
+
+- Filter by all / successful / failed updates
+- Each entry records the app, versions, timestamp, and outcome
+
+## Notifications and Tray
+
+- Windows toast notifications alert you when background checks find updates —
+  one summary toast per check cycle (toggle in **Settings**)
+- AppWatch runs in the system tray: closing the window keeps checking for
+  updates in the background; right-click the tray icon for Show / Check for
+  updates / Launch at startup / Exit
 
 ## Settings
 
@@ -173,13 +199,15 @@ If an update causes problems:
 
 ## Command Line
 
-AppWatch is primarily a GUI application. Command-line options:
+AppWatch is a GUI application; it does not parse command-line arguments.
 
-```
-appwatch.exe --help      Show help
-appwatch.exe --version   Show version
-appwatch.exe --check     Check for updates (headless)
-```
+- **Single instance**: launching AppWatch again focuses the running instance
+  (restoring it if it was closed into the tray).
+- **Tray**: closing the main window hides AppWatch into the system tray —
+  update checks keep running in the background. Right-click the tray icon for
+  Show / Check for updates / Launch at startup / Exit.
+- **Headless scenes** (development/testing): the Rune runtime can render named
+  scenes for headless snapshots.
 
 ## Support
 

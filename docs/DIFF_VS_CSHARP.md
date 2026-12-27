@@ -209,9 +209,9 @@
 | | Оригинал | Порт |
 |---|---|---|
 | Платформы | win-x86 / x64 / arm64 | x64 |
-| Пакеты | `Setup.exe` (Velopack, delta-автообновление), `Portable.zip`, WinGet | `dist/appwatch-ui-windows-x86_64.zip` (14.47 MB, sha256 в bundle.json) |
-| MSIX / подпись | `vpk pack` | `scripts/sign.ps1` есть, PFX/signtool нет; `makeappx` отсутствует — MSIX не собирается |
-| Автообновление приложения | Velopack | отсутствует (self-update — заглушка) |
+| Пакеты | `Setup.exe` (Velopack, delta-автообновление), `Portable.zip`, WinGet | `dist/appwatch-ui-windows-x86_64.zip` (18.83 MB) + `dist/appwatch-ui-windows-x86_64.msix` (19.42 MB), sha256 в bundle.json |
+| MSIX / подпись | `vpk pack` | MSIX собирается через `rune bundle`: makeappx авто-определяется в SDK, publisher DN `CN=AppWatch`, PNG-логотип 300×300 (makeappx отвергает .ico и bare-name publisher); подпись — `scripts/sign.ps1` готов, PFX/signtool нет (T-039) → пакет unsigned |
+| Автообновление приложения | Velopack | `SelfUpdateService` портирован (T-059) через UpdateEngine |
 | CI | GitHub Actions: restore → build → test → publish → `vpk pack` → Release по `v*` | `.github/workflows/ci.yml`: check, test, clippy, fmt, `rune bundle` |
 | Проверки | — | `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings` — 0 предупреждений |
 
