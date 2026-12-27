@@ -1510,6 +1510,16 @@ impl AppState {
                                     } => *updates_found,
                                     _ => 0,
                                 };
+                                // C# parity: consent-gated background auto-apply.
+                                // The monitor only emits CheckCompleted for apps
+                                // whose status is UpdateAvailable.
+                                let auto_apply_app = match &ev {
+                                    appwatch_infra::background_monitor::MonitorEvent::CheckCompleted {
+                                        app_name,
+                                        ..
+                                    } => Some(app_name.clone()),
+                                    _ => None,
+                                };
                                 let h = handle.clone();
                                 h.update(move |s, _| {
                                     s.monitor_events = s.monitor_events.saturating_add(1);
@@ -1526,6 +1536,9 @@ impl AppState {
                                                 .lock()
                                                 .map(|snd| snd.play_notification());
                                         }
+                                    }
+                                    if let Some(app_name) = auto_apply_app {
+                                        s.auto_apply_if_consented(&app_name);
                                     }
                                 });
                             }
@@ -1665,6 +1678,22 @@ impl AppState {
             );
         }
         CommandResult::Ok
+    }
+
+    /// C# parity: consent-gated background auto-apply. Called from the
+    /// background monitor's event loop when a check found an update. The
+    /// quadruple opt-in gate (`should_auto_apply`: global flag + enabled +
+    /// per-app consent + launch_after_update) keeps this off unless the user
+    /// explicitly asked for unattended updates for that specific app.
+    /// Reuses [`Self::start_apply`] — the full manual pipeline (check →
+    /// download → verify → journal → apply → history → config save).
+    fn auto_apply_if_consented(&mut self, app_name: &str) {
+        let config = self.effective_config();
+        if let Some(app) = self.find_tracked_app(app_name)
+            && appwatch_core::policy::should_auto_apply(&config, &app)
+        {
+            self.start_apply(app, "auto-applying");
+        }
     }
 
     // ── command dispatch ──────────────────────────────────────────
@@ -3953,7 +3982,85 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             col()
                 .gap(16.0)
                 .child(text("AppWatch").font(rune::tok::type_::TITLE).color(t.text))
-                .child(text(format!("— {}", title)).color(t.text_secondary)),
+                .child(text(format!("- {}", title)).color(t.text_secondary)),
         )
         .child(crate::views::main_view(s, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn consented_app(name: &str) -> TrackedApp {
+        let mut app = TrackedApp::new(name.to_string(), "owner".to_string(), "repo".to_string());
+        app.auto_apply_consent = true;
+        app.launch_after_update = true;
+        app
+    }
+
+    #[test]
+    fn auto_apply_fires_with_full_consent() {
+        let mut s = AppState::new();
+        // The global flag lives on the live UI field (effective_config reads
+        // it from there, not from s.config).
+        s.auto_apply_updates = true;
+        s.tracked_apps.push(consented_app("ConsentedApp"));
+
+        s.auto_apply_if_consented("ConsentedApp");
+
+        assert!(s.is_busy, "apply should be in flight");
+        let msg = s.status_message.unwrap_or_default();
+        assert!(msg.contains("auto-applying"), "status: {msg}");
+        assert!(s
+            .update_progress
+            .lock()
+            .unwrap()
+            .contains_key("ConsentedApp"));
+    }
+
+    #[test]
+    fn auto_apply_blocked_without_global_flag() {
+        let mut s = AppState::new();
+        s.auto_apply_updates = false;
+        s.tracked_apps.push(consented_app("ConsentedApp"));
+
+        s.auto_apply_if_consented("ConsentedApp");
+
+        assert!(!s.is_busy);
+        assert!(s.update_progress.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn auto_apply_blocked_without_app_consent() {
+        let mut s = AppState::new();
+        s.auto_apply_updates = true;
+        let mut app = consented_app("NoConsent");
+        app.auto_apply_consent = false;
+        s.tracked_apps.push(app);
+
+        s.auto_apply_if_consented("NoConsent");
+
+        assert!(!s.is_busy);
+    }
+
+    #[test]
+    fn auto_apply_blocked_without_launch_after_update() {
+        let mut s = AppState::new();
+        s.auto_apply_updates = true;
+        let mut app = consented_app("NoLaunch");
+        app.launch_after_update = false;
+        s.tracked_apps.push(app);
+
+        s.auto_apply_if_consented("NoLaunch");
+
+        assert!(!s.is_busy);
+    }
+
+    #[test]
+    fn auto_apply_unknown_app_is_noop() {
+        let mut s = AppState::new();
+        s.auto_apply_updates = true;
+        s.auto_apply_if_consented("Ghost");
+        assert!(!s.is_busy);
+    }
 }
