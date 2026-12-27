@@ -10,6 +10,7 @@ use tokio::sync::{RwLock, broadcast};
 use tokio::time::{Duration, Instant, interval};
 
 use crate::update_engine::{ApplyResult, UpdateEngine};
+use crate::winget::WingetService;
 use appwatch_core::models::{AppConfig, SystemArchitecture, TrackedApp, UpdateStatus};
 
 /// Errors from background monitor operations.
@@ -89,6 +90,7 @@ impl BackgroundMonitor {
         apps: Arc<tokio::sync::Mutex<Vec<TrackedApp>>>,
         config: Arc<RwLock<AppConfig>>,
         arch: SystemArchitecture,
+        winget: Option<WingetService>,
     ) -> BackgroundMonitorResult<()> {
         let mut running = self.running.write().await;
         if *running {
@@ -105,8 +107,16 @@ impl BackgroundMonitor {
 
         tokio::spawn(async move {
             // Run an initial check immediately.
-            let _ =
-                Self::run_check_cycle(&engine, &apps, &config, arch, &event_tx, &last_check).await;
+            let _ = Self::run_check_cycle(
+                &engine,
+                &apps,
+                &config,
+                arch,
+                &event_tx,
+                &last_check,
+                &winget,
+            )
+            .await;
 
             loop {
                 interval.tick().await;
@@ -125,9 +135,16 @@ impl BackgroundMonitor {
                     continue;
                 }
 
-                let _ =
-                    Self::run_check_cycle(&engine, &apps, &config, arch, &event_tx, &last_check)
-                        .await;
+                let _ = Self::run_check_cycle(
+                    &engine,
+                    &apps,
+                    &config,
+                    arch,
+                    &event_tx,
+                    &last_check,
+                    &winget,
+                )
+                .await;
             }
         });
 
@@ -161,6 +178,7 @@ impl BackgroundMonitor {
         arch: SystemArchitecture,
         event_tx: &broadcast::Sender<MonitorEvent>,
         last_check: &Arc<RwLock<Option<Instant>>>,
+        winget: &Option<WingetService>,
     ) {
         let start = Instant::now();
         {
@@ -259,6 +277,16 @@ impl BackgroundMonitor {
             }
         }
 
+        // C# parity: winget upgrades count toward the cycle summary.
+        // Best-effort — a winget failure never fails the cycle (C# logs at
+        // debug level and continues). winget.exe runs synchronously on the
+        // monitor thread, which is dedicated to this loop.
+        if let Some(winget) = winget {
+            if let Ok(pkgs) = winget.get_upgrades_async() {
+                updates_found += pkgs.len();
+            }
+        }
+
         let _ = event_tx.send(MonitorEvent::CycleCompleted { updates_found });
     }
 }
@@ -332,7 +360,7 @@ mod tests {
         let mut rx = monitor.subscribe();
 
         monitor
-            .start(engine, apps, config, SystemArchitecture::X86_64)
+            .start(engine, apps, config, SystemArchitecture::X86_64, None)
             .await
             .unwrap();
 
@@ -366,7 +394,9 @@ mod tests {
         let _rx = monitor.subscribe();
 
         // Start and immediately stop.
-        let start_result = monitor.start(engine, apps, config, arch).await;
+        let start_result = monitor
+            .start(engine, apps, config, arch, None)
+            .await;
         assert!(start_result.is_ok());
 
         monitor.stop().await;

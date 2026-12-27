@@ -1475,7 +1475,14 @@ impl AppState {
                     }
                 };
                 rt.block_on(async move {
-                    if let Err(e) = monitor.start(engine, apps, config, detect_arch()).await {
+                    // WingetService is a stateless unit struct — the monitor
+                    // gets its own instance for the background winget scan.
+                    let winget =
+                        Some(appwatch_infra::winget::WingetService::new());
+                    if let Err(e) = monitor
+                        .start(engine, apps, config, detect_arch(), winget)
+                        .await
+                    {
                         let h = handle.clone();
                         h.update(move |s, _| {
                             s.status_message =
