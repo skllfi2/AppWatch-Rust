@@ -104,12 +104,12 @@
 | `GitVerseApiClient` | `sources::gitverse::GitVerseClient` | ⚠️ | GitVerse (Gitee) releases API; только GitVerse |
 | `FeedWebReleaseClient` | `sources::feed::FeedClient` | ⚠️ | универсальный веб/фид источник релизов |
 | `UpdateSourceRegistry` | `update_sources::UpdateSourceRegistry` | ✅ | реестр провайдеров источников обновлений |
-| `WingetService` | `winget::WingetService` | ⚠️ | `get_upgrades`/`upgrade`/`search`/`install`/`uninstall`; парсер упрощён (split по пробелам) |
+| `WingetService` | `winget::WingetService` | ✅ | `get_upgrades`/`upgrade`/`search`/`install`/`uninstall`; настоящие HRESULT exit-коды, transient/location retry, структурный парсер |
 | `JsonConfigStore` | `config_store::JsonConfigStore` | ✅ | атомарная запись, backup повреждённого JSON, dedupe |
-| `CatalogService` | `catalog::CatalogService` | ⚠️ | базовый: seed/user/remote merge, кэш, вкл/выкл источников; 16 реальных записей оригинала не встроены |
-| `BackgroundMonitor` | `background_monitor::BackgroundMonitor` | ⚠️ | базовый scheduled-check, без порядка проверок/каталога |
-| `UpdateEngine` | `update_engine::UpdateEngine` | ⚠️ | все 5 стратегий (PortableReplace, Winget, BuiltInUpdater, SilentInstaller, ExternalLauncher), install/uninstall, process-aware stop/start, health check + rollback; журнал/история через `UpdateHistoryStore`/`UpdateJournalStore` |
-| `SelfUpdateService` | `self_update::SelfUpdateService` | ❌ | заготовка/заглушка |
+| `CatalogService` | `catalog::CatalogService` | ✅ | seed/user/remote + CatalogMerger override-семантика, управление источниками; 16 записей оригинала встроены (catalog.json) |
+| `BackgroundMonitor` | `background_monitor::BackgroundMonitor` | ✅ | полный цикл C#: record_outcome, rate-limit headroom, summary-тост, consent-gated auto-apply, winget-скан, персист расписания |
+| `UpdateEngine` | `update_engine::UpdateEngine` | ✅ | все 5 стратегий (PortableReplace, Winget, BuiltInUpdater, SilentInstaller, ExternalLauncher), install/uninstall, process-aware stop/start, health check + rollback; журнал/история через `UpdateHistoryStore`/`UpdateJournalStore` |
+| `SelfUpdateService` | `self_update::SelfUpdateService` | ✅ | check_for_update_owned/apply_update/lightweight через UpdateEngine |
 
 ### 3.2 Платформа (Windows)
 
@@ -183,13 +183,13 @@
 | Принцип | Оригинал | Порт | Статус |
 |---|---|---|---|
 | SHA-256 проверка | да | `FileStore` / `ChecksumParser`, вызывается в engine | ✅ |
-| Authenticode | `WinVerifyTrust` (P/Invoke) | PowerShell `Get-AuthenticodeSignature` (platform, не подключено) | ⚠️ |
-| DPAPI для PAT | `ProtectedData` | PowerShell `ProtectedData` в `models` | ⚠️ |
+| Authenticode | `WinVerifyTrust` (P/Invoke) | нативный `WinVerifyTrust` через windows-rs (`trust.rs`), подключён в flow обновления | ✅ |
+| DPAPI для PAT | `ProtectedData` | нативные `CryptProtectData`/`CryptUnprotectData` в `models` (LocalFree, строгий UTF-8 round-trip) | ✅ |
 | Path traversal | защита в FileStore/распаковке | есть в `file_store.rs` | ✅ |
-| Rollback / бэкап версий | VersionStore + health check + журнал + pending update | `VersionStore` + health-check callback; журнала/pending нет | ⚠️ |
-| Security by default | auto-apply off, consent per-app, карантин релизов, blacklist, trust policy | модели + `should_auto_apply`/`trust_policy`; карантин/blacklist/preflight не портированы | ⚠️ |
-| VirusTotal | есть | ❌ | ❌ |
-| Portable mode / миграция данных | есть (`portable.flag`, legacy paths) | ❌ | ❌ |
+| Rollback / бэкап версий | VersionStore + health check + журнал + pending update | `VersionStore` + health-check + pending-записи `UpdateJournalStore` | ✅ |
+| Security by default | auto-apply off, consent per-app, карантин релизов, blacklist, trust policy | модели + `should_auto_apply`/`trust_policy`; карантин (decision_engine), blacklist (check + stars import), preflight — всё портировано | ✅ |
+| VirusTotal | есть | парсинг `virus_total` + `VirusTotalClient` (infra) | ✅ |
+| Portable mode / миграция данных | есть (`portable.flag`, legacy paths) | `app_paths`: portable mode + legacy-миграция, протестировано | ✅ |
 
 ---
 
@@ -198,7 +198,7 @@
 | | Оригинал (C#) | Порт (Rust) |
 |---|---|---|
 | Файлы | 64 | 4 крейта (тесты в `src`) |
-| Кейсы | 338 `[Fact]` + 29 `[Theory]` / 167 `[InlineData]` ≈ 505 | 120: core 57 + integration 3 + infra 42 + platform 18; UI — 0 |
+| Кейсы | 338 `[Fact]` + 29 `[Theory]` / 167 `[InlineData]` ≈ 505 | ~570: core 260 + infra 95 + platform 66 + UI lib 7 + UI интеграционные ~110 + e2e 31 |
 | Строк тестов | 5 968 | — |
 | UI-тесты | — | headless `--scene/--snap` вручную (5 сцен) |
 
@@ -220,7 +220,7 @@
 ## 9. Что в порте есть сверх оригинала
 
 - Рантайм Rune и headless-снапшоты (`--snap`, `--scene`), которых в C#-версии нет.
-- 6 JS-плагина (`add-edit-app`, `batch-import`, `system-scanner`, `settings-*`) + `contract.json` — **декларативные заглушки** (Lane A bridge): Rune-хост их не загружает, `appwatch.host` не зарегистрирован.
+- Lane A JS-плагины — Convergence: удалены (T-048); `rune-plugin-spec` никогда не существовал ни в одном rev Rune, нативные диалоги (`views/dialogs.rs`) были реальной реализацией. `contract.json` сохранён как запись контракта; см. `docs/UI_LANE_A_PLUGINS_MIGRATION.md`.
 - Свои документы `SPEC.md`, `CONSTITUTION.md`, `PLAN.md`, `TASKS.md`, `docs/*`, `.specify/*`.
 
 ---

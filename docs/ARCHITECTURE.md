@@ -32,11 +32,11 @@ Pure Rust, no UI or OS dependencies. Contains:
 | `asset_content` | Archive vs single-file classification | ✅ Ported |
 | `profile_manager` | Export/import manifests with secret filtering | ✅ Ported |
 | `version_detector` | Version detection heuristics | ✅ Ported |
-| `asset_selector` | Asset selection by strategy | ⚠️ Partial |
-| `app_paths` | Application filesystem directory management | ⚠️ Partial |
+| `asset_selector` | Asset selection by strategy + platform/arch filtering | ✅ Ported |
+| `app_paths` | Application filesystem directories incl. portable mode + legacy migration | ✅ Ported |
 | `update_sources` | Update source registry | ⚠️ Partial |
 
-Missing from original (not ported): `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBlacklistFilter`, `ShimService`, `StarsImportHeuristics`, `SystemAdoptionScanner`, `PathMacroResolver`, `BackgroundCheckOrder`, `CheckSchedule`, `CatalogMerger`, `CatalogSearch`, `ConsoleToolRunner`, `VersionArchive`, `VirusTotalClient`, `AssetSelection/*`, `WingetOutputParser`, `WingetUpgradeFilter`, `ETagReleaseCache`, `DownloadMirrors`, `ObservableCollectionExtensions`.
+Ported since the initial scaffold: `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBlacklistFilter`, `ShimService`, `SystemAdoptionScanner`, `PathMacroResolver`, `BackgroundCheckOrder`, `CatalogMerger`, `CatalogSearch`, `ConsoleToolRunner`, `VersionArchive`, `VirusTotal` (report parsing + client), `WingetOutputParser`, `WingetUpgradeFilter`; ETag caching and download mirrors live inside `github_client`. Not ported as standalone modules: `StarsImportHeuristics`, `CheckSchedule`, `ObservableCollectionExtensions` (C# UI plumbing).
 
 ### appwatch-infra (Infrastructure Layer)
 
@@ -50,14 +50,14 @@ Missing from original (not ported): `Preflight`, `UpdateHealthCheck`, `UpdateErr
 | `sources/gitlab` | GitLab releases API client | ✅ Ported |
 | `sources/gitverse` | GitVerse (Gitee) releases API client | ✅ Ported |
 | `sources/feed` | Generic web/feed release client | ✅ Ported |
-| `winget` | Winget CLI wrapper, exit code mapping, package upgrades | ⚠️ Simplified parser |
+| `winget` | Winget CLI wrapper, real HRESULT exit codes, transient/location retries | ✅ Ported |
 | `config_store` | Atomic JSON config (tmp + rename), corruption recovery, deduplication | ✅ Ported |
-| `catalog` | Seed/user/remote catalog entries, source enable/disable/remove | ⚠️ Basic |
-| `background_monitor` | Scheduled update checks, rate-limit aware, event broadcasting | ⚠️ Basic |
-| `self_update` | AppWatch self-update via UpdateEngine | ❌ Stub |
-| `update_engine` | Full update flow: check → download → verify SHA-256 → apply → rollback | ⚠️ Partial |
+| `catalog` | Seed/user/remote catalog entries, CatalogMerger override semantics, source management | ✅ Ported |
+| `background_monitor` | Scheduled checks, rate-limit headroom, record_outcome, summary events, schedule persistence | ✅ Ported |
+| `self_update` | AppWatch self-update via UpdateEngine | ✅ Ported |
+| `update_engine` | Full update flow: check → download → verify SHA-256 → apply → rollback; 5 strategies | ✅ Ported |
 
-Missing from original: `ExternalUpdateSourceProvider`, `PackageToolUpdateSourceProvider`, `WingetUpdateSourceProvider`, `NativeMethods.g.cs`, `NativeSystemBridge`, `ArchitectureDetector`, `PackageToolScanner`, `SystemVersionResolver`, `GitHubStarsService`, `InstalledAppScanner`, `PackageToolScanner`, `CatalogMonitor`, `AppImportCoordinator`.
+Ported since the scaffold: `SystemVersionResolver` (version_detector), `GitHubStarsService` (github_client stars API), `InstalledAppScanner` (platform `system_scanner`, Add/Remove Programs), `ArchitectureDetector` (UI `detect_arch`), `PackageToolScanner`/`ConsoleToolRunner`/`PackageToolUpdate` (core). Still missing/stub: `ExternalUpdateSourceProvider` + `PackageToolUpdateSourceProvider` + `WingetUpdateSourceProvider` (source registry partial), `CatalogMonitor`, `AppImportCoordinator`, `NativeSystemBridge` (stub), `NativeMethods.g.cs` (C# P/Invoke — N/A in Rust).
 
 ### appwatch-platform (Platform Layer)
 
@@ -69,17 +69,17 @@ Windows-specific APIs:
 | `elevation` | is_elevated via OpenProcessToken/GetTokenInformation, run_elevated via ShellExecuteW "runas" | ✅ Ported |
 | `autostart` | HKCU\Run registry read/write via Win32 Registry API | ✅ Ported |
 | `launcher` | Process launch via std::process::Command (CreateProcessW) | ✅ Ported |
-| `trust` | Authenticode verification via PowerShell Get-AuthenticodeSignature | ✅ Ported |
-| `tray` | System tray icon via Shell_NotifyIconW with context menu | ⚠️ Not wired to UI |
-| `notifications` | Balloon toast notifications via Shell_NotifyIconW NIF_INFO | ⚠️ Not wired to UI |
-| `sound` | Sound service stub | ✅ Stub |
+| `trust` | Authenticode verification via native WinVerifyTrust (wintrust.dll) | ✅ Ported |
+| `tray` | System tray icon via Shell_NotifyIconW with context menu | ✅ Ported + wired |
+| `notifications` | Toast notifications (rune-notify) | ✅ Ported + wired |
+| `sound` | System sounds via PlaySoundW (winmm) | ✅ Ported |
 | `single_instance` | Named mutex for single instance | ✅ Ported |
-| `icons` | Icon extractor stub | ✅ Stub |
-| `theme` | Theme service stub | ✅ Stub |
-| `shortcuts` | Shortcut service stub | ✅ Stub |
+| `icons` | Icon extraction via ExtractIconExW with HICON cache | ✅ Ported |
+| `theme` | System theme detection via registry (AppsUseLightTheme) | ✅ Ported |
+| `shortcuts` | Shortcut creation via COM IShellLinkW + IPersistFile | ✅ Ported |
 | `dialog_service` | Dialog service stub | ✅ Stub |
 | `native_bridge` | Native system bridge stub | ✅ Stub |
-| `system_scanner` | System scanner stub | ✅ Stub |
+| `system_scanner` | Installed-app discovery via Add/Remove Programs registry | ✅ Ported |
 
 ### appwatch-ui (Presentation Layer)
 
@@ -88,22 +88,22 @@ Rune-based UI with:
 | Module | Responsibility | Status |
 |--------|---------------|--------|
 | `lib.rs` | AppState — all UI state, service wiring, host commands | ✅ Wired |
-| `views/main.rs` | Shell navigation sidebar (Apps / Catalog / Winget / Settings / About) | ⚠️ 5 of 7 items |
-| `views/tracked_apps.rs` | App cards with version status and update buttons | ⚠️ Partial |
+| `views/main.rs` | Shell navigation sidebar (8 sections: Apps / Updates / Catalog / WinGet / Settings / Package Tools / History / About) | ✅ Ported |
+| `views/tracked_apps.rs` | App cards with version status, search, filters, sort, cards/compact modes | ✅ Ported |
 | `views/catalog.rs` | Catalog browsing with install buttons | ✅ Ported |
-| `views/winget.rs` | WinGet package upgrades with select/upgrade | ⚠️ Demo data |
+| `views/winget.rs` | WinGet package upgrades with select/upgrade (real scans) | ✅ Ported |
 | `views/updates.rs` | Updates summary with QuickCheck / Update All | ✅ Ported |
 | `views/package_tools.rs` | Scoop / Choco / Global packages | ✅ Ported |
 | `views/history.rs` | Update journal with filters | ✅ Ported |
 | `views/about.rs` | Version, platform, paths, license, links | ✅ Ported |
 | `views/settings.rs` | Language, theme, auto-check, auto-apply, GitHub PAT | ⚠️ ~15% |
-| `views/app_details.rs` | Release notes, version history, rollback, pin/skip | ⚠️ Partial |
-| `views/dialogs.rs` | Add/Edit, Batch Import, System Scanner, Self-Update, About dialogs | ⚠️ Partial |
-| `views/onboarding.rs` | Onboarding dialog | ⚠️ Partial |
-| `localization.rs` | en/ru string lookup with hot switching | ⚠️ Partial keys |
-| `theme.rs` | System/Dark/Light theme management | ⚠️ Partial |
+| `views/app_details.rs` | Release notes, version history, rollback, pin/skip | ✅ Ported |
+| `views/dialogs.rs` | Add/Edit, Confirm, Rollback, Self-Update dialogs + stars/batch-import flows | ✅ Ported |
+| `views/onboarding.rs` | Onboarding dialog (complete/skip lifecycle tested) | ✅ Ported |
+| `localization.rs` | en/ru string lookup with hot switching — 570 keys each, parity + coverage tests | ✅ Ported |
+| `theme.rs` | System/Dark/Light theme management (rune-theme-opencode) | ✅ Ported |
 
-Missing views from original: `ImportFromStarsDialog`.
+Stars import is implemented as a host-command flow (`ImportFromStars` with username input in the stars dialog); a dedicated dialog view was not needed.
 
 ## Security Model
 
@@ -114,6 +114,9 @@ Missing views from original: `ImportFromStarsDialog`.
 5. **Path traversal protection**: ZIP extraction validated against directory traversal
 6. **Rollback on failure**: Previous version archived before update, restored on health-check failure
 7. **Secret filtering**: Profile export excludes `github_token` by default
+8. **Release quarantine**: Fresh releases held back for a configurable window before auto-apply
+9. **Repository blacklist**: Noise/malicious repo patterns blocked at check time and stars import
+10. **Preflight**: Disk-space guard before applying updates
 
 ## Update Flow
 
@@ -132,7 +135,8 @@ Missing views from original: `ImportFromStarsDialog`.
    ↓
 7. On health check failure: restore_backup() → rollback
    ↓
-8. BackgroundMonitor emits MonitorEvent for UI notification
+8. BackgroundMonitor emits CycleCompleted → UI shows one summary toast per cycle
+   and persists the next-run schedule (background_check_next_run_utc)
 ```
 
 ## Data Flow

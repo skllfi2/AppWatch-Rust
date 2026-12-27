@@ -39,11 +39,11 @@ This document describes the migration from the original C# AppWatch (WinUI 3) to
 | `AssetContent` | `asset_content::AssetContent` | ✅ Full port |
 | `ProfileManager` | `profile_manager::ProfileManager` | ✅ Full port |
 | `VersionDetector` | `version_detector.rs` | ✅ Full port |
-| `AssetSelector` | `asset_selector.rs` | ⚠️ Partial |
-| `AppPaths` | `app_paths.rs` | ⚠️ Partial |
+| `AssetSelector` | `asset_selector.rs` | ✅ Full port |
+| `AppPaths` | `app_paths.rs` | ✅ Full port (portable mode + legacy migration) |
 | `UpdateSourceRegistry` | `update_sources.rs` | ⚠️ Partial |
 
-Not ported: `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBlacklistFilter`, `ShimService`, `StarsImportHeuristics`, `SystemAdoptionScanner`, `PathMacroResolver`, `BackgroundCheckOrder`, `CheckSchedule`, `CatalogMerger`, `CatalogSearch`, `ConsoleToolRunner`, `VersionArchive`, `VirusTotalClient`, `AssetSelection/*`, `WingetOutputParser`, `WingetUpgradeFilter`, `ETagReleaseCache`, `DownloadMirrors`, `ObservableCollectionExtensions`.
+Ported since the initial scaffold: `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBlacklistFilter`, `ShimService`, `SystemAdoptionScanner`, `PathMacroResolver`, `BackgroundCheckOrder`, `CatalogMerger`, `CatalogSearch`, `ConsoleToolRunner`, `VersionArchive`, `VirusTotal` (parse + client), `WingetOutputParser`, `WingetUpgradeFilter`; ETag caching and download mirrors live inside `github_client`. Not ported as standalone modules: `StarsImportHeuristics`, `CheckSchedule`, `ObservableCollectionExtensions` (C# UI plumbing).
 
 ### Infrastructure
 
@@ -57,12 +57,12 @@ Not ported: `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBla
 | `GitLabApiClient` | `sources::gitlab::GitLabClient` | ✅ Full port |
 | `GitVerseApiClient` | `sources::gitverse::GitVerseClient` | ✅ Full port |
 | `FeedWebReleaseClient` | `sources::feed::FeedClient` | ✅ Full port |
-| `WingetService` | `winget::WingetService` | ⚠️ Simplified parser |
+| `WingetService` | `winget::WingetService` | ✅ Full port (real HRESULT codes + retries) |
 | `JsonConfigStore` | `config_store::JsonConfigStore` | ✅ Full port |
-| `CatalogService` | `catalog::CatalogService` | ⚠️ Basic |
-| `BackgroundMonitor` | `background_monitor::BackgroundMonitor` | ⚠️ Basic |
-| `SelfUpdateService` | `self_update::SelfUpdateService` | ❌ Stub |
-| `UpdateEngine` | `update_engine::UpdateEngine` | ⚠️ Partial |
+| `CatalogService` | `catalog::CatalogService` | ✅ Full port (CatalogMerger parity) |
+| `BackgroundMonitor` | `background_monitor::BackgroundMonitor` | ✅ Full port (full C# cycle semantics) |
+| `SelfUpdateService` | `self_update::SelfUpdateService` | ✅ Full port |
+| `UpdateEngine` | `update_engine::UpdateEngine` | ✅ Full port (5 strategies + rollback) |
 
 ### Platform
 
@@ -73,13 +73,13 @@ Not ported: `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBla
 | `AutostartService` | `autostart::AutostartService` | ✅ Full port |
 | `AppLauncher` | `launcher::AppLauncher` | ✅ Full port |
 | `InstallerTrustService` | `trust::InstallerTrustService` | ✅ Full port |
-| `TrayService` | `tray::TrayService` | ⚠️ Not wired to UI |
-| `ToastService` | `notifications::NotificationsService` | ⚠️ Not wired to UI |
-| `SoundService` | `sound::SoundService` | ✅ Stub |
+| `TrayService` | `tray::TrayService` | ✅ Full port + wired (T-060) |
+| `ToastService` | `notifications::NotificationsService` | ✅ Full port + wired (T-061, rune-notify) |
+| `SoundService` | `sound::SoundService` | ✅ Full port (PlaySoundW) |
 | `SingleInstance` | `single_instance::SingleInstance` | ✅ Full port |
-| `IconExtractor` | `icons::IconExtractor` | ✅ Stub |
-| `ThemeService` | `theme::ThemeService` | ✅ Stub |
-| `ShortcutService` | `shortcuts::ShortcutService` | ✅ Stub |
+| `IconExtractor` | `icons::IconExtractor` | ✅ Full port (ExtractIconExW + HICON cache) |
+| `ThemeService` | `theme::ThemeService` | ✅ Full port (registry AppsUseLightTheme) |
+| `ShortcutService` | `shortcuts::ShortcutService` | ✅ Full port (COM IShellLinkW) |
 | `DialogService` | `dialog_service::DialogService` | ✅ Stub |
 | `NativeSystemBridge` | `native_bridge::NativeBridge` | ✅ Stub |
 
@@ -87,23 +87,23 @@ Not ported: `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBla
 
 | C# View | Rust Module | Status |
 |---------|------------|--------|
-| `MainWindow` / `MainViewModel` | `views::main_view` + `main_state.rs` | ⚠️ Partial |
-| `TrackedAppsPage` | `views::tracked_apps` | ⚠️ Partial |
+| `MainWindow` / `MainViewModel` | `views::main_view` + `main_state.rs` | ✅ Full port (8 nav sections) |
+| `TrackedAppsPage` | `views::tracked_apps` | ✅ Full port (search/filter/sort/cards+compact) |
 | `CatalogPage` | `views::catalog` | ✅ Full port |
-| `WingetPage` | `views::winget` | ⚠️ Demo data |
+| `WingetPage` | `views::winget` | ✅ Full port (real scans) |
 | `UpdatesPage` | `views::updates` | ✅ Full port |
 | `PackageToolsPage` | `views::package_tools` | ✅ Full port |
 | `HistoryPage` | `views::history` | ✅ Full port |
 | `AboutPage` | `views::about` | ✅ Full port |
-| `SettingsPage` | `views::settings` | ⚠️ ~15% |
-| `AppDetailsDialog` | `views::app_details` | ⚠️ Partial |
-| `AddEditDialog` | `views::dialogs` | ⚠️ Partial |
-| `BatchImportDialog` | `views::dialogs` | ⚠️ Partial |
-| `SystemScannerDialog` | `views::dialogs` | ⚠️ Partial |
-| `OnboardingDialog` | `views::onboarding` | ⚠️ Partial |
-| `RollbackVersionDialog` | `views::dialogs` | ⚠️ Partial |
-| `SelfUpdateDialog` | `views::dialogs` | ⚠️ Partial |
-| `ImportFromStarsDialog` | — | ❌ Not ported |
+| `SettingsPage` | `views::settings` | ⚠️ ~15% of the original 18 settings |
+| `AppDetailsDialog` | `views::app_details` | ✅ Full port (notes/history/rollback/pin-skip) |
+| `AddEditDialog` | `views::dialogs` | ✅ Full port |
+| `BatchImportDialog` | `views::dialogs` | ✅ Ported (file-dialog import flow) |
+| `SystemScannerDialog` | `views::dialogs` | ✅ Ported (scan via host command, dispatch tested) |
+| `OnboardingDialog` | `views::onboarding` | ✅ Full port (complete/skip tested) |
+| `RollbackVersionDialog` | `views::dialogs` | ✅ Full port |
+| `SelfUpdateDialog` | `views::dialogs` | ✅ Full port |
+| `ImportFromStarsDialog` | `views::dialogs` + `ImportFromStars` host command | ✅ Ported (username-input flow) |
 
 ## Key Behavioral Changes
 
@@ -111,13 +111,13 @@ Not ported: `Preflight`, `UpdateHealthCheck`, `UpdateErrorHints`, `RepositoryBla
 
 **C#**: Used `WinVerifyTrust` directly via P/Invoke.
 
-**Rust**: Uses PowerShell `Get-AuthenticodeSignature` (via `trust.rs`). Functionally equivalent — same underlying Windows API, different calling mechanism.
+**Rust**: Uses native `WinVerifyTrust` via windows-rs (wintrust.dll, `trust.rs`) — the same API as C#, no PowerShell. Maps `TRUST_E_NOSIGNATURE` / success / broken-chain to trust levels.
 
 ### 2. GitHub Token Storage
 
 **C#**: Stored in secure string / Windows Credential Manager.
 
-**Rust**: Encrypted via Windows DPAPI (`CryptProtectData`/`CryptUnprotectData`) through PowerShell, base64-encoded ciphertext stored in config.
+**Rust**: Encrypted via native Windows DPAPI (`CryptProtectData`/`CryptUnprotectData` through windows-rs, no PowerShell), strict UTF-8 round-trip, output blobs freed via `LocalFree`, base64-encoded ciphertext stored in config.
 
 ### 3. UI Framework
 
