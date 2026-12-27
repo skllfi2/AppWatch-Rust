@@ -1,4 +1,4 @@
-//! UI components — available for use by views (Lane A plugins take precedence for dialogs).
+//! UI components — available for use by views.
 
 pub mod app_card;
 pub mod filter_pill;

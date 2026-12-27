@@ -8,6 +8,10 @@ Rune is on `dev` branch (pre-release). Some native UI elements may not yet exist
 
 This plan defines when and how to use JS plugins as a **temporary bridge**, with mandatory convergence to native Rust when Rune adds equivalent elements.
 
+> **Status (2026-12-27): CONVERGED.** The native dialogs (`src/views/dialogs.rs`) were the
+> actual implementation all along; the dormant Lane A plugin directories have been removed
+> per the constraint above. Details: [Convergence Outcome](#convergence-outcome-2026-12-27).
+
 ## Three-Lane Rule (from CONSTITUTION.md Principle 9)
 
 | Lane | Location | For what | Compile cost |
@@ -115,3 +119,31 @@ ctx.AddCommand({
 - OpenCode desktop plugins pattern: https://github.com/anomalyco/opencode/tree/dev/packages/desktop/plugins
 - Rune plugin spec: `crates/opencode-plugin-spec/contract.json`
 - CONSTITUTION.md Principle 9 — UI Layering
+
+## Convergence Outcome (2026-12-27)
+
+The automation trigger fired (Rune dev HEAD `96d7c0cb` ≠ script pin). Investigation before
+acting:
+
+- `rune-plugin-spec` — the module every `init.js` requires — **does not exist** in the pinned
+  Rune rev (`591bc516`) **or** in current dev HEAD (`96d7c0cb`): no such crate in either
+  revision's `crates/` listing (verified locally + GitHub API).
+- No plugin host wiring exists in the app or `rune.toml` — the plugins were never loaded at
+  runtime; they were scaffolding against a hypothetical API.
+- The native dialogs (`rust/appwatch-ui/src/views/dialogs.rs` — add/edit, confirm, rollback,
+  self-update, plus batch import and system scanner flows) were the actual implementation:
+  wired into all views and covered by integration tests (host commands, dialogs_masters,
+  all_gaps suites).
+
+Per the Lane A constraint ("When Rune adds a native equivalent, the JS plugin MUST be
+removed"), convergence resolved via the native path:
+
+1. Removed the 6 dormant plugin directories (`add-edit-app`, `batch-import`, `system-scanner`,
+   `settings-auto-check`, `settings-auto-apply`, `settings-pat`) — recoverable from git history.
+2. Kept `contract.json` (T-047 deliverable) as the record of the intended plugin contract.
+3. Fixed `scripts/check-rune-update.ps1` to read the pin from `Cargo.toml` (the hardcoded
+   `fe9b5cfd` had drifted from the actual build pin `591bc516`).
+
+Tasks T-043..T-046 are superseded by the native implementation; T-048 closed. A future Rune
+rev that ships a real plugin runtime would restart this plan from scratch — the removed
+`init.js` files remain in history as the reference design.

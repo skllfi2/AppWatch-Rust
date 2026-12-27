@@ -1,6 +1,0 @@
-{
-  "app.auto_check_enabled": "Auto-check for updates",
-  "app.check_interval_hours": "Check interval (hours)",
-  "settings.auto_check.label": "Auto-check",
-  "command.settings_auto_check.label": "Auto-check settings"
-}

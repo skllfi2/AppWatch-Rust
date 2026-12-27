@@ -499,8 +499,8 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-ui/plugins/add-edit-app/`
 - **Source:** `AppWatch.App/Views/AddEditAppDialog.xaml(.cs)`
 - **End state:** `add` (Lane A temporary bridge)
-- **Status:** `[~]` Partial
-- **Tests:** dialog opens/closes, form submission adds TrackedApp to AppState
+- **Status:** `[x]` Superseded by native implementation — add/edit dialog is native (`views/dialogs.rs` + host commands); dormant JS plugin removed in T-048 convergence (`rune-plugin-spec` never existed in any Rune rev)
+- **Tests:** dialog opens/closes, form submission adds TrackedApp to AppState (host_commands, all_gaps suites)
 - **Annotation:** `// TEMPORARY: replace with native Rune element when available`
 - **Depends on:** T-042, T-029
 
@@ -508,8 +508,8 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-ui/plugins/batch-import/`
 - **Source:** `AppWatch.App/Views/BatchImportDialog.xaml(.cs)`
 - **End state:** `add` (Lane A temporary bridge)
-- **Status:** `[~]` Partial
-- **Tests:** dialog opens, file selection, import manifest
+- **Status:** `[x]` Superseded by native implementation — batch import is native (host command + file dialog flow); dormant JS plugin removed in T-048 convergence
+- **Tests:** dialog opens, file selection, import manifest (host_commands suite)
 - **Annotation:** `// TEMPORARY: replace with native Rune element when available`
 - **Depends on:** T-042, T-029
 
@@ -517,8 +517,8 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-ui/plugins/system-scanner/`
 - **Source:** `AppWatch.App/Views/SystemScannerDialog.xaml(.cs)`
 - **End state:** `add` (Lane A temporary bridge)
-- **Status:** `[~]` Partial
-- **Tests:** dialog opens, scan start/stop, results displayed
+- **Status:** `[x]` Superseded by native implementation — system scanner is native (SystemScanner dispatch, integration-tested); dormant JS plugin removed in T-048 convergence
+- **Tests:** dialog opens, scan start/stop, results displayed (dialogs_masters suite)
 - **Annotation:** `// TEMPORARY: replace with native Rune element when available`
 - **Depends on:** T-042, T-029
 
@@ -526,8 +526,8 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-ui/plugins/settings-auto-check/`, `plugins/settings-auto-apply/`, `plugins/settings-pat/`
 - **Source:** `AppWatch.App/Views/SettingsPage.xaml(.cs)`
 - **End state:** `add` (Lane A temporary bridge)
-- **Status:** `[~]` Partial
-- **Tests:** toggle auto-check, toggle auto-apply, set PAT
+- **Status:** `[x]` Superseded by native implementation — settings auto-check/auto-apply toggles and GitHub PAT (DPAPI-encrypted) are native in the Settings view; dormant JS plugins removed in T-048 convergence
+- **Tests:** toggle auto-check, toggle auto-apply, set PAT (host_commands suite)
 - **Annotation:** `// TEMPORARY: replace with native Rune element when available`
 - **Depends on:** T-042, T-033
 
@@ -543,8 +543,8 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-ui/plugins/*`, `rust/appwatch-ui/src/views/*.rs`
 - **Source:** Rune dev branch releases
 - **End state:** `replace` (remove JS plugin, add native Rust)
-- **Status:** `[ ]` Not started
-- **Tests:** native Rune view renders identically to JS plugin, plugin removed
+- **Status:** `[x]` Done — trigger fired (Rune dev HEAD `96d7c0cb` ≠ pin). Investigation: `rune-plugin-spec` absent from pinned rev (`591bc516`) and dev HEAD; plugins never loaded (no host wiring in app or rune.toml); native dialogs were the actual implementation (views/dialogs.rs + integration suites). Resolution via native path: removed 6 dormant plugin dirs, kept `contract.json` (T-047), fixed check-script pin to read Cargo.toml. Details: `docs/UI_LANE_A_PLUGINS_MIGRATION.md` § Convergence Outcome.
+- **Tests:** native views covered by integration suites (dialogs_masters, host_commands, all_gaps); plugin dirs removed (git history preserves them)
 - **Trigger:** Automation detects Rune/OpenCode desktop update with native equivalent
 - **Depends on:** T-043 through T-047
 

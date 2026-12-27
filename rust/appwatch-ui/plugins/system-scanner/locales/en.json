@@ -1,7 +1,0 @@
-{
-  "app.scan_paths": "Paths to scan",
-  "app.recursive": "Scan subdirectories",
-  "app.deep_scan": "Deep scan (read version from executables)",
-  "dialog.system_scanner.title": "System Scanner",
-  "command.system_scanner.label": "System Scanner"
-}

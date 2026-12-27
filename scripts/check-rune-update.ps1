@@ -4,7 +4,11 @@
 
 $runeSha = (Invoke-RestMethod -Uri 'https://api.github.com/repos/anomalyco/rune/commits/dev' | Select-Object -First 1 -ExpandProperty sha).Substring(0, 8)
 $ocSha = (Invoke-RestMethod -Uri 'https://api.github.com/repos/anomalyco/opencode/commits/dev' | Select-Object -First 1 -ExpandProperty sha).Substring(0, 8)
-$runePinned = 'fe9b5cfd'
+
+# Pin is read from Cargo.toml (single source of truth). The previously
+# hardcoded fe9b5cfd had drifted from the actual build pin.
+$cargo = Get-Content "$PSScriptRoot/../Cargo.toml" -Raw
+$runePinned = if ($cargo -match 'rev\s*=\s*"([0-9a-f]{40})"') { $Matches[1].Substring(0, 8) } else { 'UNKNOWN' }
 
 Write-Host "Rune: latest=$runeSha pinned=$runePinned"
 Write-Host "OpenCode desktop: latest=$ocSha"
