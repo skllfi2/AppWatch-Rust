@@ -34,6 +34,10 @@ fn main() {
     let spec = AppSpec::<AppState> {
         scenes: &[
             ("default", |_| {}),
+            // Explicit apps scene: `default` lands on onboarding for a fresh
+            // config (init sets active_tab=9 when show_onboarding), so the
+            // primary view needs its own scene for headless render checks.
+            ("apps", |s| s.active_tab = 0),
             ("updates", |s| s.active_tab = 1),
             ("catalog", |s| s.active_tab = 2),
             ("winget", |s| s.active_tab = 3),
