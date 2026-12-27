@@ -30,7 +30,7 @@ fn card(s: &AppState, t: &rune::tok::Theme, title_key: &str, desc: &str, childre
     c
 }
 
-/// One labelled toggle row: label + description on the left, On/Off button on the right.
+/// One labelled toggle row: label + description on the left, switch on the right.
 fn toggle_row(
     s: &AppState,
     t: &rune::tok::Theme,
@@ -40,35 +40,9 @@ fn toggle_row(
     on: bool,
     cmd: HostCommand,
 ) -> El {
-    row()
-        .w_full()
-        .gap(10.0)
-        .items_center()
-        .flex_wrap()
-        .child(
-            col()
-                .grow(1.0)
-                .gap(2.0)
-                .child(text(label).font(rune::tok::type_::BODY).color(t.text))
-                .child(text(desc).font(ui::CAPTION).color(t.text_secondary)),
-        )
-        .child(
-            Button::new(if on {
-                s.t("settings.auto_check.on")
-            } else {
-                s.t("settings.auto_check.off")
-            })
-            .variant(if on {
-                ButtonVariant::Submit
-            } else {
-                ButtonVariant::Outline
-            })
-            .pressed(on)
-            .on_press(move |s: &mut AppState| {
-                s.dispatch(cmd.clone());
-            })
-            .build(k),
-        )
+    ui::switch_toggle(label, desc, on, t, k, move |s: &mut AppState| {
+        s.dispatch(cmd.clone());
+    })
 }
 
 /// Settings view.

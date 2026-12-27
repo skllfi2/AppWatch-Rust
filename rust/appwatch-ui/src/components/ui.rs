@@ -30,6 +30,38 @@ pub fn button(label: impl Into<String>, variant: ButtonVariant, _k: &Kit) -> But
     Button::new(label).variant(variant)
 }
 
+/// Switch toggle component (replaces On/Off buttons).
+/// Creates a compact switch-like toggle with state indication.
+pub fn switch_toggle(
+    label: &str,
+    description: &str,
+    on: bool,
+    t: &rune::tok::Theme,
+    k: &Kit,
+    on_press: impl Fn(&mut AppState) + Send + Sync + 'static,
+) -> El {
+    let state_text = if on { "ON" } else { "OFF" };
+    
+    row()
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .child(
+            col()
+                .grow(1.0)
+                .gap(2.0)
+                .child(text(label).font(rune::tok::type_::BODY).color(t.text))
+                .child(text(description).font(CAPTION).color(t.text_secondary)),
+        )
+        .child(
+            // Switch-like button with state indicator
+            Button::new(format!("● {}", state_text))
+                .variant(if on { ButtonVariant::Submit } else { ButtonVariant::Outline })
+                .on_press(on_press)
+                .build(k),
+        )
+}
+
 /// Page header: title and subtitle.
 pub fn page_header(t: &rune::tok::Theme, title: String, subtitle: String) -> El {
     col()

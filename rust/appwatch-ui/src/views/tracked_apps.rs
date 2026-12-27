@@ -3,7 +3,7 @@
 
 use crate::components::ui;
 use crate::views::dialogs;
-use crate::{AppState, DialogKind, DialogState, HostCommand, SortMode, TrackedFilter, UpdateStage};
+use crate::{AppState, DialogKind, HostCommand, SortMode, TrackedFilter, UpdateStage};
 use appwatch_core::models::{TrackedApp, UpdateStatus};
 use rune::{Cx, El, col, row, text, text_input};
 use rune_kit::{Button, ButtonVariant};
@@ -50,12 +50,13 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     let mut container = col().w_full().gap(16.0);
 
-    // Header + primary actions.
+    // Header + primary actions (optimized: fewer buttons, grouped)
     let header_actions = row()
         .w_full()
-        .gap(8.0)
+        .gap(6.0)
         .flex_wrap()
         .items_center()
+        // Primary actions (always visible)
         .child(
             Button::new(s.t("tracked.add"))
                 .variant(ButtonVariant::Submit)
@@ -82,6 +83,7 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 })
                 .build(&k),
         )
+        // Stop button (only when busy)
         .child(
             Button::new(s.t("tracked.btn_stop"))
                 .variant(ButtonVariant::Danger)
@@ -91,39 +93,21 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 })
                 .build(&k),
         )
-        .child(
-            Button::new(s.t("tracked.btn_scan_system"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::ScanSystem);
-                })
-                .build(&k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_batch_import"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::BatchImport);
-                })
-                .build(&k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_import_from_stars"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| {
-                    s.dialog = Some(DialogState::simple(
-                        DialogKind::ImportFromStars,
-                        None,
-                        String::new(),
-                    ));
-                })
-                .build(&k),
-        )
+        // Secondary actions (more compact, ghost style)
         .child(
             Button::new(s.t("tracked.refresh"))
                 .variant(ButtonVariant::Ghost)
                 .on_press(|s: &mut AppState| {
                     s.refresh_icons();
+                })
+                .build(&k),
+        )
+        .child(
+            Button::new("⋯") // More menu placeholder
+                .variant(ButtonVariant::Ghost)
+                .on_press(|s: &mut AppState| {
+                    // TODO: Open a dropdown menu with Scan System, Batch Import, Import from Stars
+                    s.status_message = Some("More actions menu coming soon".to_string());
                 })
                 .build(&k),
         );

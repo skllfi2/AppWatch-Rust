@@ -41,9 +41,10 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     ];
 
     // Custom title bar (replaces system frame)
+    // Note: System frame may still be visible depending on Rune configuration
     let title_bar = col()
         .w_full()
-        .h(40.0)
+        .h(36.0)
         .fill(t.card)
         .border(1.0, t.card_border)
         .items_center()
@@ -60,6 +61,11 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         .color(t.text),
                 )
                 .child(
+                    text("•")
+                        .font(ui::CAPTION)
+                        .color(t.text_secondary),
+                )
+                .child(
                     text(s.t("app.subtitle"))
                         .font(ui::CAPTION)
                         .color(t.text_secondary),
@@ -68,13 +74,13 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     // Compact sidebar (narrower, no title)
     let mut sidebar = col()
-        .w(180.0)
+        .w(160.0)
         .h_full()
         .fill(t.card)
         .border(1.0, t.card_border)
-        .padding(8.0)
-        .gap(2.0)
-        .pt(8.0);
+        .padding(6.0)
+        .gap(1.0)
+        .pt(6.0);
 
     for (key, nav_key, tab) in nav_items {
         let active = s.active_tab == tab;
@@ -119,7 +125,7 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         ),
     );
 
-    // Scrollable content area.
+    // Scrollable content area (more compact)
     let scroll = col()
         .key("content-scroll")
         .grow(1.0)
@@ -128,8 +134,8 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .padding(24.0)
-        .gap(16.0)
+        .padding(16.0)
+        .gap(12.0)
         .child(content);
 
     // Main layout: title bar at top, then sidebar + content
