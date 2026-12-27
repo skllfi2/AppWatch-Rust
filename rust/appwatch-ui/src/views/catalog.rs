@@ -231,7 +231,7 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
 /// Remote + built-in catalog sources and the "add source" form.
 fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El {
-    let mut box_col = col().w_full().gap(10.0);
+    let mut children: Vec<El> = Vec::new();
 
     // Built-in sources summary.
     let seed_count = s
@@ -244,7 +244,7 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
         .iter()
         .filter(|e| e.source == "user" || e.source.starts_with("user:"))
         .count();
-    box_col = box_col.child(
+    children.push(
         row()
             .w_full()
             .gap(8.0)
@@ -256,13 +256,13 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
 
     // Configured remote sources.
     if s.config.catalog_sources.is_empty() {
-        box_col = box_col.child(ui::caption(t, s.t("catalog.empty")));
+        children.push(ui::caption(t, s.t("catalog.empty")));
     }
     for src in &s.config.catalog_sources {
         let name_toggle = src.name.clone();
         let name_refresh = src.name.clone();
         let name_remove = src.name.clone();
-        box_col = box_col.child(
+        children.push(
             row()
                 .w_full()
                 .gap(8.0)
@@ -370,14 +370,10 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
                     .build(k),
             ),
     );
-    box_col = box_col.child(form);
+    children.push(form);
 
-    box_col
-        .w_full()
-        .padding(16.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
+    // Use modern_card for consistent styling
+    ui::modern_card(t, None, children)
 }
 
 /// Render a single catalog entry card.
