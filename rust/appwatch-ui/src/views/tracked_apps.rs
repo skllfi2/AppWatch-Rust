@@ -146,30 +146,21 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .on_edit(|s: &mut AppState| &mut s.tracked_search),
         )
         .child(
-            Button::new(s.t("tracked.view_cards"))
-                .variant(if s.view_mode_cards {
-                    ButtonVariant::Submit
-                } else {
-                    ButtonVariant::Ghost
-                })
-                .pressed(s.view_mode_cards)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::SetViewModeCards);
-                })
-                .build(&k),
-        )
-        .child(
-            Button::new(s.t("tracked.view_compact"))
-                .variant(if !s.view_mode_cards {
-                    ButtonVariant::Submit
-                } else {
-                    ButtonVariant::Ghost
-                })
-                .pressed(!s.view_mode_cards)
-                .on_press(|s: &mut AppState| {
+            // View-mode segmented control with sliding indicator (rune-kit).
+            rune_kit::SegmentedControl::new(
+                &[s.t("tracked.view_cards"), s.t("tracked.view_compact")],
+                Some(usize::from(!s.view_mode_cards)),
+            )
+            .on_pick(|s: &mut AppState, i, _| match i {
+                1 => {
                     s.dispatch(HostCommand::SetViewModeCompact);
-                })
-                .build(&k),
+                }
+                _ => {
+                    s.dispatch(HostCommand::SetViewModeCards);
+                }
+            })
+            .fit()
+            .build(&k),
         );
     container = container.child(search_row);
 

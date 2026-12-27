@@ -42,43 +42,33 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .on_edit(|s: &mut AppState| &mut s.history_search),
             )
             .child(
-                Button::new(s.t("history.filter_all"))
-                    .variant(if s.history_filter == HistoryFilter::All {
-                        ButtonVariant::Submit
-                    } else {
-                        ButtonVariant::Outline
-                    })
-                    .pressed(s.history_filter == HistoryFilter::All)
-                    .on_press(|s: &mut AppState| {
-                        s.dispatch(HostCommand::HistoryFilterAll);
-                    })
-                    .build(&k),
-            )
-            .child(
-                Button::new(s.t("history.filter_errors"))
-                    .variant(if s.history_filter == HistoryFilter::Errors {
-                        ButtonVariant::Submit
-                    } else {
-                        ButtonVariant::Outline
-                    })
-                    .pressed(s.history_filter == HistoryFilter::Errors)
-                    .on_press(|s: &mut AppState| {
+                // Segmented control with sliding indicator (rune-kit) instead of
+                // three separate on/off buttons.
+                rune_kit::SegmentedControl::new(
+                    &[
+                        s.t("history.filter_all"),
+                        s.t("history.filter_errors"),
+                        s.t("history.filter_success"),
+                    ],
+                    Some(match s.history_filter {
+                        HistoryFilter::All => 0,
+                        HistoryFilter::Errors => 1,
+                        HistoryFilter::Success => 2,
+                    }),
+                )
+                .on_pick(|s: &mut AppState, i, _| match i {
+                    1 => {
                         s.dispatch(HostCommand::HistoryFilterErrors);
-                    })
-                    .build(&k),
-            )
-            .child(
-                Button::new(s.t("history.filter_success"))
-                    .variant(if s.history_filter == HistoryFilter::Success {
-                        ButtonVariant::Submit
-                    } else {
-                        ButtonVariant::Outline
-                    })
-                    .pressed(s.history_filter == HistoryFilter::Success)
-                    .on_press(|s: &mut AppState| {
+                    }
+                    2 => {
                         s.dispatch(HostCommand::HistoryFilterSuccess);
-                    })
-                    .build(&k),
+                    }
+                    _ => {
+                        s.dispatch(HostCommand::HistoryFilterAll);
+                    }
+                })
+                .fit()
+                .build(&k),
             )
             .child(
                 Button::new(s.t("history.btn_clear"))
