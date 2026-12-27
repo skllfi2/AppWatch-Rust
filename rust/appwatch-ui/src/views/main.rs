@@ -29,40 +29,52 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         _ => about::about_view(s, cx),
     };
 
-    let nav_items: [(&str, &str, usize); 10] = [
+    // Simplified navigation: 6 main items instead of 10
+    // App Details and Onboarding are accessed contextually, not from sidebar
+    let nav_items: [(&str, &str, usize); 6] = [
         ("nav.apps", "nav-apps", 0),
         ("nav.updates", "nav-updates", 1),
         ("nav.catalog", "nav-catalog", 2),
         ("nav.winget", "nav-winget", 3),
         ("nav.settings", "nav-settings", 4),
-        ("nav.package_tools", "nav-package-tools", 5),
-        ("nav.history", "nav-history", 6),
-        ("nav.about", "nav-about", 7),
-        ("nav.app_details", "nav-app-details", 8),
-        ("nav.onboarding", "nav-onboarding", 9),
+        ("nav.history", "nav-history", 5),
     ];
 
+    // Custom title bar (replaces system frame)
+    let title_bar = col()
+        .w_full()
+        .h(40.0)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .items_center()
+        .px(12.0)
+        .child(
+            rune::row()
+                .w_full()
+                .h_full()
+                .items_center()
+                .gap(8.0)
+                .child(
+                    text(s.t("app.title"))
+                        .font(ui::CARD_TITLE)
+                        .color(t.text),
+                )
+                .child(
+                    text(s.t("app.subtitle"))
+                        .font(ui::CAPTION)
+                        .color(t.text_secondary),
+                ),
+        );
+
+    // Compact sidebar (narrower, no title)
     let mut sidebar = col()
-        .w(208.0)
+        .w(180.0)
         .h_full()
         .fill(t.card)
         .border(1.0, t.card_border)
-        .padding(12.0)
-        .gap(3.0)
-        .child(
-            text(s.t("app.title"))
-                .font(ui::PAGE_TITLE)
-                .color(t.text)
-                .px(8.0)
-                .pt(4.0),
-        )
-        .child(
-            text(s.t("app.subtitle"))
-                .font(ui::CAPTION)
-                .color(t.text_secondary)
-                .px(8.0)
-                .pb(10.0),
-        );
+        .padding(8.0)
+        .gap(2.0)
+        .pt(8.0);
 
     for (key, nav_key, tab) in nav_items {
         let active = s.active_tab == tab;
@@ -120,13 +132,21 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .gap(16.0)
         .child(content);
 
-    let base = rune::row()
+    // Main layout: title bar at top, then sidebar + content
+    let base = rune::col()
         .w_full()
         .h_full()
         .fill(t.bg)
         .gap(0.0)
-        .child(sidebar)
-        .child(scroll);
+        .child(title_bar)
+        .child(
+            rune::row()
+                .w_full()
+                .grow(1.0)
+                .gap(0.0)
+                .child(sidebar)
+                .child(scroll),
+        );
 
     // Modal dialogs are mounted as an overlay layer above the whole shell.
     let mut overlays: Vec<El> = Vec::new();
