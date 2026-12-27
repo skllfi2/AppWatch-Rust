@@ -108,21 +108,18 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         })
         .collect();
 
+    // Use stat_card for better visual presentation
     container = container.child(
         row()
             .w_full()
-            .gap(8.0)
+            .gap(12.0)
             .flex_wrap()
             .items_center()
-            .child(ui::metric_chip(
-                format!("{}: {}", s.t("history.filter_all"), s.update_history.len()),
-                &t,
-            ))
-            .child(ui::metric_chip(
-                format!("{}: {}", s.t("history.col_shown"), history.len()),
-                &t,
-            )),
+            .child(ui::stat_card(&t, &s.t("history.filter_all"), &s.update_history.len().to_string(), Some("📜")))
+            .child(ui::stat_card(&t, &s.t("history.col_shown"), &history.len().to_string(), Some("👁️"))),
     );
+    
+    container = container.child(ui::divider(&t));
 
     if s.update_history.is_empty() {
         container = container.child(
@@ -166,15 +163,15 @@ fn history_entry(
     is_dark: bool,
     entry: &UpdateHistoryEntry,
 ) -> El {
-    let status_key = if entry.success {
-        "history.status_success"
+    let status_text = if entry.success {
+        s.t("history.status_success")
     } else {
-        "history.status_error"
+        s.t("history.status_error")
     };
-    let status_color = if entry.success {
-        rune::tok::accent(4, is_dark)
+    let status_variant = if entry.success {
+        ui::BadgeVariant::Success
     } else {
-        rune::tok::accent(2, is_dark)
+        ui::BadgeVariant::Error
     };
     let n_details = entry.app_name.clone();
 
@@ -197,13 +194,7 @@ fn history_entry(
                         .color(t.text),
                 )
                 .child(
-                    text(s.t(status_key))
-                        .font(ui::CAPTION)
-                        .color(status_color)
-                        .fill(t.control_track)
-                        .radius(10.0)
-                        .px(8.0)
-                        .py(3.0),
+                    ui::badge(t, &status_text, status_variant),
                 ),
         )
         .child(
