@@ -587,7 +587,7 @@ Overall porting coverage vs original C# AppWatch: **~85%** (updated from ~75-80%
 - **File:** `scripts/sign.ps1`
 - **Source:** New (Authenticode)
 - **End state:** `replace`
-- **Status:** `[ ]` Not started — requires PFX/signtool
+- **Status:** `[ ]` Deferred (user decision, 2026-12-28) — requires PFX/signtool; `scripts/sign.ps1` is ready and MSIX/win-zip artifacts build unsigned. Unblocks when a certificate is available (self-signed test cert is an option)
 - **Tests:** release binary signed
 - **Depends on:** T-038
 
