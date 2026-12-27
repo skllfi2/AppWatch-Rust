@@ -30,30 +30,24 @@ pub fn about_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let data_path = s
         .t("about.data_path")
         .replace("{path}", &s.paths.data_root.display().to_string());
-    container = container.child(
-        col()
-            .w_full()
-            .padding(16.0)
-            .gap(6.0)
-            .fill(t.card)
-            .border(1.0, t.card_border)
-            .radius(12.0)
-            .child(ui::section_title(&t, s.t("about.system_info")))
-            .child(text(version).color(t.text))
-            .child(text(s.t("about.platform")).color(t.text_secondary))
-            .child(text(config_path).font(ui::CAPTION).color(t.text_secondary))
-            .child(text(data_path).font(ui::CAPTION).color(t.text_secondary))
-            .child(
-                text(format!(
-                    "{}: {} / {}",
-                    s.t("tracked.title"),
-                    s.tracked_apps.len(),
-                    s.t("catalog.title")
-                ))
-                .font(ui::CAPTION)
-                .color(t.text_secondary),
-            ),
-    );
+    container = container.child(ui::modern_card(
+        &t,
+        Some(&s.t("about.system_info")),
+        vec![
+            text(version).color(t.text),
+            text(s.t("about.platform")).color(t.text_secondary),
+            text(config_path).font(ui::CAPTION).color(t.text_secondary),
+            text(data_path).font(ui::CAPTION).color(t.text_secondary),
+            text(format!(
+                "{}: {} / {}",
+                s.t("tracked.title"),
+                s.tracked_apps.len(),
+                s.t("catalog.title")
+            ))
+            .font(ui::CAPTION)
+            .color(t.text_secondary),
+        ],
+    ));
 
     // Quick actions.
     let actions = row()
@@ -141,41 +135,35 @@ pub fn about_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
 
     // License + links.
+    let license_card = ui::modern_card(
+        &t,
+        Some(&s.t("about.license")),
+        vec![
+            text(s.t("about.license_text")).color(t.text),
+            text(s.t("about.copyright"))
+                .font(ui::CAPTION)
+                .color(t.text_secondary),
+        ],
+    )
+    .grow(1.0);
+    let links_card = ui::modern_card(
+        &t,
+        Some(&s.t("about.links")),
+        vec![
+            text(s.t("about.github_repo")).color(t.text),
+            text(s.t("about.release_notes")).color(t.text_secondary),
+            text(s.t("about.report_issue")).color(t.text_secondary),
+            text(s.t("about.request_feature")).color(t.text_secondary),
+        ],
+    )
+    .grow(1.0);
     container = container.child(
         row()
             .w_full()
             .gap(12.0)
             .flex_wrap()
-            .child(
-                col()
-                    .grow(1.0)
-                    .padding(16.0)
-                    .gap(6.0)
-                    .fill(t.card)
-                    .border(1.0, t.card_border)
-                    .radius(12.0)
-                    .child(ui::section_title(&t, s.t("about.license")))
-                    .child(text(s.t("about.license_text")).color(t.text))
-                    .child(
-                        text(s.t("about.copyright"))
-                            .font(ui::CAPTION)
-                            .color(t.text_secondary),
-                    ),
-            )
-            .child(
-                col()
-                    .grow(1.0)
-                    .padding(16.0)
-                    .gap(6.0)
-                    .fill(t.card)
-                    .border(1.0, t.card_border)
-                    .radius(12.0)
-                    .child(ui::section_title(&t, s.t("about.links")))
-                    .child(text(s.t("about.github_repo")).color(t.text))
-                    .child(text(s.t("about.release_notes")).color(t.text_secondary))
-                    .child(text(s.t("about.report_issue")).color(t.text_secondary))
-                    .child(text(s.t("about.request_feature")).color(t.text_secondary)),
-            ),
+            .child(license_card)
+            .child(links_card),
     );
 
     container
