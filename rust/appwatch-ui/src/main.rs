@@ -50,6 +50,9 @@ fn main() {
                 s.dialog = Some(appwatch_ui::DialogState::add_app());
             }),
         ],
+        // OpenCode's embedded fonts: Inter Variable + IBM Plex Mono (rune-theme-opencode).
+        fonts: rune_theme_opencode::FONTS,
+        families: rune_theme_opencode::FAMILIES,
         ..AppSpec::new("AppWatch", (1200.0, 800.0), AppState::load, main_view)
     };
 

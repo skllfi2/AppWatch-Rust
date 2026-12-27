@@ -20,9 +20,13 @@ pub const CAPTION: TextStyle = TextStyle::new(11.5, 400.0);
 /// Section heading.
 pub const SECTION: TextStyle = TextStyle::new(13.0, 600.0);
 
-/// Neutral rune-kit theme for the active appearance.
+/// The OpenCode design-language kit for the active appearance (same pinned
+/// rev as rune-kit): semantic palette, status colors (success/warning/danger
+/// surfaces that kit Badge/Progress read), type roles, radii, elevation and
+/// motion. `Kit::neutral` was the bare fallback; this is the theme OpenCode
+/// Desktop's components render with.
 pub fn kit(is_dark: bool) -> Kit {
-    Kit::neutral(is_dark)
+    rune_theme_opencode::kit(is_dark).clone()
 }
 
 /// Resolve the active appearance and color theme.
