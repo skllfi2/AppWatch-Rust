@@ -566,8 +566,8 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-infra/src/background_monitor.rs`
 - **Source:** `AppWatch.Infrastructure/BackgroundMonitor.cs`
 - **End state:** `replace`
-- **Status:** `[~]` Partial — basic scheduled check
-- **Tests:** scheduled check, rate-limit aware, toast on updates found
+- **Status:** `[~]` Partial — C# cycle semantics landed: `record_outcome` per app (verdict persisted → priority/error backoff evolve; was never called), rate-limit headroom (defer cycle at `remaining == 0`, abort loop at `<= 3` via new `UpdateEngine::remaining_requests()`), `NoUpdatesFound` emitted only when cycle found nothing (was unconditional). Remaining: consent-gated background auto-apply (`UpdatePolicy::should_auto_apply` → engine apply; needs install-dir resolution + health-check wiring), winget background scan into summary count, `BackgroundCheckNextRunUtc` disk persistence + initial-delay honoring (fields exist in AppConfig, nothing writes them), single summary toast per cycle (C# `IToastService.ShowSummary`) vs current per-app toasts.
+- **Tests:** empty_cycle_emits_no_updates_found, remaining_requests_none_before_first_call, scheduled check, toast on updates found (UI layer)
 - **Depends on:** T-015, T-025
 
 ### T-038: Packaging (rune bundle)

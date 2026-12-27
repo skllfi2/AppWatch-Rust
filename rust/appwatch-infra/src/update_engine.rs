@@ -181,6 +181,13 @@ impl UpdateEngine {
         }
     }
 
+    /// Last observed GitHub rate-limit headroom (`None` before the first API
+    /// call). Used by the background monitor to defer cycles and leave request
+    /// headroom for user-initiated checks (C# `BackgroundMonitor` parity).
+    pub fn remaining_requests(&self) -> Option<i64> {
+        self.github_client.rate_limit().remaining
+    }
+
     /// Check for updates for the given app.
     ///
     /// Fetches releases from GitHub or web feeds (depending on update_kind),
@@ -1049,6 +1056,19 @@ mod tests {
             }
             Err(_) => {} // GitHub/feed fetch failure — blacklist check passed
         }
+    }
+
+    #[test]
+    fn remaining_requests_none_before_first_call() {
+        let root = TempDir::new().unwrap();
+        let engine = UpdateEngine::new(
+            GitHubClient::new(None),
+            FileStore::new(),
+            VersionStore::new(root.path()),
+            root.path().join("staging"),
+        );
+        // No API call yet → no rate-limit headers observed.
+        assert_eq!(engine.remaining_requests(), None);
     }
 
     #[tokio::test]

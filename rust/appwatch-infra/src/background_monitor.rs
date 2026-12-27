@@ -144,6 +144,14 @@ impl BackgroundMonitor {
     }
 
     /// Run a single check cycle across all tracked apps.
+    ///
+    /// C# `BackgroundMonitor` parity details:
+    /// - defer the whole cycle when the GitHub rate limit is exhausted
+    /// - abort the loop when only [`RATE_LIMIT_HEADROOM`] requests remain in
+    ///   the window, keeping headroom for user-initiated checks
+    /// - record each verdict via `BackgroundCheckOrder::record_outcome` so the
+    ///   next cycle's priority and error backoff evolve
+    /// - emit `NoUpdatesFound` only when the cycle actually found nothing
     async fn run_check_cycle(
         engine: &Arc<tokio::sync::Mutex<UpdateEngine>>,
         apps: &Arc<tokio::sync::Mutex<Vec<TrackedApp>>>,
@@ -159,10 +167,22 @@ impl BackgroundMonitor {
         }
 
         let config_guard = config.read().await;
-        let apps_guard = apps.lock().await;
 
-        // Use BackgroundCheckOrder to prioritize apps for rate-limit awareness
-        let prioritized_apps = appwatch_core::background_check_order::BackgroundCheckOrder::prioritize(&apps_guard);
+        // C# parity: defer the cycle when the rate limit is exhausted (the
+        // client reports the last observed headers; None before the first call).
+        if engine.lock().await.remaining_requests() == Some(0) {
+            return;
+        }
+
+        // Use BackgroundCheckOrder to prioritize apps for rate-limit awareness.
+        // The read lock is dropped right after: verdicts are recorded with
+        // separate mutable locks inside the loop.
+        let prioritized_apps = {
+            let apps_guard = apps.lock().await;
+            appwatch_core::background_check_order::BackgroundCheckOrder::prioritize(&apps_guard)
+        };
+
+        let mut updates_found = 0usize;
 
         for app in prioritized_apps.iter() {
             if !app.enabled {
@@ -170,13 +190,39 @@ impl BackgroundMonitor {
             }
 
             let mut engine_guard = engine.lock().await;
+
+            // C# parity: stop when burning the last requests; leave headroom
+            // for user-initiated checks.
+            if let Some(remaining) = engine_guard.remaining_requests() {
+                if remaining <= RATE_LIMIT_HEADROOM {
+                    break;
+                }
+            }
+
             let result = engine_guard
                 .check_for_updates(app, &config_guard, arch)
                 .await;
+            drop(engine_guard);
+
+            // C# parity (B9+P6): persist the verdict — drives the next cycle's
+            // priority and error backoff.
+            if let Ok(check_result) = &result {
+                let mut apps_mut = apps.lock().await;
+                if let Some(tracked) = apps_mut
+                    .iter_mut()
+                    .find(|a| a.name.eq_ignore_ascii_case(&app.name))
+                {
+                    appwatch_core::background_check_order::BackgroundCheckOrder::record_outcome(
+                        tracked,
+                        check_result.status,
+                    );
+                }
+            }
 
             match result {
                 Ok(check_result) => match check_result.status {
                     UpdateStatus::UpdateAvailable => {
+                        updates_found += 1;
                         let new_version = check_result
                             .new_release
                             .as_ref()
@@ -211,9 +257,15 @@ impl BackgroundMonitor {
             }
         }
 
-        let _ = event_tx.send(MonitorEvent::NoUpdatesFound);
+        if updates_found == 0 {
+            let _ = event_tx.send(MonitorEvent::NoUpdatesFound);
+        }
     }
 }
+
+/// C# parity: abort a background cycle when only this many GitHub requests
+/// remain in the window, keeping headroom for user-initiated checks.
+const RATE_LIMIT_HEADROOM: i64 = 3;
 
 impl Default for BackgroundMonitor {
     fn default() -> Self {
@@ -260,6 +312,40 @@ mod tests {
         let monitor = BackgroundMonitor::new(&config, 6);
         let _rx = monitor.subscribe();
         // Just verify it doesn't panic.
+    }
+
+    #[tokio::test]
+    async fn empty_cycle_emits_no_updates_found() {
+        let root = TempDir::new().unwrap();
+        let config = Arc::new(RwLock::new(AppConfig::default()));
+        let engine: Arc<tokio::sync::Mutex<UpdateEngine>> =
+            Arc::new(tokio::sync::Mutex::new(UpdateEngine::new(
+                GitHubClient::new(None),
+                FileStore::new(),
+                VersionStore::new(root.path()),
+                root.path().join("staging"),
+            )));
+        let apps: Arc<tokio::sync::Mutex<Vec<TrackedApp>>> =
+            Arc::new(tokio::sync::Mutex::new(Vec::new()));
+
+        let monitor = BackgroundMonitor::new(&AppConfig::default(), 6);
+        let mut rx = monitor.subscribe();
+
+        monitor
+            .start(engine, apps, config, SystemArchitecture::X86_64)
+            .await
+            .unwrap();
+
+        // The initial cycle with no apps must emit NoUpdatesFound promptly
+        // (no network calls — the app list is empty). Previously the event
+        // was emitted unconditionally, even after updates were found.
+        let ev = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("cycle event timed out")
+            .expect("receiver error");
+        assert!(matches!(ev, MonitorEvent::NoUpdatesFound));
+
+        monitor.stop().await;
     }
 
     #[tokio::test]
