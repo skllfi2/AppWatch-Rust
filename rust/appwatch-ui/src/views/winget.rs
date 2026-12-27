@@ -70,16 +70,20 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     container = container.child(
         row()
             .w_full()
-            .gap(8.0)
+            .gap(12.0)
             .flex_wrap()
             .items_center()
-            .child(ui::metric_chip(
-                format!("{}: {}", s.t("winget.title"), s.winget_upgrades.len()),
+            .child(ui::stat_card(
                 &t,
+                &s.t("winget.title"),
+                &s.winget_upgrades.len().to_string(),
+                Some("📦"),
             ))
-            .child(ui::metric_chip(
-                format!("{}: {}", s.t("winget.col_select"), selected_count),
+            .child(ui::stat_card(
                 &t,
+                &s.t("winget.col_select"),
+                &selected_count.to_string(),
+                Some("☑️"),
             ))
             .child(
                 text(
@@ -95,6 +99,8 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 }),
             ),
     );
+
+    container = container.child(ui::divider(&t));
 
     // Search + install-by-ID row.
     container = container.child(
@@ -214,101 +220,104 @@ fn winget_entry(
         })
         .build(k);
 
-    let _ = is_dark;
-    col()
+    // Status badge: update available vs up to date.
+    let (badge_text, badge_variant) = if has_update {
+        (
+            s.t("tracked.status_update_available"),
+            ui::BadgeVariant::Info,
+        )
+    } else {
+        (s.t("tracked.status_up_to_date"), ui::BadgeVariant::Success)
+    };
+
+    let header = row()
         .w_full()
-        .padding(12.0)
-        .gap(8.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(10.0)
+        .gap(10.0)
+        .items_center()
+        .child(select_btn)
         .child(
-            row()
-                .w_full()
-                .gap(10.0)
-                .items_center()
-                .child(select_btn)
+            col()
+                .grow(1.0)
+                .gap(2.0)
+                .child(text(&upgrade.name).font(ui::CARD_TITLE).color(t.text))
                 .child(
-                    col()
-                        .grow(1.0)
-                        .gap(2.0)
-                        .child(text(&upgrade.name).font(ui::CARD_TITLE).color(t.text))
-                        .child(
-                            text(&upgrade.package_id)
-                                .font(ui::CAPTION)
-                                .color(t.text_secondary),
-                        ),
-                )
-                .child(
-                    col()
-                        .gap(2.0)
-                        .child(
-                            text(format!(
-                                "{}: {}",
-                                s.t("winget.col_current"),
-                                if upgrade.current_version.is_empty() {
-                                    "—"
-                                } else {
-                                    &upgrade.current_version
-                                }
-                            ))
-                            .font(ui::CAPTION)
-                            .color(t.text_secondary),
-                        )
-                        .child(
-                            text(format!(
-                                "{}: {}",
-                                s.t("winget.col_available"),
-                                if upgrade.available_version.is_empty() {
-                                    "—"
-                                } else {
-                                    &upgrade.available_version
-                                }
-                            ))
-                            .font(ui::CAPTION)
-                            .color(if has_update {
-                                rune::tok::accent(3, is_dark)
-                            } else {
-                                t.text_secondary
-                            }),
-                        ),
+                    text(&upgrade.package_id)
+                        .font(ui::CAPTION)
+                        .color(t.text_secondary),
                 ),
         )
+        .child(ui::badge(t, &badge_text, badge_variant))
         .child(
-            row()
-                .w_full()
-                .gap(6.0)
-                .flex_wrap()
+            col()
+                .gap(2.0)
                 .child(
-                    Button::new(s.t("winget.upgrade_selected"))
-                        .variant(ButtonVariant::Neutral)
-                        .disabled(!has_update || s.is_busy)
-                        .on_press(move |s: &mut AppState| {
-                            s.dispatch(HostCommand::WingetUpgradeOne {
-                                package_id: package_id.clone(),
-                            });
-                        })
-                        .build(k),
+                    text(format!(
+                        "{}: {}",
+                        s.t("winget.col_current"),
+                        if upgrade.current_version.is_empty() {
+                            "—"
+                        } else {
+                            &upgrade.current_version
+                        }
+                    ))
+                    .font(ui::CAPTION)
+                    .color(t.text_secondary),
                 )
                 .child(
-                    Button::new(s.t("tracked.btn_app_details"))
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(move |s: &mut AppState| {
-                            if let Some(app) = s
-                                .tracked_apps
-                                .iter()
-                                .find(|a| {
-                                    a.winget_package_id.as_deref() == Some(package_id2.as_str())
-                                })
-                                .cloned()
-                            {
-                                s.dispatch(HostCommand::AppDetails { key: app.name });
-                            } else {
-                                s.status_message =
-                                    Some(format!("{}: {}", s.t("tracked.empty"), package_id2));
-                            }
-                        })
-                        .build(k),
+                    text(format!(
+                        "{}: {}",
+                        s.t("winget.col_available"),
+                        if upgrade.available_version.is_empty() {
+                            "—"
+                        } else {
+                            &upgrade.available_version
+                        }
+                    ))
+                    .font(ui::CAPTION)
+                    .color(if has_update {
+                        rune::tok::accent(3, is_dark)
+                    } else {
+                        t.text_secondary
+                    }),
                 ),
+        );
+
+    let actions = row()
+        .w_full()
+        .gap(6.0)
+        .flex_wrap()
+        .child(
+            Button::new(s.t("winget.upgrade_selected"))
+                .variant(ButtonVariant::Neutral)
+                .disabled(!has_update || s.is_busy)
+                .on_press(move |s: &mut AppState| {
+                    s.dispatch(HostCommand::WingetUpgradeOne {
+                        package_id: package_id.clone(),
+                    });
+                })
+                .build(k),
         )
+        .child(
+            Button::new(s.t("tracked.btn_app_details"))
+                .variant(ButtonVariant::Ghost)
+                .on_press(move |s: &mut AppState| {
+                    if let Some(app) = s
+                        .tracked_apps
+                        .iter()
+                        .find(|a| {
+                            a.winget_package_id.as_deref() == Some(package_id2.as_str())
+                        })
+                        .cloned()
+                    {
+                        s.dispatch(HostCommand::AppDetails { key: app.name });
+                    } else {
+                        s.status_message =
+                            Some(format!("{}: {}", s.t("tracked.empty"), package_id2));
+                    }
+                })
+                .build(k),
+        );
+
+    // Use modern_card for consistent styling
+    ui::modern_card(t, None, vec![header, actions])
 }
