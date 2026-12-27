@@ -9,25 +9,15 @@ use appwatch_core::models::AppTheme;
 use rune::{Cx, El, col, row, text, text_input};
 use rune_kit::{Button, ButtonVariant};
 
-/// A titled settings card.
+/// A titled settings card using modern_card component.
 fn card(s: &AppState, t: &rune::tok::Theme, title_key: &str, desc: &str, children: Vec<El>) -> El {
-    let mut c = col()
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
-        .child(
-            col()
-                .gap(2.0)
-                .child(text(s.t(title_key)).font(ui::CARD_TITLE).color(t.text))
-                .child(text(desc).font(ui::CAPTION).color(t.text_secondary)),
-        );
-    for child in children {
-        c = c.child(child);
-    }
-    c
+    let mut header_children = vec![
+        text(s.t(title_key)).font(ui::CARD_TITLE).color(t.text),
+        text(desc).font(ui::CAPTION).color(t.text_secondary),
+    ];
+    header_children.extend(children);
+    
+    ui::modern_card(t, None, header_children)
 }
 
 /// One labelled toggle row: label + description on the left, switch on the right.
@@ -164,6 +154,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         &s.t("settings.general_desc"),
         general_children,
     ));
+    container = container.child(ui::divider(&t));
 
     // ---- Updates ----
     let updates_children = vec![
@@ -327,23 +318,26 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         &s.t("settings.behavior_desc"),
         behavior_children,
     ));
+    container = container.child(ui::divider(&t));
 
     // ---- GitHub PAT ----
     let pat_is_set = s.github_token_encrypted.is_some();
+    let pat_status_text = if pat_is_set {
+        s.t("settings.pat_set")
+    } else {
+        s.t("settings.pat_set_placeholder")
+    };
     let pat_children = vec![
         row().w_full().gap(8.0).flex_wrap().items_center().child(
-            text(if pat_is_set {
-                s.t("settings.pat_set")
-            } else {
-                s.t("settings.pat_set_placeholder")
-            })
-            .key("github-pat")
-            .font(ui::CAPTION)
-            .color(if pat_is_set {
-                rune::tok::accent(4, is_dark)
-            } else {
-                t.text_secondary
-            }),
+            ui::badge(
+                &t,
+                &pat_status_text,
+                if pat_is_set {
+                    ui::BadgeVariant::Success
+                } else {
+                    ui::BadgeVariant::Warning
+                },
+            )
         ),
         text_input(&s.pat_input, rune::tok::type_::BODY)
             .key("github-pat-input")
