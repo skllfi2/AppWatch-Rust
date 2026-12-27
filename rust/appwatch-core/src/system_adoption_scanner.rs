@@ -262,6 +262,7 @@ impl SystemAdoptionScanner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::UpdateKind;
 
     #[test]
     fn test_try_match_exact_executable_name() {
