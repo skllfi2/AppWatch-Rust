@@ -408,36 +408,13 @@ fn catalog_entry(
             .to_string()
     };
 
+    // Use ui::badge for consistent styling
     let mut badges = row().gap(6.0).flex_wrap().items_center();
     badges = badges
-        .child(
-            text(ui::category_label(s, category_from_key(&entry.category)))
-                .font(ui::CAPTION)
-                .color(t.text_secondary)
-                .fill(t.control_track)
-                .radius(10.0)
-                .px(8.0)
-                .py(3.0),
-        )
-        .child(
-            text(source_label)
-                .font(ui::CAPTION)
-                .color(t.text_secondary)
-                .fill(t.control_track)
-                .radius(10.0)
-                .px(8.0)
-                .py(3.0),
-        );
+        .child(ui::badge(t, &ui::category_label(s, category_from_key(&entry.category)), ui::BadgeVariant::Info))
+        .child(ui::badge(t, &source_label, ui::BadgeVariant::Info));
     if is_installed {
-        badges = badges.child(
-            text(s.t("catalog.installed"))
-                .font(ui::CAPTION)
-                .color(rune::tok::accent(4, is_dark))
-                .fill(t.control_track)
-                .radius(10.0)
-                .px(8.0)
-                .py(3.0),
-        );
+        badges = badges.child(ui::badge(t, &s.t("catalog.installed"), ui::BadgeVariant::Success));
     }
 
     let mut actions = row().gap(6.0).flex_wrap().items_center();
@@ -476,44 +453,39 @@ fn catalog_entry(
         );
     }
 
-    col()
+    // Use modern_card for consistent styling
+    let header = row()
         .w_full()
-        .padding(16.0)
         .gap(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
+        .items_center()
+        .child(ui::monogram(&entry.name, is_dark, t))
         .child(
-            row()
-                .w_full()
-                .gap(10.0)
-                .items_center()
-                .child(ui::monogram(&entry.name, is_dark, t))
+            col()
+                .grow(1.0)
+                .gap(2.0)
+                .child(text(&entry.name).font(ui::CARD_TITLE).color(t.text))
                 .child(
-                    col()
-                        .grow(1.0)
-                        .gap(2.0)
-                        .child(text(&entry.name).font(ui::CARD_TITLE).color(t.text))
-                        .child(
-                            text(format!(
-                                "{}: {}",
-                                s.t("catalog.col_package"),
-                                entry.package_id
-                            ))
-                            .font(ui::CAPTION)
-                            .color(t.text_secondary),
-                        ),
+                    text(format!(
+                        "{}: {}",
+                        s.t("catalog.col_package"),
+                        entry.package_id
+                    ))
+                    .font(ui::CAPTION)
+                    .color(t.text_secondary),
                 ),
-        )
-        .child(
-            text(if entry.description.is_empty() {
-                "—"
-            } else {
-                entry.description.as_str()
-            })
-            .font(rune::tok::type_::BODY)
-            .color(t.text_secondary),
-        )
-        .child(badges)
-        .child(actions)
+        );
+    
+    let description_text = text(if entry.description.is_empty() {
+        "—"
+    } else {
+        entry.description.as_str()
+    })
+    .font(rune::tok::type_::BODY)
+    .color(t.text_secondary);
+    
+    ui::modern_card(
+        t,
+        None,
+        vec![header, description_text, badges, actions],
+    )
 }
