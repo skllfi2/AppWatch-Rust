@@ -44,7 +44,7 @@ pub fn app_details_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(app_detail_card(s, &t, &k, is_dark, a))
                 .child(release_notes_card(s, &t, a))
                 .child(pin_skip_card(s, &t, &k, a))
-                .child(version_history_card(s, &t, is_dark));
+                .child(version_history_card(s, &t, &k, is_dark));
         }
         None => {
             container = container.child(
@@ -285,7 +285,7 @@ fn app_detail_card(
                         .font(ui::CAPTION)
                         .color(t.text_secondary),
                 )
-                .child(ui::badge(t, &status_text(s, status), ui::status_badge_variant(status))),
+                .child(ui::badge(k, &status_text(s, status), ui::status_badge_variant(status))),
         )
         .child(actions)
         .child(toggles);
@@ -453,7 +453,12 @@ fn pin_skip_card(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit, app: &Tr
 }
 
 /// Version history card from real `update_history` for the selected app (newest first).
-fn version_history_card(s: &AppState, t: &rune::tok::Theme, _is_dark: bool) -> El {
+fn version_history_card(
+    s: &AppState,
+    t: &rune::tok::Theme,
+    k: &rune_kit::Kit,
+    _is_dark: bool,
+) -> El {
     let app_name = s.selected_app.as_deref().unwrap_or("");
     let mut entries: Vec<&UpdateHistoryEntry> = s
         .update_history
@@ -498,7 +503,7 @@ fn version_history_card(s: &AppState, t: &rune::tok::Theme, _is_dark: bool) -> E
             let st_variant = if entry.success {
                 ui::BadgeVariant::Success
             } else {
-                ui::BadgeVariant::Error
+                ui::BadgeVariant::Danger
             };
             card = card.child(
                 row()
@@ -511,7 +516,7 @@ fn version_history_card(s: &AppState, t: &rune::tok::Theme, _is_dark: bool) -> E
                             .font(rune::tok::type_::BODY)
                             .color(t.text),
                     )
-                    .child(ui::badge(t, &st_text, st_variant))
+                    .child(ui::badge(k, &st_text, st_variant))
                     .child(
                         text(format!(
                             "{age} · {}",

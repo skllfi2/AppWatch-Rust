@@ -3,7 +3,13 @@
 use crate::{AppState, Language};
 use appwatch_core::models::{AppCategory, AppTheme, UpdateStatus};
 use rune::{Color, Cx, El, TextStyle, col, row, text};
-use rune_kit::{Button, ButtonVariant, Kit};
+use rune_kit::{
+    Badge as KitBadge, BadgeVariant as KitBadgeVariant, Button, ButtonVariant,
+    Divider as KitDivider, Kit, Progress as KitProgress,
+};
+
+/// Kit badge variants re-exported for views (`ui::BadgeVariant::Success` etc.).
+pub use rune_kit::BadgeVariant;
 
 /// Large page title.
 pub const PAGE_TITLE: TextStyle = TextStyle::new(22.0, 700.0);
@@ -30,54 +36,7 @@ pub fn button(label: impl Into<String>, variant: ButtonVariant, _k: &Kit) -> But
     Button::new(label).variant(variant)
 }
 
-/// Switch toggle component (replaces On/Off buttons).
-/// Creates a modern switch-like toggle with animated state indication.
-pub fn switch_toggle(
-    label: &str,
-    description: &str,
-    on: bool,
-    t: &rune::tok::Theme,
-    _k: &Kit,
-    on_press: impl Fn(&mut AppState) + Send + Sync + 'static,
-) -> El {
-    // Modern switch design: rounded track with sliding thumb
-    let track_width = 44.0;
-    let track_height = 24.0;
-    let thumb_size = 18.0;
-    let thumb_offset = if on { track_width - thumb_size - 3.0 } else { 3.0 };
-    
-    row()
-        .w_full()
-        .gap(12.0)
-        .items_center()
-        .child(
-            col()
-                .grow(1.0)
-                .gap(2.0)
-                .child(text(label).font(rune::tok::type_::BODY).color(t.text))
-                .child(text(description).font(CAPTION).color(t.text_secondary)),
-        )
-        .child(
-            // Switch track
-            row()
-                .w(track_width)
-                .h(track_height)
-                .radius(track_height / 2.0)
-                .fill(if on { t.text } else { t.card_border })
-                .items_center()
-                .px(3.0)
-                .child(
-                    // Switch thumb
-                    row()
-                        .w(thumb_size)
-                        .h(thumb_size)
-                        .radius(thumb_size / 2.0)
-                        .fill(t.bg)
-                        .ml(thumb_offset - 3.0),
-                )
-                .on_press(on_press),
-        )
-}
+
 
 /// Modern card component with optional header and actions.
 pub fn modern_card(
@@ -108,93 +67,32 @@ pub fn modern_card(
     card
 }
 
-/// Progress bar component.
-pub fn progress_bar(
-    t: &rune::tok::Theme,
-    progress: f32, // 0.0 to 1.0
-    label: Option<&str>,
-) -> El {
-    let clamped = progress.clamp(0.0, 1.0);
-    
-    let mut col = col()
-        .w_full()
-        .gap(4.0);
-    
-    if let Some(label_text) = label {
-        col = col.child(
-            row()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .child(text(label_text).font(CAPTION).color(t.text_secondary))
-                .child(text(format!("{:.0}%", clamped * 100.0)).font(CAPTION).color(t.text_secondary)),
-        );
+/// Progress bar — delegates to `rune_kit::Progress`.
+///
+/// `value` is `0.0..=1.0`; **`None` renders a true indeterminate sweeping bar**
+/// (use while an operation's progress is unknown, e.g. "checking updates").
+/// Determinate bars show the "{n}%" value automatically.
+pub fn progress_bar(k: &Kit, value: Option<f32>, label: Option<&str>) -> El {
+    let mut p = KitProgress::new(value);
+    if let Some(l) = label {
+        p = p.label(l);
     }
-    
-    // Background track with proportional foreground bar (w_frac = % of parent).
-    col.child(
-        row()
-            .w_full()
-            .h(8.0)
-            .radius(4.0)
-            .fill(t.control_track)
-            .child(
-                row()
-                    .h(8.0)
-                    .radius(4.0)
-                    .fill(rune::tok::accent(0, t_is_dark_hint(t)))
-                    // Keep a sliver visible at 0% so the track doesn't look broken.
-                    .w_frac(clamped.max(0.01)),
-            ),
-    )
+    if value.is_some() {
+        p = p.show_value();
+    }
+    p.build(k)
 }
 
-/// Badge component for status indicators.
-pub fn badge(
-    t: &rune::tok::Theme,
-    text_content: &str,
-    variant: BadgeVariant,
-) -> El {
-    let color = match variant {
-        BadgeVariant::Success => rune::tok::accent(4, t_is_dark_hint(t)),
-        BadgeVariant::Error => rune::tok::accent(2, t_is_dark_hint(t)),
-        BadgeVariant::Warning => rune::tok::accent(3, t_is_dark_hint(t)),
-        BadgeVariant::Info => t.text_secondary,
-    };
-
-    row()
-        .px(8.0)
-        .py(4.0)
-        .radius(12.0)
-        .fill(t.control_track)
-        .child(
-            text(text_content)
-                .font(CAPTION)
-                .color(color),
-        )
+/// Badge component for status indicators — delegates to `rune_kit::Badge`
+/// (semantic success/warning/danger surfaces, a11y role, truncate/mono extras).
+pub fn badge(k: &Kit, text_content: &str, variant: KitBadgeVariant) -> El {
+    KitBadge::new(text_content).variant(variant).build(k)
 }
 
-/// Heuristic: dark theme detection from the background's linear-sRGB luminance.
-fn t_is_dark_hint(t: &rune::tok::Theme) -> bool {
-    // Linear sRGB luminance; dark backgrounds sit well below 0.5.
-    t.bg.r * 0.2126 + t.bg.g * 0.7152 + t.bg.b * 0.0722 < 0.5
-}
-
-/// Badge variants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BadgeVariant {
-    Success,
-    Error,
-    Warning,
-    Info,
-}
-
-/// Divider component.
-pub fn divider(t: &rune::tok::Theme) -> El {
-    row()
-        .w_full()
-        .h(1.0)
-        .fill(t.card_border)
+/// Divider component — delegates to `rune_kit::Divider` (1pt rule,
+/// `k.c.border_base`, role "separator", theme-aware thickness).
+pub fn divider(k: &Kit) -> El {
+    KitDivider::horizontal().build(k)
 }
 
 /// Stat card for displaying metrics.
@@ -308,16 +206,16 @@ pub fn status_key(status: Option<UpdateStatus>) -> &'static str {
     }
 }
 
-/// Map an update status to a badge variant for consistent status colours.
-pub fn status_badge_variant(status: Option<UpdateStatus>) -> BadgeVariant {
+/// Map an update status to a rune-kit badge variant for consistent status colours.
+pub fn status_badge_variant(status: Option<UpdateStatus>) -> KitBadgeVariant {
     match status {
-        Some(UpdateStatus::UpdateAvailable) => BadgeVariant::Info,
-        Some(UpdateStatus::UpToDate) => BadgeVariant::Success,
-        Some(UpdateStatus::Error) => BadgeVariant::Error,
-        Some(UpdateStatus::Pinned) => BadgeVariant::Warning,
-        Some(UpdateStatus::Disabled) => BadgeVariant::Warning,
-        Some(UpdateStatus::NoMatchingAsset) => BadgeVariant::Warning,
-        None => BadgeVariant::Info,
+        Some(UpdateStatus::UpdateAvailable) => KitBadgeVariant::Accent,
+        Some(UpdateStatus::UpToDate) => KitBadgeVariant::Success,
+        Some(UpdateStatus::Error) => KitBadgeVariant::Danger,
+        Some(UpdateStatus::Pinned) => KitBadgeVariant::Neutral,
+        Some(UpdateStatus::Disabled) => KitBadgeVariant::Neutral,
+        Some(UpdateStatus::NoMatchingAsset) => KitBadgeVariant::Warning,
+        None => KitBadgeVariant::Neutral,
     }
 }
 
@@ -397,15 +295,9 @@ pub fn caption(t: &rune::tok::Theme, s: String) -> El {
     text(s).font(CAPTION).color(t.text_secondary)
 }
 
-/// Small pill showing a metric / count.
-pub fn metric_chip(label: String, t: &rune::tok::Theme) -> El {
-    text(label)
-        .font(CAPTION)
-        .color(t.text_secondary)
-        .fill(t.control_track)
-        .radius(10.0)
-        .px(8.0)
-        .py(3.0)
+/// Small pill showing a metric / count — a subtle `rune_kit::Badge`.
+pub fn metric_chip(k: &Kit, label: String) -> El {
+    KitBadge::new(label).variant(KitBadgeVariant::Subtle).build(k)
 }
 
 /// A horizontal row of buttons/spacers.

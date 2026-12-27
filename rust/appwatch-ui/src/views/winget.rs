@@ -100,7 +100,7 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             ),
     );
 
-    container = container.child(ui::divider(&t));
+    container = container.child(ui::divider(&k));
 
     // Search + install-by-ID row.
     container = container.child(
@@ -224,7 +224,7 @@ fn winget_entry(
     let (badge_text, badge_variant) = if has_update {
         (
             s.t("tracked.status_update_available"),
-            ui::BadgeVariant::Info,
+            ui::BadgeVariant::Accent,
         )
     } else {
         (s.t("tracked.status_up_to_date"), ui::BadgeVariant::Success)
@@ -246,7 +246,7 @@ fn winget_entry(
                         .color(t.text_secondary),
                 ),
         )
-        .child(ui::badge(t, &badge_text, badge_variant))
+        .child(ui::badge(k, &badge_text, badge_variant))
         .child(
             col()
                 .gap(2.0)

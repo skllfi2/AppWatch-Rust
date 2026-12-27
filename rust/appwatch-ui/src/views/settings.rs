@@ -20,7 +20,8 @@ fn card(s: &AppState, t: &rune::tok::Theme, title_key: &str, desc: &str, childre
     ui::modern_card(t, None, header_children)
 }
 
-/// One labelled toggle row: label + description on the left, switch on the right.
+/// One labelled toggle row: label + description on the left, rune-kit
+/// `Switch` on the right (animated track/thumb, focus ring, a11y role).
 fn toggle_row(
     _s: &AppState,
     t: &rune::tok::Theme,
@@ -30,9 +31,26 @@ fn toggle_row(
     on: bool,
     cmd: HostCommand,
 ) -> El {
-    ui::switch_toggle(label, desc, on, t, k, move |s: &mut AppState| {
-        s.dispatch(cmd.clone());
-    })
+    row()
+        .w_full()
+        .gap(12.0)
+        .items_center()
+        .child(
+            col()
+                .grow(1.0)
+                .gap(2.0)
+                .child(text(label).font(rune::tok::type_::BODY).color(t.text))
+                .child(text(desc).font(ui::CAPTION).color(t.text_secondary)),
+        )
+        .child(
+            rune_kit::Switch::new(on)
+                .label(label.to_string())
+                .hide_label()
+                .on_toggle(move |s: &mut AppState| {
+                    s.dispatch(cmd.clone());
+                })
+                .build(k),
+        )
 }
 
 /// Settings view.
@@ -154,7 +172,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         &s.t("settings.general_desc"),
         general_children,
     ));
-    container = container.child(ui::divider(&t));
+    container = container.child(ui::divider(&k));
 
     // ---- Updates ----
     let updates_children = vec![
@@ -318,7 +336,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         &s.t("settings.behavior_desc"),
         behavior_children,
     ));
-    container = container.child(ui::divider(&t));
+    container = container.child(ui::divider(&k));
 
     // ---- GitHub PAT ----
     let pat_is_set = s.github_token_encrypted.is_some();
@@ -330,7 +348,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let pat_children = vec![
         row().w_full().gap(8.0).flex_wrap().items_center().child(
             ui::badge(
-                &t,
+                &k,
                 &pat_status_text,
                 if pat_is_set {
                     ui::BadgeVariant::Success

@@ -15,7 +15,7 @@ serde_json = "1"
 # Rune UI — pinned to the same rev OpenCode Desktop uses, with desktop-shell for native
 # window creation on Windows.
 rune = { workspace = true }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", default-features = false, features = ["shell-layout", "extra-widgets", "menu"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", default-features = false, features = ["shell-layout", "extra-widgets", "menu", "table", "markdown"] }
 rune-notify = { workspace = true }
 reqwest = { workspace = true }
 

@@ -197,7 +197,7 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(ui::stat_card(&t, &s.t("catalog.add_source"), &(s.config.catalog_sources.len() + 2).to_string(), Some("🔗")));
     container = container.child(metrics);
     
-    container = container.child(ui::divider(&t));
+    container = container.child(ui::divider(&k));
 
     // Entries.
     if entries.is_empty() {
@@ -250,8 +250,8 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
             .gap(8.0)
             .flex_wrap()
             .items_center()
-            .child(ui::metric_chip(format!("seed: {seed_count}"), t))
-            .child(ui::metric_chip(format!("user: {user_count}"), t)),
+            .child(ui::metric_chip(k, format!("seed: {seed_count}")))
+            .child(ui::metric_chip(k, format!("user: {user_count}"))),
     );
 
     // Configured remote sources.
@@ -407,10 +407,10 @@ fn catalog_entry(
     // Use ui::badge for consistent styling
     let mut badges = row().gap(6.0).flex_wrap().items_center();
     badges = badges
-        .child(ui::badge(t, &ui::category_label(s, category_from_key(&entry.category)), ui::BadgeVariant::Info))
-        .child(ui::badge(t, &source_label, ui::BadgeVariant::Info));
+        .child(ui::badge(k, &ui::category_label(s, category_from_key(&entry.category)), ui::BadgeVariant::Subtle))
+        .child(ui::badge(k, &source_label, ui::BadgeVariant::Subtle));
     if is_installed {
-        badges = badges.child(ui::badge(t, &s.t("catalog.installed"), ui::BadgeVariant::Success));
+        badges = badges.child(ui::badge(k, &s.t("catalog.installed"), ui::BadgeVariant::Success));
     }
 
     let mut actions = row().gap(6.0).flex_wrap().items_center();

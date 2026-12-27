@@ -29,48 +29,31 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         _ => about::about_view(s, cx),
     };
 
-    // Simplified navigation: 6 main items instead of 10
-    // App Details and Onboarding are accessed contextually, not from sidebar
-    let nav_items: [(&str, &str, usize); 6] = [
+    // Full navigation: 8 main items (App Details and Onboarding are accessed
+    // contextually, not from the sidebar).
+    // NOTE: tab indices must match the `content` match above and the scenes
+    // in main.rs — Package Tools is tab 5, History is tab 6, About is tab 7
+    // (a previous miswire pointed History at tab 5, opening Package Tools).
+    let nav_items: [(&str, &str, usize); 8] = [
         ("nav.apps", "nav-apps", 0),
         ("nav.updates", "nav-updates", 1),
         ("nav.catalog", "nav-catalog", 2),
         ("nav.winget", "nav-winget", 3),
         ("nav.settings", "nav-settings", 4),
-        ("nav.history", "nav-history", 5),
+        ("nav.package_tools", "nav-package-tools", 5),
+        ("nav.history", "nav-history", 6),
+        ("nav.about", "nav-about", 7),
     ];
 
-    // Custom title bar (replaces system frame)
-    // Note: System frame may still be visible depending on Rune configuration
-    let title_bar = col()
-        .w_full()
-        .h(36.0)
+    // Titlebar band — declared in main.rs via `App::titlebar(Titlebar::new(36.0))`.
+    // Rune draws the caption buttons (minimize/maximize/close) and keeps window
+    // drag, Aero Snap, snap layouts and Alt+Space; `chrome_insets` reserves the
+    // space the buttons take, so the title clears them automatically.
+    let title_bar = rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())
+        .key("appwatch-titlebar")
+        .title(format!("{} • {}", s.t("app.title"), s.t("app.subtitle")))
         .fill(t.card)
-        .border(1.0, t.card_border)
-        .items_center()
-        .px(12.0)
-        .child(
-            rune::row()
-                .w_full()
-                .h_full()
-                .items_center()
-                .gap(8.0)
-                .child(
-                    text(s.t("app.title"))
-                        .font(ui::CARD_TITLE)
-                        .color(t.text),
-                )
-                .child(
-                    text("•")
-                        .font(ui::CAPTION)
-                        .color(t.text_secondary),
-                )
-                .child(
-                    text(s.t("app.subtitle"))
-                        .font(ui::CAPTION)
-                        .color(t.text_secondary),
-                ),
-        );
+        .build(&k);
 
     // Compact sidebar (narrower, no title)
     let mut sidebar = col()

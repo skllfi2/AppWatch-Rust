@@ -88,7 +88,7 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         ],
     );
     container = container.child(install_card);
-    container = container.child(ui::divider(&t));
+    container = container.child(ui::divider(&k));
 
     // Package managers themselves.
     container = container.child(ui::section_title(&t, s.t("package_tools.global")));

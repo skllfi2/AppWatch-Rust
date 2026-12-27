@@ -83,10 +83,10 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(ui::stat_card(&t, &s.t("tracked.filter_all"), &s.tracked_apps.len().to_string(), Some("📱")));
     container = container.child(metrics);
     
-    container = container.child(ui::divider(&t));
+    container = container.child(ui::divider(&k));
 
     if s.is_busy {
-        // Use progress_bar for better visual feedback
+        // Indeterminate progress while the operation's fraction is unknown.
         container = container.child(
             ui::modern_card(
                 &t,
@@ -99,7 +99,7 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                             .unwrap_or_else(|| s.t("updates.checking"))
                     ))
                     .color(t.text),
-                    ui::progress_bar(&t, 0.5, Some(&s.t("updates.checking"))),
+                    ui::progress_bar(&k, None, Some(&s.t("updates.checking"))),
                 ],
             )
         );
@@ -176,12 +176,12 @@ fn update_card(
                         .color(rune::tok::accent(3, is_dark)),
                 )
                 .child(ui::badge(
-                    t,
+                    k,
                     &s.t("tracked.status_update_available"),
-                    ui::BadgeVariant::Info,
+                    ui::BadgeVariant::Accent,
                 )),
         );
-    if let Some(pb) = progress_block(s, t, &app.name) {
+    if let Some(pb) = progress_block(s, k, &app.name) {
         body = body.child(pb);
     }
 

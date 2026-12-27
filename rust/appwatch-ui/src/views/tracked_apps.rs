@@ -335,7 +335,7 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 }
 
 /// Two-line progress info for an app currently being updated.
-pub fn progress_block(s: &AppState, t: &rune::tok::Theme, key: &str) -> Option<El> {
+pub fn progress_block(s: &AppState, k: &rune_kit::Kit, key: &str) -> Option<El> {
     let progress = {
         let guard = s.update_progress.lock().ok()?;
         guard.get(key).cloned()?
@@ -348,7 +348,7 @@ pub fn progress_block(s: &AppState, t: &rune::tok::Theme, key: &str) -> Option<E
         UpdateStage::Done => "journal.stage.done",
     };
     let label = s.t(stage);
-    Some(ui::progress_bar(t, progress.fraction, Some(&label)))
+    Some(ui::progress_bar(k, Some(progress.fraction), Some(&label)))
 }
 
 /// Action buttons shared by cards and compact rows.
@@ -560,15 +560,10 @@ fn action_buttons(
     }
 }
 
-/// Status badge using ui::badge component.
-fn status_badge(
-    s: &AppState,
-    t: &rune::tok::Theme,
-    _is_dark: bool,
-    status: Option<UpdateStatus>,
-) -> El {
+/// Status badge using the rune-kit Badge component.
+fn status_badge(s: &AppState, k: &rune_kit::Kit, status: Option<UpdateStatus>) -> El {
     let status_text = s.t(ui::status_key(status));
-    ui::badge(t, &status_text, ui::status_badge_variant(status))
+    ui::badge(k, &status_text, ui::status_badge_variant(status))
 }
 
 /// Render a full app card.
@@ -612,7 +607,7 @@ fn app_card(
             .font(ui::CAPTION)
             .color(t.text_secondary),
         )
-        .child(status_badge(s, t, is_dark, status));
+        .child(status_badge(s, k, status));
 
     let mut body = col().grow(1.0).gap(6.0);
     body = body.child(
@@ -647,7 +642,7 @@ fn app_card(
         );
     }
     body = body.child(meta);
-    if let Some(pb) = progress_block(s, t, &app.name) {
+    if let Some(pb) = progress_block(s, k, &app.name) {
         body = body.child(pb);
     }
 
@@ -688,7 +683,7 @@ fn app_compact_row(
             .font(ui::CAPTION)
             .color(t.text_secondary),
         )
-        .child(status_badge(s, t, is_dark, status));
+        .child(status_badge(s, k, status));
 
     let mut card = col()
         .w_full()
@@ -698,7 +693,7 @@ fn app_compact_row(
         .border(1.0, t.card_border)
         .radius(10.0)
         .child(info);
-    if let Some(pb) = progress_block(s, t, &app.name) {
+    if let Some(pb) = progress_block(s, k, &app.name) {
         card = card.child(pb);
     }
     card.child(action_buttons(s, t, k, is_dark, app, true))

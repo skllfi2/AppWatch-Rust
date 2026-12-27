@@ -119,7 +119,7 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .child(ui::stat_card(&t, &s.t("history.col_shown"), &history.len().to_string(), Some("👁️"))),
     );
     
-    container = container.child(ui::divider(&t));
+    container = container.child(ui::divider(&k));
 
     if s.update_history.is_empty() {
         container = container.child(
@@ -149,7 +149,7 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     } else {
         for entry in &history {
-            container = container.child(history_entry(s, &t, is_dark, entry));
+            container = container.child(history_entry(s, &t, &k, is_dark, entry));
         }
     }
 
@@ -160,6 +160,7 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 fn history_entry(
     s: &AppState,
     t: &rune::tok::Theme,
+    k: &rune_kit::Kit,
     is_dark: bool,
     entry: &UpdateHistoryEntry,
 ) -> El {
@@ -171,7 +172,7 @@ fn history_entry(
     let status_variant = if entry.success {
         ui::BadgeVariant::Success
     } else {
-        ui::BadgeVariant::Error
+        ui::BadgeVariant::Danger
     };
     let n_details = entry.app_name.clone();
 
@@ -186,7 +187,7 @@ fn history_entry(
                     .font(ui::CARD_TITLE)
                     .color(t.text),
             )
-            .child(ui::badge(t, &status_text, status_variant)),
+            .child(ui::badge(k, &status_text, status_variant)),
         text(format!("{} → {}", entry.from_version, entry.to_version))
             .font(ui::CAPTION)
             .color(t.text_secondary),

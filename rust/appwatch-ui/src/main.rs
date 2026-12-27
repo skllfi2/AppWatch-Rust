@@ -53,7 +53,13 @@ fn main() {
         ..AppSpec::new("AppWatch", (1200.0, 800.0), AppState::load, main_view)
     };
 
-    let mut app = rune::App::new(spec).color_scheme(rune::ColorScheme::System);
+    // Custom titlebar band (36pt): the native Windows frame is removed, Rune
+    // draws the min/max/close caption buttons and keeps resize edges, Aero
+    // Snap, snap layouts and Alt+Space. The view renders the band with
+    // `rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())`.
+    let mut app = rune::App::new(spec)
+        .color_scheme(rune::ColorScheme::System)
+        .titlebar(rune::Titlebar::new(36.0));
     let handle = app.handle();
 
     // Tray state shared with the icon's thread: the live icon slot (Settings →
