@@ -610,8 +610,8 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 
 ### T-069: WinVerifyTrust / DPAPI directly (no PowerShell)
 - **File:** `rust/appwatch-platform/src/trust.rs`, `rust/appwatch-core/src/models.rs`
-- **Status:** `[ ]` Not started — currently PowerShell wrappers
-- **Tests:** Authenticode verification via native WinVerifyTrust, DPAPI encrypt/decrypt
+- **Status:** `[x]` Done — `InstallerTrustService::verify` uses native `WinVerifyTrust` (wintrust.dll, TRUST_E_NOSIGNATURE handling, 6 tests); DPAPI `encrypt_github_token`/`decrypt_github_token` use native `CryptProtectData`/`CryptUnprotectData` with `LocalFree` on output blobs (no leaks), strict UTF-8 round-trip (fixed UTF-16-enc/UTF-8-dec corruption bug), 4 round-trip tests. Remaining PowerShell usage is only scoop/choco installer bootstrap (legitimate — their installers are PS scripts).
+- **Tests:** Authenticode verification via native WinVerifyTrust, DPAPI encrypt/decrypt round-trip (ascii, unicode, garbage, distinct-ciphertexts)
 - **Depends on:** T-007, T-020
 
 ### T-070: Release quarantine + repository blacklist

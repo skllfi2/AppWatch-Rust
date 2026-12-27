@@ -80,7 +80,6 @@ impl BackgroundCheckOrder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{AppSourceOrigin, UpdateKind, UpdateStrategy};
 
     fn make_app(name: &str, status: Option<UpdateStatus>, error_count: i32) -> TrackedApp {
         let mut app = TrackedApp::new(

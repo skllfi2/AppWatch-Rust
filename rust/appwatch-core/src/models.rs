@@ -323,20 +323,18 @@ impl AppConfig {
         #[cfg(windows)]
         {
             use base64::Engine as _;
-            use std::ffi::OsStr;
-            use std::os::windows::ffi::OsStrExt;
+            use windows::Win32::Foundation::{HLOCAL, LocalFree};
             use windows::Win32::Security::Cryptography::{
                 CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
             };
 
-            let plaintext_wide: Vec<u16> = OsStr::new(plaintext)
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
+            // DPAPI operates on raw bytes; store the token as UTF-8 so that
+            // decrypt_github_token can round-trip it losslessly.
+            let plaintext_bytes = plaintext.as_bytes();
 
             let plaintext_blob = CRYPT_INTEGER_BLOB {
-                cbData: (plaintext_wide.len() * 2) as u32,
-                pbData: plaintext_wide.as_ptr() as *mut u8,
+                cbData: plaintext_bytes.len() as u32,
+                pbData: plaintext_bytes.as_ptr() as *mut u8,
             };
 
             let mut ciphertext_blob = CRYPT_INTEGER_BLOB {
@@ -365,9 +363,11 @@ impl AppConfig {
             };
             let encoded = base64::engine::general_purpose::STANDARD.encode(ciphertext_bytes);
 
-            // Note: ciphertext_blob.pbData is allocated by CryptProtectData;
-            // we intentionally leak it here as freeing requires additional
-            // Windows API bindings. The amount is small (one encryption).
+            // CryptProtectData allocates the output blob with LocalAlloc;
+            // free it here to avoid leaking on every encryption.
+            unsafe {
+                LocalFree(Some(HLOCAL(ciphertext_blob.pbData as *mut _)));
+            }
 
             Ok(encoded)
         }
@@ -387,6 +387,7 @@ impl AppConfig {
         #[cfg(windows)]
         {
             use base64::Engine as _;
+            use windows::Win32::Foundation::{HLOCAL, LocalFree};
             use windows::Win32::Security::Cryptography::{
                 CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
             };
@@ -424,10 +425,17 @@ impl AppConfig {
             let plaintext_bytes = unsafe {
                 std::slice::from_raw_parts(plaintext_blob.pbData, plaintext_blob.cbData as usize)
             };
-            let plaintext = String::from_utf8_lossy(plaintext_bytes).to_string();
+            // Strict UTF-8: encrypt_github_token stores raw UTF-8 bytes, so a
+            // successful decrypt must always be valid UTF-8. Lossy conversion
+            // would silently corrupt a token instead of surfacing the error.
+            let plaintext = String::from_utf8(plaintext_bytes.to_vec())
+                .map_err(|e| format!("DPAPI plaintext is not valid UTF-8: {e}"))?;
 
-            // Note: plaintext_blob.pbData is allocated by CryptUnprotectData;
-            // we intentionally leak it here. The amount is small (one decryption).
+            // CryptUnprotectData allocates the output blob with LocalAlloc;
+            // free it here to avoid leaking on every decryption.
+            unsafe {
+                LocalFree(Some(HLOCAL(plaintext_blob.pbData as *mut _)));
+            }
 
             Ok(plaintext)
         }
@@ -552,5 +560,46 @@ mod tests {
     fn app_category_default_is_uncategorized() {
         let category = AppCategory::default();
         assert_eq!(category, AppCategory::Uncategorized);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_token_roundtrip_ascii() {
+        let token = "ghp_1234567890abcdefABCDEF";
+        let encrypted = AppConfig::encrypt_github_token(token).expect("encrypt");
+        assert_ne!(encrypted, token);
+        let decrypted = AppConfig::decrypt_github_token(&encrypted).expect("decrypt");
+        assert_eq!(decrypted, token);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_token_roundtrip_unicode() {
+        // GitHub PATs are ASCII, but the round-trip must be lossless for any
+        // UTF-8 input (previously UTF-16-in / UTF-8-out corrupted this).
+        let token = "токен_секрет_🔒";
+        let encrypted = AppConfig::encrypt_github_token(token).expect("encrypt");
+        let decrypted = AppConfig::decrypt_github_token(&encrypted).expect("decrypt");
+        assert_eq!(decrypted, token);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_decrypt_garbage_fails() {
+        let result = AppConfig::decrypt_github_token("not-valid-base64!!!");
+        assert!(result.is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_encrypt_produces_distinct_ciphertexts() {
+        let a = AppConfig::encrypt_github_token("same-token").expect("encrypt a");
+        let b = AppConfig::encrypt_github_token("same-token").expect("encrypt b");
+        // DPAPI adds randomness (entropy/salt), so ciphertexts differ.
+        assert_ne!(a, b);
+        assert_eq!(
+            AppConfig::decrypt_github_token(&a).expect("decrypt a"),
+            AppConfig::decrypt_github_token(&b).expect("decrypt b")
+        );
     }
 }
