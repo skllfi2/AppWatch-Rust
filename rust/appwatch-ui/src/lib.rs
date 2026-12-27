@@ -2771,7 +2771,19 @@ impl AppState {
                                     &format!("scoop install {name_c}"),
                                 ]);
                             } else if tool_c == "winget" {
-                                c.args(["install", &name_c, "--accept-package-agreements"]);
+                                // --id --exact: a positional name is a fuzzy query
+                                // that can abort with "Multiple installed packages
+                                // found matching input criteria".
+                                c.args([
+                                    "install",
+                                    "--id",
+                                    &name_c,
+                                    "--exact",
+                                    "--silent",
+                                    "--accept-source-agreements",
+                                    "--accept-package-agreements",
+                                    "--disable-interactivity",
+                                ]);
                             } else {
                                 c.args(["install", &name_c, "-y"]);
                             }
