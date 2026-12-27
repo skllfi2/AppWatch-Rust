@@ -647,7 +647,7 @@ All waves converged, app passes all quality gates:
 - ⏳ `cargo test` — ~570 tests across all crates (target was 500+); re-run after the fmt/clippy cleanup in progress
 - ❌ `rust-anything gate` per module — **not applicable as written**: no `record` artifacts exist (the port proceeded by direct porting + tests, not the bridge/record/diff pipeline). Running the gate would require per-module `bridge` + `record` against a buildable C# original. Documented honestly rather than faked.
 - ❌ `diff` vs C# N/N recorded cases — same reason (no recordings); behavior parity is instead evidenced by ported C# test cases (e.g. CatalogMerger 7 verbatim tests, RepositoryBlacklistFilter InlineData rows) + ~570 passing tests
-- ⏸ Rune headless render per view — next step (`--snap`/`--scene` per view; verify PNG generation, no visual inspection)
+- ✅ Rune headless render per view — all 11 scenes produce valid PNGs (50–115 KB, exit 0): default, updates, catalog, winget, settings, package-tools, history, about, app-details, onboarding, add-app-dialog (`target/release/appwatch-ui.exe --scene <s> --snap <f> --scale 1`, verified 2026-12-28, snapshots in `dist/snapshots/`)
 - ✅ check → download → SHA-256 verify → apply (portable replace) — covered by e2e/integration suites (fixture-based); live end-to-end needs network + a real app
 - ✅ system tray icon + context menu — `tray_show_hide_commands`, tray menu (Show/Check updates/Toggle autostart/Exit)
 - ✅ Windows toast notifications — `notification_show_command`, `notification_summary_command` (rune-notify, summary per background cycle)
