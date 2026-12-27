@@ -491,7 +491,7 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-ui/plugins/`, `rust/appwatch-ui/Cargo.toml`
 - **Source:** OpenCode desktop `packages/desktop/plugins/` pattern
 - **End state:** `add`
-- **Status:** `[x]` Done
+- **Status:** `[x]` Done — scaffold later removed by T-048 convergence (plugins never loaded: `rune-plugin-spec` never existed); `contract.json` kept as the contract record
 - **Tests:** `rune dev` loads plugins, `plugin.toml` valid, `contract.json` defined
 - **Depends on:** T-026 (Rune app skeleton)
 

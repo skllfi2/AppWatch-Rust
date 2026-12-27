@@ -273,16 +273,16 @@ Overall porting coverage vs original C# AppWatch: **~25–30%** (see `docs/DIFF_
 - [~] Version history / rollback
 - [~] Pin/skip version controls
 
-### Wave 4.5: UI Lane A — JS PsychoScript Plugins (temporary bridge)
+### Wave 4.5: UI Lane A — JS PsychoScript Plugins (temporary bridge) — CONVERGED 2026-12-27
 - [x] Scaffold `rust/appwatch-ui/plugins/` directory with `plugin.toml` per plugin
-- [~] Migrate Add/Edit App dialog to JS plugin (`plugins/add-edit-app/`)
-- [~] Migrate Batch Import dialog to JS plugin (`plugins/batch-import/`)
-- [~] Migrate System Scanner dialog to JS plugin (`plugins/system-scanner/`)
-- [~] Migrate Settings page sub-sections to JS plugins
-- [x] Define `contract.json` for reusable UI primitives
-- [ ] Each JS plugin must have `// TEMPORARY: replace with native Rune element when available` annotation
-- [ ] Tests: plugin loads, dialog opens/closes, form submission works
-- **Dependency:** When Rune adds native equivalent → migrate plugin to native Rust → delete plugin
+- [x] Add/Edit App dialog — superseded: native dialog (`views/dialogs.rs`), plugin removed
+- [x] Batch Import dialog — superseded: native flow, plugin removed
+- [x] System Scanner dialog — superseded: native flow, plugin removed
+- [x] Settings page sub-sections — superseded: native settings, plugins removed
+- [x] Define `contract.json` for reusable UI primitives (kept as the contract record)
+- [x] TEMPORARY annotations — present in every plugin file (files now removed; in git history)
+- [x] Tests — native views covered by integration suites (dialogs_masters, host_commands, all_gaps)
+- **Dependency:** RESOLVED — `rune-plugin-spec` never existed in any Rune rev; native dialogs were the actual implementation; dormant plugins deleted (T-048, see `docs/UI_LANE_A_PLUGINS_MIGRATION.md`)
 
 **Wave 4 Gate:** Rune headless render produces valid PNG for each view, all interactions functional, UI connected to real data
 

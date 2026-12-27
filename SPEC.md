@@ -74,7 +74,7 @@ Status key: `replace` = ported to Rust, `bindings` = thin wrapper around CLI/too
 | ImportFromStarsDialog view | `AppWatch.App/Views/ImportFromStarsDialog.xaml.cs` | — | `missing` | P2 | ❌ Not ported |
 | Localization | `AppWatch.App/Localization/en.json`, `ru.json` | `rust/appwatch-ui/src/localization.rs` | `replace` | P2 | ⚠️ Partial keys |
 | Theme/Styles | `AppWatch.App/Styles/`, `Themes/` | `rust/appwatch-ui/src/theme.rs` | `replace` | P2 | ⚠️ |
-| UI Lane A (JS plugins) | `AppWatch.App/Views/*.Dialog.xaml(.cs)` | `rust/appwatch-ui/plugins/` | `add` | P2 | ✅ Scaffolded |
+| UI Lane A (JS plugins) | `AppWatch.App/Views/*.Dialog.xaml(.cs)` | `rust/appwatch-ui/plugins/` | `add` | P2 | ✅ Converged → removed (native dialogs; see `docs/UI_LANE_A_PLUGINS_MIGRATION.md`) |
 
 ## Requirements
 
@@ -83,6 +83,7 @@ Status key: `replace` = ported to Rust, `bindings` = thin wrapper around CLI/too
 - Plugin contract via `contract.json` (additive in 1.x)
 - Must be removed and replaced with native Rust when Rune adds equivalent element
 - Zero Rust compile time; hot-reload in `rune dev` mode
+- **Status (2026-12-27): converged.** `rune-plugin-spec` never existed in any Rune rev; native dialogs (`views/dialogs.rs`) were the actual implementation. Dormant plugin dirs removed (T-048); `contract.json` kept as the contract record.
 
 ### R1: Domain Logic Port
 - All pure functions from `AppWatch.Core` ported to Rust with identical behavior
