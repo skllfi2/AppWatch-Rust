@@ -133,7 +133,7 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 - **File:** `rust/appwatch-core/src/app_paths.rs`
 - **Source:** `AppWatch.Core/Domain/AppPaths.cs`
 - **End state:** `replace`
-- **Status:** `[~]` Partial — file exists but incomplete
+- **Status:** `[x]` Done — `%LocalAppData%\AppWatchData\{Apps,Versions,logs}`, portable mode via `portable.flag` (detection + DataRoot redirection), `is_portable()`, legacy path migration; tested
 - **Tests:** `%LocalAppData%\AppWatchData\{Apps,Versions,logs}`, portable mode via `portable.flag`, legacy path migration
 - **Depends on:** None
 
@@ -629,7 +629,7 @@ Overall porting coverage vs original C# AppWatch: **~75-80%** (updated from ~25-
 
 ### T-072: Portable mode (`portable.flag`)
 - **File:** `rust/appwatch-core/src/app_paths.rs`
-- **Status:** `[ ]` Not started — part of T-049
+- **Status:** `[x]` Done — `portable.flag` detection next to exe, DataRoot/config redirection to portable dir, `is_portable()` accessor; covered by `portable_flag_activates_portable_mode` and UI integration test `portable_mode_uses_data_subdir`
 - **Tests:** portable.flag detection, DataRoot redirection
 - **Depends on:** T-049
 
