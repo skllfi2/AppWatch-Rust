@@ -589,20 +589,24 @@ fn action_buttons(
     }
 }
 
-/// Status badge text + colour.
+/// Status badge using ui::badge component.
 fn status_badge(
     s: &AppState,
     t: &rune::tok::Theme,
-    is_dark: bool,
+    _is_dark: bool,
     status: Option<UpdateStatus>,
 ) -> El {
-    text(s.t(ui::status_key(status)))
-        .font(ui::CAPTION)
-        .color(ui::status_color(status, is_dark, t))
-        .fill(t.control_track)
-        .radius(10.0)
-        .px(8.0)
-        .py(3.0)
+    let status_text = s.t(ui::status_key(status));
+    let variant = match status {
+        Some(UpdateStatus::UpdateAvailable) => ui::BadgeVariant::Info,
+        Some(UpdateStatus::UpToDate) => ui::BadgeVariant::Success,
+        Some(UpdateStatus::Error) => ui::BadgeVariant::Error,
+        Some(UpdateStatus::Pinned) => ui::BadgeVariant::Warning,
+        Some(UpdateStatus::Disabled) => ui::BadgeVariant::Warning,
+        Some(UpdateStatus::NoMatchingAsset) => ui::BadgeVariant::Warning,
+        None => ui::BadgeVariant::Info,
+    };
+    ui::badge(t, &status_text, variant)
 }
 
 /// Render a full app card.
