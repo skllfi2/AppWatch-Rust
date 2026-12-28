@@ -3,6 +3,7 @@ name: CI/CD
 on:
   push:
     branches: [ main, develop ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ main ]
 
@@ -94,7 +95,9 @@ jobs:
     name: package (rune bundle + MSIX)
     runs-on: windows-latest
     needs: [test, clippy, fmt]
-    if: github.ref == 'refs/heads/main'
+    # Package on main (artifact drops) and on v* tags (the release job below
+    # consumes these artifacts; without this the tag flow could never publish).
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
 
