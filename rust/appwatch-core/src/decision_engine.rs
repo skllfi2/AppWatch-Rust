@@ -626,7 +626,8 @@ mod tests {
 
     #[test]
     fn asset_selector_choose_prefers_higher_priority() {
-        let candidates = [ReleaseAsset {
+        let candidates = [
+            ReleaseAsset {
                 name: "app-x64.exe".to_string(),
                 download_url: "https://example.com/app.exe".to_string(),
                 size: 100,
@@ -637,7 +638,8 @@ mod tests {
                 download_url: "https://example.com/app.zip".to_string(),
                 size: 100,
                 digest_sha256: None,
-            }];
+            },
+        ];
         let refs: Vec<&ReleaseAsset> = candidates.iter().collect();
         let chosen = asset_selector_choose(&refs, SystemArchitecture::X86_64, &[".zip", ".exe"]);
         assert!(chosen.is_some());

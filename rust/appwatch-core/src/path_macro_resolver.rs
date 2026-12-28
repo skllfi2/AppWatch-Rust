@@ -112,9 +112,10 @@ impl PathMacroResolver {
     /// Resolve apps root directory (default or custom).
     fn resolve_apps_root(custom_root: Option<&str>) -> String {
         if let Some(root) = custom_root
-            && !root.trim().is_empty() {
-                return Self::normalize_path(root);
-            }
+            && !root.trim().is_empty()
+        {
+            return Self::normalize_path(root);
+        }
 
         // Default: %LOCALAPPDATA%\AppWatchData\Apps
         let local_app_data = Self::get_local_app_data();

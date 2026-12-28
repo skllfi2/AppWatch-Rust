@@ -66,17 +66,12 @@ impl FeedWebReleaseClient {
                 || content.to_lowercase().contains("<rss"))
             && let Some(release) =
                 Self::try_parse_feed(&content, custom_regex, download_url_template)?
-            {
-                return Ok(Some(release));
-            }
+        {
+            return Ok(Some(release));
+        }
 
         // Web scraping fallback
-        Self::parse_html_page(
-            &content,
-            custom_regex,
-            download_url_template,
-            url,
-        )
+        Self::parse_html_page(&content, custom_regex, download_url_template, url)
     }
 
     /// Try to parse RSS/Atom feed content.

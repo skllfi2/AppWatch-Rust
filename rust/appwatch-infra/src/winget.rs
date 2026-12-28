@@ -177,11 +177,12 @@ impl WingetService {
         // C# parity: 0x8A15005F — package requires an explicit install location.
         if WingetExitCode::from_exit_code(raw) == WingetExitCode::LocationRequired {
             if let Some(name) = package_name.map(str::trim).filter(|n| !n.is_empty())
-                && let Some(location) = find_install_location(name) {
-                    args.push("--location".to_string());
-                    args.push(location);
-                    raw = run_winget_str(&args)?.0;
-                }
+                && let Some(location) = find_install_location(name)
+            {
+                args.push("--location".to_string());
+                args.push(location);
+                raw = run_winget_str(&args)?.0;
+            }
         }
         // C# parity: 0x80072EE2 / 0x80072F7D — transient network errors,
         // retry once after 3 seconds.
@@ -379,9 +380,10 @@ fn find_install_location(display_name: &str) -> Option<String> {
                 continue;
             }
             if let Ok(loc) = key.get_value::<String, _>("InstallLocation")
-                && !loc.trim().is_empty() {
-                    return Some(loc);
-                }
+                && !loc.trim().is_empty()
+            {
+                return Some(loc);
+            }
         }
     }
     None

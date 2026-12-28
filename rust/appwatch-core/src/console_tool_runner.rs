@@ -196,11 +196,14 @@ impl ConsoleToolRunner {
         let mut path = Self::find_on_path(spec.exe);
 
         // On Windows, try .exe and .cmd extensions if not found
-        if path.is_none() && cfg!(windows)
-            && !spec.exe.ends_with(".exe") && !spec.exe.ends_with(".cmd") {
-                path = Self::find_on_path(&format!("{}.exe", spec.exe))
-                    .or_else(|| Self::find_on_path(&format!("{}.cmd", spec.exe)));
-            }
+        if path.is_none()
+            && cfg!(windows)
+            && !spec.exe.ends_with(".exe")
+            && !spec.exe.ends_with(".cmd")
+        {
+            path = Self::find_on_path(&format!("{}.exe", spec.exe))
+                .or_else(|| Self::find_on_path(&format!("{}.cmd", spec.exe)));
+        }
 
         let path = match path {
             Some(p) => p,

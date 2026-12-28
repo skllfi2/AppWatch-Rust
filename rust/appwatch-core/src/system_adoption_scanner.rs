@@ -78,15 +78,16 @@ impl SystemAdoptionScanner {
 
         // 3. ProductName from PE header match
         if let Some(ref product_name) = candidate.product_name
-            && !product_name.trim().is_empty() {
-                let product_match = catalog.iter().find(|c| {
-                    c.name.eq_ignore_ascii_case(product_name)
-                        || c.repo_name.eq_ignore_ascii_case(product_name)
-                });
-                if let Some(entry) = product_match {
-                    return Some(entry.clone());
-                }
+            && !product_name.trim().is_empty()
+        {
+            let product_match = catalog.iter().find(|c| {
+                c.name.eq_ignore_ascii_case(product_name)
+                    || c.repo_name.eq_ignore_ascii_case(product_name)
+            });
+            if let Some(entry) = product_match {
+                return Some(entry.clone());
             }
+        }
 
         None
     }
@@ -149,13 +150,14 @@ impl SystemAdoptionScanner {
 
         // Try to read PE version info
         if let Ok(metadata) = std::fs::metadata(file_path)
-            && metadata.is_file() {
-                // Use winapi to read version info
-                // For now, we'll use a simplified approach
-                // In a full implementation, you'd use GetFileVersionInfoSizeW and GetFileVersionInfoW
-                product_name = None;
-                file_version = None;
-            }
+            && metadata.is_file()
+        {
+            // Use winapi to read version info
+            // For now, we'll use a simplified approach
+            // In a full implementation, you'd use GetFileVersionInfoSizeW and GetFileVersionInfoW
+            product_name = None;
+            file_version = None;
+        }
 
         DiscoveredBinary {
             file_path: file_path.to_string(),
