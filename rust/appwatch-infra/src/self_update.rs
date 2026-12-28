@@ -59,9 +59,11 @@ impl SelfUpdateService {
         version_store: VersionStore,
         staging_root: &Path,
     ) -> SelfUpdateResult<Option<String>> {
+        // The Rust port's release repository — the same one the lightweight
+        // check in the UI queries and the CI `release` job publishes to.
         let app = TrackedApp::new(
             self.app_name.clone(),
-            "AppWatch".to_string(),
+            "skllfi2".to_string(),
             "AppWatch-Rust".to_string(),
         );
 
@@ -108,9 +110,11 @@ impl SelfUpdateService {
         staging_root: &Path,
         install_dir: &Path,
     ) -> SelfUpdateResult<ApplyResult> {
+        // The Rust port's release repository — the same one the lightweight
+        // check in the UI queries and the CI `release` job publishes to.
         let app = TrackedApp::new(
             self.app_name.clone(),
-            "AppWatch".to_string(),
+            "skllfi2".to_string(),
             "AppWatch-Rust".to_string(),
         );
 
