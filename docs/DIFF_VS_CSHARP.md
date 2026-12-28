@@ -221,7 +221,7 @@
 
 - Рантайм Rune и headless-снапшоты (`--snap`, `--scene`), которых в C#-версии нет.
 - Lane A JS-плагины — Convergence: удалены (T-048); `rune-plugin-spec` никогда не существовал ни в одном rev Rune, нативные диалоги (`views/dialogs.rs`) были реальной реализацией. `contract.json` сохранён как запись контракта; см. `docs/UI_LANE_A_PLUGINS_MIGRATION.md`.
-- Свои документы `SPEC.md`, `CONSTITUTION.md`, `PLAN.md`, `TASKS.md`, `docs/*`, `.specify/*`.
+- Свои документы: `docs/*` (публичные). Spec-kit-артефакты портирования (`SPEC.md`, `CONSTITUTION.md`, `PLAN.md`, `TASKS.md`, `.specify/*`, `specs/*`) — приватные рабочие материалы разработчика, в публичном репозитории не размещаются.
 
 ---
 
@@ -262,4 +262,4 @@
 8. Безопасность: WinVerifyTrust/DPAPI напрямую (без PowerShell), карантин, blacklist, preflight, VirusTotal, portable mode.
 9. Тесты до ~500+ кейсов, CI-релизы, MSIX/подпись/автообновление, README.ru, CHANGELOG.
 
-План достижения паритета оформлен в spec-kit: `specs/001-parity-csharp/`.
+План достижения паритета оформлялся в spec-kit: `specs/001-parity-csharp/` (приватный рабочий материал разработчика, вне публичного репозитория).

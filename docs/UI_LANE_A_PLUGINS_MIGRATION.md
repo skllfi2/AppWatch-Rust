@@ -12,7 +12,7 @@ This plan defines when and how to use JS plugins as a **temporary bridge**, with
 > actual implementation all along; the dormant Lane A plugin directories have been removed
 > per the constraint above. Details: [Convergence Outcome](#convergence-outcome-2026-12-27).
 
-## Three-Lane Rule (from CONSTITUTION.md Principle 9)
+## Three-Lane Rule (from the project constitution, Principle 9 — internal development doc)
 
 | Lane | Location | For what | Compile cost |
 |------|----------|----------|--------------|
@@ -118,7 +118,7 @@ ctx.AddCommand({
 - OpenCode desktop ARCHITECTURE.md: https://github.com/anomalyco/opencode/blob/dev/packages/desktop/ARCHITECTURE.md
 - OpenCode desktop plugins pattern: https://github.com/anomalyco/opencode/tree/dev/packages/desktop/plugins
 - Rune plugin spec: `crates/opencode-plugin-spec/contract.json`
-- CONSTITUTION.md Principle 9 — UI Layering
+- Project constitution Principle 9 — UI Layering (internal development doc, not published)
 
 ## Convergence Outcome (2026-12-27)
 

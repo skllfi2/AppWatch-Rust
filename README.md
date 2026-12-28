@@ -4,26 +4,33 @@ Full port of [AppWatch](https://github.com/skllfi2/AppWatch) from C#/.NET + WinU
 
 [![CI](https://img.shields.io/github/actions/workflow/status/skllfi2/AppWatch-Rust/ci.yml?branch=main&label=CI)](https://github.com/skllfi2/AppWatch-Rust/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-1.100+-orange.svg)](https://rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-stable-orange.svg)](https://www.rust-lang.org)
+
+## Installation
+
+Download the latest release: **[Releases → AppWatch v0.1.0](https://github.com/skllfi2/AppWatch-Rust/releases/latest)**
+
+| Package | How to install |
+|---------|----------------|
+| `appwatch-ui-windows-x86_64-setup.exe` | Recommended: run the installer — self-extracts, installs per-user (no UAC), Start-menu shortcut, uninstall via "Apps & features" |
+| `appwatch-ui-windows-x86_64.zip` | Portable: extract anywhere and run `appwatch-ui.exe` |
+| `appwatch-ui-windows-x86_64.msix` | Double-click or `Add-AppxPackage` (requires developer mode while unsigned) |
+
+> **Note:** packages are currently **unsigned** — SmartScreen may show a warning on first run ("More info" → "Run anyway"). User documentation: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
 
 ## Project Structure
 
 ```
 AppWatch-Rust/
-├── CONSTITUTION.md   # Project principles (spec-kit)
-├── SPEC.md           # Full specification (spec-kit)
-├── PLAN.md           # Implementation plan (spec-kit)
-├── TASKS.md          # Atomic task decomposition (spec-kit)
 ├── Cargo.toml        # Rust workspace root
-├── rune.toml         # Rune UI configuration
+├── rune.toml         # Rune UI configuration (bundle: msix, win-zip, win-setup)
+├── rust-toolchain.toml
 ├── rust/
 │   ├── appwatch-core/     # Domain logic (ported from C# AppWatch.Core)
-│   ├── appwatch-ui/       # Rune UI (ported from C# AppWatch.App)
+│   ├── appwatch-ui/       # Rune UI (ported from C# AppWatch.App) + integration tests
 │   ├── appwatch-platform/ # Windows-specific code (tray, notifications, registry)
-│   └── appwatch-infra/    # Infrastructure (GitHub API, file store, WinGet, config)
-├── tests/
-│   └── integration/       # End-to-end integration tests
-├── docs/                  # Architecture and migration docs
+│   └── appwatch-infra/    # Infrastructure (GitHub API, file store, WinGet, config) + e2e tests
+├── docs/                  # Architecture, migration and user documentation
 └── scripts/               # Build, package, sign scripts
 ```
 
@@ -37,11 +44,11 @@ Porting progress vs original C# AppWatch (`github.com/skllfi2/AppWatch`, master,
 | 1.1 | `appwatch-core` — missing domain modules (preflight, health check, error hints, blacklist filter, version archive, path macros, catalog merger/search, adoption scanner, console tool runner, shim service) | ✅ Ported | |
 | 2 | `appwatch-infra` — file store, version store, GitHub client, config store, catalog, background monitor, update engine, winget, self-update | ✅ Ported | Full C# cycle semantics (T-037) |
 | 3 | `appwatch-platform` — process, trust (native WinVerifyTrust), elevation, autostart, launcher, tray, notifications, sound, icons, theme, shortcuts, system scanner | ✅ Ported + wired | |
-| 4 | `appwatch-ui` — Rune views (8 sections), dialogs, onboarding, localization (570 keys en/ru), theme | ✅ Mostly ported | Settings ~15% of the original 18 |
+| 4 | `appwatch-ui` — Rune views (8 sections), dialogs, onboarding, localization (587 keys en/ru), theme | ✅ Mostly ported | Settings ~15% of the original 18 |
 | 4.5 | UI Lane A — JS PsychoScript plugins | ✅ Converged → removed (T-048) | Native dialogs won; `contract.json` kept |
 | 5 | Packaging (rune bundle → win-setup + win-zip + MSIX) | ✅ Implemented (`scripts/package.ps1`) | all three formats via `rune bundle`; unsigned (SmartScreen notice in USER_GUIDE) |
 | 5 | Code signing (Authenticode) | 📋 Ready (`scripts/sign.ps1`, requires PFX) | Not configured |
-| 5 | CI/CD pipeline | ✅ Implemented (`.github/workflows/ci.yml`) | check, test, clippy, fmt |
+| 5 | CI/CD pipeline | ✅ Implemented (`.github/workflows/ci.yml`) | check, test, clippy, fmt, package, release on `v*` tags |
 
 ## Build
 
@@ -61,15 +68,13 @@ rust-anything gate rust/appwatch-core
 
 ## Migration Approach
 
-This port follows the [spec-kit](https://github.com/github/spec-kit) methodology:
+This port followed the [spec-kit](https://github.com/github/spec-kit) methodology —
+Constitution → Spec → Plan → atomic Tasks → Implement/Converge. The working planning
+artifacts are private developer documents and are not part of this public repository;
+the verified end state lives in `docs/` (architecture, diff matrix, migration) and the
+status table above.
 
-1. **Constitution** — project principles (`CONSTITUTION.md`)
-2. **Spec** — what to build and why (`SPEC.md`)
-3. **Plan** — implementation roadmap (`PLAN.md`)
-4. **Tasks** — atomic, testable units (`TASKS.md`)
-5. **Implement** → **Converge** (repeat until `Converged`)
-
-Each module is ported using [rust-anything](https://github.com/anomalyco/rust-anything):
+Each module was ported using [rust-anything](https://github.com/anomalyco/rust-anything):
 - `bridge` → generate crate skeleton
 - `record` → capture C# behavior on edge cases
 - `port` → write Rust implementation in `src/port.rs`
