@@ -144,10 +144,15 @@ mod tests {
     #[test]
     fn detect_from_version_file_and_regex() {
         let mut app = TrackedApp::new("App".to_string(), "o".to_string(), "r".to_string());
-        app.version_file_path = Some("/tmp/version.txt".to_string());
+        // Cross-platform temp file: the previously hardcoded "/tmp/version.txt"
+        // did not exist on Windows runners (fs::write -> NotFound, code 3).
+        // NamedTempFile deletes itself on drop.
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let path = file.path().to_string_lossy().to_string();
+        app.version_file_path = Some(path.clone());
         app.version_file_regex = Some("version: {}".to_string());
 
-        std::fs::write("/tmp/version.txt", "version: 3.2.1\n").unwrap();
+        std::fs::write(&path, "version: 3.2.1\n").unwrap();
 
         let result = VersionDetector::detect(&app, None);
         assert!(matches!(result, VersionDetectionResult::Detected { .. }));
@@ -157,8 +162,6 @@ mod tests {
             }
             _ => unreachable!(),
         }
-
-        let _ = std::fs::remove_file("/tmp/version.txt");
     }
 
     #[test]
