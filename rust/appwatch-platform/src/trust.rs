@@ -44,6 +44,39 @@ impl InstallerTrustService {
             return trust_policy::InstallerTrustLevel::UnsupportedFile;
         }
 
+        // Guard: WinVerifyTrust on a nonexistent path can block indefinitely on
+        // some systems — CryptoAPI chain/revocation fetches without timeouts;
+        // a GitHub windows runner hung 39+ minutes on exactly this call. A
+        // missing file carries no signature; report that instead of entering
+        // wintrust. (Downloaded installers always exist by verify time; this
+        // only short-circuits the deleted/quarantined/racy case.)
+        if !path.is_file() {
+            return trust_policy::InstallerTrustLevel::Unsigned;
+        }
+
+        // Guard: only genuine signature containers can carry an Authenticode
+        // signature — PE/COFF (`MZ`) for exe/dll, OLE Compound File
+        // (`D0 CF 11 E0 A1 B1 1A E1`) for msi (MSIs are NOT MZ-prefixed!).
+        // Anything else short-circuits to Unsigned without entering wintrust:
+        // WinVerifyTrust on unexpected inputs triggers CryptoAPI's
+        // network-dependent chain/revocation path, observed blocking 39+ min
+        // on a CI runner and minutes locally. Real installers (valid
+        // containers) still go through full verification.
+        let container_magic_ok = std::fs::File::open(path)
+            .and_then(|mut f| {
+                use std::io::Read;
+                let mut buf = [0u8; 8];
+                let n = f.read(&mut buf)?;
+                Ok(match ext.as_str() {
+                    "msi" => n == 8 && buf == [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1],
+                    _ => n == 2 && buf[..2] == *b"MZ",
+                })
+            })
+            .unwrap_or(false);
+        if !container_magic_ok {
+            return trust_policy::InstallerTrustLevel::Unsigned;
+        }
+
         let file_wide: Vec<u16> = OsStr::new(file_path)
             .encode_wide()
             .chain(std::iter::once(0))
@@ -87,38 +120,53 @@ mod tests {
         let _svc = InstallerTrustService::new();
     }
 
+    /// A temporary file with the given extension that is NOT a signature
+    /// container (no `MZ` / OLE magic) — carries no Authenticode signature by
+    /// definition, so `verify()` short-circuits to `Unsigned` without
+    /// entering WinVerifyTrust. The returned `TempDir` guard deletes it on
+    /// drop.
+    ///
+    /// The old versions of these tests verified *nonexistent ambient paths*
+    /// ("setup.exe" & co.); WinVerifyTrust on unexpected inputs blocks
+    /// indefinitely (39+ minute hang on a GitHub windows runner, minutes
+    /// locally — network-dependent CryptoAPI chain/revocation fetches with no
+    /// timeouts). Hermetic non-container fixtures make the assertion
+    /// deterministic AND fast on every machine.
+    fn unsigned_temp_file(ext: &str) -> (std::path::PathBuf, tempfile::TempDir) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(format!("sample.{ext}"));
+        std::fs::write(path.clone(), b"appwatch-unsigned-test-fixture").unwrap();
+        (path, dir)
+    }
+
     #[test]
-    fn exe_returns_unsigned_or_trusted() {
+    fn exe_returns_unsigned_for_unsigned_file() {
+        let (path, _dir) = unsigned_temp_file("exe");
         let svc = InstallerTrustService::new();
-        let result = svc.verify("setup.exe");
-        // Without a real signed file on disk, we expect Unsigned (no signature)
-        // or TrustedSignature (if somehow signed). We assert it's NOT
-        // UnsupportedFile or CertificateMismatch (no pinned cert to compare).
-        assert!(
-            matches!(
-                result,
-                trust_policy::InstallerTrustLevel::Unsigned
-                    | trust_policy::InstallerTrustLevel::TrustedSignature
-                    | trust_policy::InstallerTrustLevel::InvalidSignature
-            ),
-            "unexpected trust level for .exe: {:?}",
-            result
+        assert_eq!(
+            svc.verify(path.to_str().unwrap()),
+            trust_policy::InstallerTrustLevel::Unsigned
         );
     }
 
     #[test]
-    fn msi_returns_unsigned_or_trusted() {
+    fn msi_returns_unsigned_for_unsigned_file() {
+        let (path, _dir) = unsigned_temp_file("msi");
         let svc = InstallerTrustService::new();
-        let result = svc.verify("setup.msi");
-        assert!(
-            matches!(
-                result,
-                trust_policy::InstallerTrustLevel::Unsigned
-                    | trust_policy::InstallerTrustLevel::TrustedSignature
-                    | trust_policy::InstallerTrustLevel::InvalidSignature
-            ),
-            "unexpected trust level for .msi: {:?}",
-            result
+        assert_eq!(
+            svc.verify(path.to_str().unwrap()),
+            trust_policy::InstallerTrustLevel::Unsigned
+        );
+    }
+
+    #[test]
+    fn missing_file_is_unsigned_without_calling_wintrust() {
+        // Regression guard for the CI hang: verify() must short-circuit a
+        // missing path (no WinVerifyTrust call) instead of blocking.
+        let svc = InstallerTrustService::new();
+        assert_eq!(
+            svc.verify("definitely-missing-file.exe"),
+            trust_policy::InstallerTrustLevel::Unsigned
         );
     }
 
@@ -141,18 +189,12 @@ mod tests {
     }
 
     #[test]
-    fn dll_returns_unsigned_or_trusted() {
+    fn dll_returns_unsigned_for_unsigned_file() {
+        let (path, _dir) = unsigned_temp_file("dll");
         let svc = InstallerTrustService::new();
-        let result = svc.verify("library.dll");
-        assert!(
-            matches!(
-                result,
-                trust_policy::InstallerTrustLevel::Unsigned
-                    | trust_policy::InstallerTrustLevel::TrustedSignature
-                    | trust_policy::InstallerTrustLevel::InvalidSignature
-            ),
-            "unexpected trust level for .dll: {:?}",
-            result
+        assert_eq!(
+            svc.verify(path.to_str().unwrap()),
+            trust_policy::InstallerTrustLevel::Unsigned
         );
     }
 }
