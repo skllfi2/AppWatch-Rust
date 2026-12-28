@@ -32,3 +32,4 @@ appwatch-extract-*
 appwatch_update_*
 apply_update_*.ps1
 apply_update_*.log
+test_results.txt

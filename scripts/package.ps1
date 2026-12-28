@@ -3,14 +3,18 @@
 # Wave 5: T-038 - packaging script for distribution using `rune bundle`.
 #
 # Creates a release-ready package of AppWatch using rune bundle.
-# Supports Windows MSIX installer and portable ZIP.
-# Output: dist/appwatch-<version>.msix, dist/appwatch-<version>-win-x64.zip
+# Supports the Windows self-extracting installer (win-setup), portable ZIP
+# and MSIX. Packages are built unsigned (sign with scripts/sign.ps1 + a PFX
+# when a certificate is available).
+# Output: dist/appwatch-ui-windows-x86_64-setup.exe,
+#         dist/appwatch-ui-windows-x86_64.zip,
+#         dist/appwatch-ui-windows-x86_64.msix
 
 param(
     [string]$Configuration = "Release",
     [string]$Version = "",
     [string]$OutputDir = "dist",
-    [string]$BundleFormat = "msix,win-zip",
+    [string]$BundleFormat = "msix,win-zip,win-setup",
     [switch]$SkipSign,
     [switch]$SkipBuild
 )

@@ -117,7 +117,7 @@ jobs:
 
       - name: Package (rune bundle)
         shell: pwsh
-        run: .\scripts\package.ps1 -Configuration Release -BundleFormat "msix,win-zip" -SkipSign
+        run: .\scripts\package.ps1 -Configuration Release -BundleFormat "msix,win-zip,win-setup" -SkipSign
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -126,6 +126,7 @@ jobs:
           path: |
             dist/*.msix
             dist/*.zip
+            dist/*.exe
           retention-days: 30
 
   release:
@@ -145,7 +146,7 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.msix, dist/*.zip
+          files: dist/*.msix, dist/*.zip, dist/*.exe
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

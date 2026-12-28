@@ -2,7 +2,7 @@
 
 Full port of [AppWatch](https://github.com/skllfi2/AppWatch) from C#/.NET + WinUI 3 to **Rust + Rune**.
 
-[![CI](https://img.shields.io/github/actions/workflow/status/skllfi2/AppWatch-Rust/ci.yml?branch=master&label=CI)](https://github.com/skllfi2/AppWatch-Rust/actions)
+[![CI](https://img.shields.io/github/actions/workflow/status/skllfi2/AppWatch-Rust/ci.yml?branch=main&label=CI)](https://github.com/skllfi2/AppWatch-Rust/actions)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.100+-orange.svg)](https://rust-lang.org)
 
@@ -39,7 +39,7 @@ Porting progress vs original C# AppWatch (`github.com/skllfi2/AppWatch`, master,
 | 3 | `appwatch-platform` — process, trust (native WinVerifyTrust), elevation, autostart, launcher, tray, notifications, sound, icons, theme, shortcuts, system scanner | ✅ Ported + wired | |
 | 4 | `appwatch-ui` — Rune views (8 sections), dialogs, onboarding, localization (570 keys en/ru), theme | ✅ Mostly ported | Settings ~15% of the original 18 |
 | 4.5 | UI Lane A — JS PsychoScript plugins | ✅ Converged → removed (T-048) | Native dialogs won; `contract.json` kept |
-| 5 | Packaging (rune bundle → win-zip + MSIX) | ✅ Implemented (`scripts/package.ps1`) | win-zip x64 built; MSIX via `rune bundle` |
+| 5 | Packaging (rune bundle → win-setup + win-zip + MSIX) | ✅ Implemented (`scripts/package.ps1`) | all three formats via `rune bundle`; unsigned (SmartScreen notice in USER_GUIDE) |
 | 5 | Code signing (Authenticode) | 📋 Ready (`scripts/sign.ps1`, requires PFX) | Not configured |
 | 5 | CI/CD pipeline | ✅ Implemented (`.github/workflows/ci.yml`) | check, test, clippy, fmt |
 

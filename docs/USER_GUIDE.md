@@ -6,9 +6,18 @@ AppWatch is an application update manager for Windows. It tracks your installed 
 
 ### First Launch
 
-1. Download and extract the AppWatch package (or install the MSIX)
-2. Run AppWatch (`appwatch-ui.exe`)
-3. The onboarding wizard will guide you through initial setup
+Download one of the following from the [Releases page](https://github.com/skllfi2/AppWatch-Rust/releases):
+
+| Package | How to install |
+|---------|----------------|
+| `appwatch-ui-windows-x86_64-setup.exe` | Recommended: run the installer — it self-extracts and installs AppWatch |
+| `appwatch-ui-windows-x86_64.zip` | Portable: extract anywhere and run `appwatch-ui.exe` |
+| `appwatch-ui-windows-x86_64.msix` | Double-click or `Add-AppxPackage` (requires developer mode while unsigned) |
+
+> **Note:** the packages are currently **unsigned** — Windows SmartScreen may show a warning on first run. Choose "More info" → "Run anyway".
+
+1. Run AppWatch (`appwatch-ui.exe`)
+2. The onboarding wizard will guide you through initial setup
 
 ### Main Window
 
