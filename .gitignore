@@ -1,5 +1,4 @@
 /target/
-/Cargo.lock
 *.rs.bak
 *.pdb
 *.exe
@@ -17,7 +16,6 @@ appwatch-*.log
 *.log
 .cargo/
 **/target/
-**/Cargo.lock
 
 # Build artifacts
 /dist/
