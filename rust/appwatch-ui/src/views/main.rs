@@ -8,15 +8,19 @@ use crate::views::{
     tracked_apps, updates, winget,
 };
 use rune::{Cx, El, ScrollSpec, col, text};
-use rune_kit::ButtonVariant;
 
 /// Main shell view with sidebar navigation, scrollable content area and modal overlays.
 pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
     let k = ui::kit(is_dark);
 
+    // Overlay layer shared by every view and the dialog stack: rune-kit overlays
+    // (Menu, Select, Popover, …) return their trigger in place and push their floating
+    // surface here; `rune_kit::root` mounts it above the whole shell at the end.
+    let mut overlays: Vec<El> = Vec::new();
+
     let content = match s.active_tab {
-        0 => tracked_apps::tracked_apps_view(s, cx),
+        0 => tracked_apps::tracked_apps_view(s, cx, &mut overlays),
         1 => updates::updates_view(s, cx),
         2 => catalog::catalog_view(s, cx),
         3 => winget::winget_view(s, cx),
@@ -29,22 +33,6 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         _ => about::about_view(s, cx),
     };
 
-    // Full navigation: 8 main items (App Details and Onboarding are accessed
-    // contextually, not from the sidebar).
-    // NOTE: tab indices must match the `content` match above and the scenes
-    // in main.rs — Package Tools is tab 5, History is tab 6, About is tab 7
-    // (a previous miswire pointed History at tab 5, opening Package Tools).
-    let nav_items: [(&str, &str, usize); 8] = [
-        ("nav.apps", "nav-apps", 0),
-        ("nav.updates", "nav-updates", 1),
-        ("nav.catalog", "nav-catalog", 2),
-        ("nav.winget", "nav-winget", 3),
-        ("nav.settings", "nav-settings", 4),
-        ("nav.package_tools", "nav-package-tools", 5),
-        ("nav.history", "nav-history", 6),
-        ("nav.about", "nav-about", 7),
-    ];
-
     // Titlebar band — declared in main.rs via `App::titlebar(Titlebar::new(36.0))`.
     // Rune draws the caption buttons (minimize/maximize/close) and keeps window
     // drag, Aero Snap, snap layouts and Alt+Space; `chrome_insets` reserves the
@@ -55,37 +43,71 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .fill(t.card)
         .build(&k);
 
-    // Compact sidebar (narrower, no title)
-    let mut sidebar = col()
-        .w(160.0)
-        .h_full()
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .padding(6.0)
-        .gap(1.0)
-        .pt(6.0);
-
-    for (key, nav_key, tab) in nav_items {
+    // Compact sidebar — the standard rune-kit source list (`shell::Sidebar`):
+    // one Tab stop, Up/Down/Home/End navigation, selection highlight and scroll
+    // fade, instead of a hand-rolled column of pressed-state buttons.
+    // Full navigation: 8 main items (App Details and Onboarding are accessed
+    // contextually, not from the sidebar).
+    // NOTE: tab indices must match the `content` match above and the scenes
+    // in main.rs — Package Tools is tab 5, History is tab 6, About is tab 7
+    // (a previous miswire pointed History at tab 5, opening Package Tools).
+    let nav_icons: [(&str, &str, &'static rune::Icon, usize); 8] = [
+        ("nav.apps", "nav-apps", &rune_theme_opencode::icons::CUBE, 0),
+        (
+            "nav.updates",
+            "nav-updates",
+            &rune_theme_opencode::icons::OUTLINE_LIST_CHANGELOG,
+            1,
+        ),
+        (
+            "nav.catalog",
+            "nav-catalog",
+            &rune_theme_opencode::icons::ARCHIVE,
+            2,
+        ),
+        (
+            "nav.winget",
+            "nav-winget",
+            &rune_theme_opencode::icons::TERMINAL,
+            3,
+        ),
+        (
+            "nav.settings",
+            "nav-settings",
+            &rune_theme_opencode::icons::SETTINGS_GEAR,
+            4,
+        ),
+        (
+            "nav.package_tools",
+            "nav-package-tools",
+            &rune_theme_opencode::icons::DOWNLOAD,
+            5,
+        ),
+        ("nav.history", "nav-history", &rune_kit::glyphs::CLOCK, 6),
+        (
+            "nav.about",
+            "nav-about",
+            &rune_theme_opencode::icons::HELP,
+            7,
+        ),
+    ];
+    let mut sidebar = rune_kit::shell::Sidebar::new().label(s.t("nav.sidebar_label"));
+    for (key, nav_key, icon, tab) in nav_icons {
         let active = s.active_tab == tab;
-        let variant = if active {
-            ButtonVariant::Neutral
-        } else {
-            ButtonVariant::Ghost
-        };
         sidebar = sidebar.child(
-            ui::button(s.t(key), variant, &k)
-                .pressed(active)
-                .on_press(move |s: &mut AppState| {
+            rune_kit::shell::SidebarRow::new(s.t(key))
+                .icon(icon)
+                .selected(active)
+                .on_select(move |s: &mut AppState, _| {
                     s.active_tab = tab;
                     s.dialog = None;
                 })
                 .build(&k)
-                .key(nav_key)
-                .w_full(),
+                .key(nav_key),
         );
     }
 
-    // Status bar at the bottom of the sidebar.
+    // Status bar in the sidebar footer slot.
     let status_text = s
         .status_message
         .clone()
@@ -95,18 +117,19 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     } else {
         status_text
     };
-    sidebar = sidebar.child(
-        col().grow(1.0).w_full().justify_end().child(
-            text(busy)
-                .key("status-message")
-                .font(ui::CAPTION)
-                .color(if s.is_busy {
-                    rune::tok::accent(3, is_dark)
-                } else {
-                    t.text_secondary
-                }),
-        ),
-    );
+    sidebar = sidebar.footer(text(busy).key("status-message").font(ui::CAPTION).color(
+        if s.is_busy {
+            rune::tok::accent(3, is_dark)
+        } else {
+            t.text_secondary
+        },
+    ));
+    let sidebar = col()
+        .w(160.0)
+        .h_full()
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .child(sidebar.build(&k));
 
     // Scrollable content area (more compact)
     let scroll = col()
@@ -137,8 +160,7 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(scroll),
         );
 
-    // Modal dialogs are mounted as an overlay layer above the whole shell.
-    let mut overlays: Vec<El> = Vec::new();
+    // Modal dialogs join the same overlay layer above the whole shell.
     dialogs::dialog_layer(s, &k, is_dark, &t, &mut overlays);
     rune_kit::root(base, overlays)
 }

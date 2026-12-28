@@ -11,6 +11,40 @@ use appwatch_ui::{AppState, views::main_view};
 use rune::AppSpec;
 
 fn main() {
+    // Windows installer/uninstaller CLI interception for `rune bundle --format
+    // win-setup`: double-clicked `RNWINSETUP_V1` setup overlay, `--install-windows`,
+    // `--uninstall` and the detached `--uninstall-cleanup` helper. Runs BEFORE
+    // the single-instance mutex (an install must not be blocked by a running
+    // AppWatch) and before any GUI/storage init; on a normal app launch it
+    // returns immediately without touching the callbacks. Referencing it also
+    // embeds the `RNWININSTALL_V1` marker that `rune bundle` checks for.
+    #[cfg(windows)]
+    rune_update::win_install::cli::run_if_asked_with_product(
+        || {
+            Some(
+                rune_update::win_install::product::ProductSpec::new(
+                    "AppWatch",
+                    "com.appwatch.desktop",
+                    "appwatch-ui.exe",
+                    env!("CARGO_PKG_VERSION"),
+                )
+                .with_homepage("https://github.com/skllfi2/AppWatch-Rust"),
+            )
+        },
+        || {
+            // App data root, offered to `--uninstall --purge`.
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+                .unwrap_or_default();
+            Some(
+                appwatch_core::app_paths::AppPaths::resolve(&exe_dir)
+                    .map(|p| p.data_root)
+                    .unwrap_or_default(),
+            )
+        },
+    );
+
     // Give the process its toast identity (AppUserModelID) before any window
     // opens, so rune-notify toasts post under "AppWatch" on Windows and are a
     // no-op elsewhere.

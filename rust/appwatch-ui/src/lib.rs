@@ -33,7 +33,8 @@ use appwatch_platform::{
     sound::SoundService, system_scanner::SystemScanner, theme::ThemeService,
     trust::InstallerTrustService,
 };
-use rune::{AppHandle, Cx, El, TextEdit, col, text};
+use rune::{AppHandle, Cx, Pixels, TextEdit};
+use rune_kit::{SelectState, TableState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -43,8 +44,6 @@ use tokio::sync::Mutex as AsyncMutex;
 
 pub mod components;
 pub mod localization;
-pub mod main_state;
-pub mod settings_state;
 pub mod theme;
 pub mod tray;
 pub mod views;
@@ -72,6 +71,10 @@ pub struct UpdateProgress {
 /// Embedded localization dictionaries (compiled in from JSON assets).
 pub(crate) const EN_JSON: &str = include_str!("../assets/i18n/en.json");
 pub(crate) const RU_JSON: &str = include_str!("../assets/i18n/ru.json");
+
+/// Rasterized app-icon cap (points) for card avatars — matches the 40 pt
+/// monogram tile, so extracted icons and fallback tiles measure identically.
+pub const ICON_TILE_PT: u32 = 40;
 
 /// Catalog entry shown in the catalog view.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -342,6 +345,10 @@ pub struct DialogState {
     pub winget_id: TextEdit,
     pub category: AppCategory,
     pub update_kind: UpdateKind,
+    /// Open/closed state of the category `Select` (rune-kit standard listbox).
+    pub category_picker: SelectState,
+    /// Open/closed state of the update-kind `Select` (rune-kit standard listbox).
+    pub kind_picker: SelectState,
     /// Target app for confirmation / info dialogs.
     pub target_key: Option<String>,
     /// Validation or action error shown inside the dialog.
@@ -366,6 +373,8 @@ impl DialogState {
             winget_id: TextEdit::default(),
             category: AppCategory::Uncategorized,
             update_kind: UpdateKind::PortableZip,
+            category_picker: SelectState::default(),
+            kind_picker: SelectState::default(),
             target_key: None,
             error: None,
             message: None,
@@ -1010,7 +1019,10 @@ fn winget_scan_sync(widget: &Mutex<WingetService>) -> Result<Vec<WingetUpgrade>,
 }
 
 /// Application state — holds config, paths, services and UI state.
-#[derive(Clone)]
+///
+/// Not `Clone`: it owns `rune_kit::TableState` (sort/selection of the winget
+/// and history tables), which the pinned rev does not implement `Clone` for.
+/// Nothing clones the whole state — only individual fields.
 pub struct AppState {
     /// Resolved on-disk paths.
     pub paths: AppPaths,
@@ -1065,8 +1077,14 @@ pub struct AppState {
     pub pat_input: TextEdit,
     /// System dark-mode preference detected by `ThemeService` at startup.
     pub system_dark: Option<bool>,
-    /// Whether a HICON was extracted per tracked app (`IconExtractor`).
-    pub app_icons: HashMap<String, bool>,
+    /// Extracted app icons keyed by app name: `(width, height, RGBA pixels)`.
+    /// Filled by `refresh_icons` / `RefreshIcon`; the UI renders them as card
+    /// avatars and falls back to the letter monogram when absent.
+    pub app_icon_pixels: HashMap<String, (u32, u32, Pixels)>,
+    /// Sort/selection state of the WinGet page table (rune-kit `Table`).
+    pub winget_table: TableState,
+    /// Sort/selection state of the History page table (rune-kit `Table`).
+    pub history_table: TableState,
     /// Last known autostart registry state (`AutostartService`).
     pub autostart_enabled: bool,
     /// Live system tray icon slot (`None` while hidden or unavailable). The
@@ -1105,6 +1123,10 @@ pub struct AppState {
     pub package_input: TextEdit,
     /// Which package manager the Package Tools install input targets ("winget"/"scoop"/"choco").
     pub package_tool: String,
+    /// App name whose card overflow menu (⋯) is open on the Tracked Apps page.
+    pub card_menu_open: Option<String>,
+    /// Whether the Tracked Apps header overflow menu (⋯) is open.
+    pub header_menu_open: bool,
 }
 
 impl AppState {
@@ -1203,7 +1225,9 @@ impl AppState {
             details_show_notes: false,
             pat_input: TextEdit::default(),
             system_dark: None,
-            app_icons: HashMap::new(),
+            app_icon_pixels: HashMap::new(),
+            winget_table: TableState::new(),
+            history_table: TableState::new(),
             autostart_enabled: config.autostart_enabled,
             tray_slot: Arc::new(Mutex::new(None)),
             tray_shared: None,
@@ -1222,6 +1246,8 @@ impl AppState {
             history_filter: HistoryFilter::All,
             package_input: TextEdit::default(),
             package_tool: "winget".to_string(),
+            card_menu_open: None,
+            header_menu_open: false,
         };
         state.init_catalog();
         state
@@ -1351,30 +1377,49 @@ impl AppState {
         }
     }
 
-    /// Re-extract icons for all tracked apps via `IconExtractor`.
+    /// Re-extract icons for all tracked apps via `IconExtractor` and rasterize
+    /// them to RGBA pixels (40 pt cap) for the card avatars.
     /// Returns how many apps had an icon available.
     pub fn refresh_icons(&mut self) -> usize {
-        self.app_icons.clear();
+        self.app_icon_pixels.clear();
+        self.refresh_icons_for(|_| true)
+    }
+
+    /// Re-extract the icon of every tracked app matching `keep` (e.g. one app
+    /// by name); other apps' pixels are left untouched. Returns the count of
+    /// apps whose icon was (re)rasterized successfully.
+    pub fn refresh_icons_for(&mut self, keep: impl Fn(&str) -> bool) -> usize {
         #[cfg(windows)]
         {
             let Some(icons) = &self.services.icons else {
                 return 0;
             };
-            let guard = icons.lock().unwrap();
-            guard.clear_cache();
             let mut found = 0usize;
-            for app in &self.tracked_apps {
-                let exe = self.tracked_app_exe(app);
-                let ok = guard.extract_icon(&exe.to_string_lossy()).is_some();
-                if ok {
-                    found += 1;
+            for app in self.tracked_apps.clone() {
+                if !keep(&app.name) {
+                    continue;
                 }
-                self.app_icons.insert(app.name.clone(), ok);
+                let exe = self.tracked_app_exe(&app);
+                let path = exe.to_string_lossy().to_string();
+                let guard = icons.lock().unwrap();
+                guard.clear_cache();
+                let extracted = guard.extract_icon_rgba(&path, ICON_TILE_PT);
+                drop(guard);
+                if let Some((w, h, rgba)) = extracted {
+                    self.app_icon_pixels
+                        .insert(app.name.clone(), (w, h, Pixels::from_rgba(w, h, rgba)));
+                    found += 1;
+                } else {
+                    self.app_icon_pixels.remove(&app.name);
+                }
             }
             found
         }
         #[cfg(not(windows))]
-        0
+        {
+            let _ = keep;
+            0
+        }
     }
 
     /// Resolve the executable path of a tracked app (install dir or default).
@@ -3327,7 +3372,8 @@ impl AppState {
             }
             HostCommand::SettingsBrowsePortableDir => {
                 #[cfg(windows)]
-                let picked = DialogService::new().select_folder_dialog("Select install folder");
+                let picked = DialogService::new()
+                    .select_folder_dialog(&self.t("settings.install_folder_title"));
                 #[cfg(not(windows))]
                 let picked: Option<String> = None;
                 match picked {
@@ -3520,7 +3566,9 @@ impl AppState {
                             let mut svc = appwatch_infra::self_update::SelfUpdateService::new(
                                 "AppWatch", current,
                             );
-                            svc.check_for_update_lightweight("skllfi2", "AppWatch")
+                            // This port's release repository (CI publishes
+                            // v* tags with the msix/zip/setup artifacts).
+                            svc.check_for_update_lightweight("skllfi2", "AppWatch-Rust")
                                 .await
                                 .map_err(|e| e.to_string())
                         },
@@ -3714,16 +3762,13 @@ impl AppState {
                 CommandResult::Ok
             }
             HostCommand::RefreshIcon { key } => {
-                if let Some(app) = self
+                if self
                     .tracked_apps
                     .iter()
-                    .find(|a| a.name.eq_ignore_ascii_case(&key))
+                    .any(|a| a.name.eq_ignore_ascii_case(&key))
                 {
-                    #[cfg(windows)]
-                    if let Some(icons) = &self.services.icons {
-                        let exe = self.tracked_app_exe(app);
-                        let _ = icons.lock().unwrap().extract_icon(&exe.to_string_lossy());
-                    }
+                    let lower = key.to_lowercase();
+                    self.refresh_icons_for(|name| name.to_lowercase() == lower);
                     self.status_message = Some(format!("refreshed icon for {key}"));
                     CommandResult::Ok
                 } else {
@@ -3971,42 +4016,6 @@ impl Default for AppState {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Main view function — called by Rune on every frame.
-pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
-    let is_dark = match s.theme {
-        AppTheme::System => cx.system_dark(),
-        AppTheme::Dark => true,
-        AppTheme::Light => false,
-    };
-    let t = rune::tok::theme(is_dark);
-
-    let title = match s.active_tab {
-        0 => "Apps",
-        1 => "Updates",
-        2 => "Catalog",
-        3 => "Winget",
-        4 => "Settings",
-        5 => "Package Tools",
-        6 => "History",
-        7 => "About",
-        8 => "App Details",
-        9 => "Onboarding",
-        _ => "App Details",
-    };
-
-    col()
-        .w_full()
-        .h_full()
-        .fill(t.bg)
-        .child(
-            col()
-                .gap(16.0)
-                .child(text("AppWatch").font(rune::tok::type_::TITLE).color(t.text))
-                .child(text(format!("- {}", title)).color(t.text_secondary)),
-        )
-        .child(crate::views::main_view(s, cx))
 }
 
 #[cfg(test)]

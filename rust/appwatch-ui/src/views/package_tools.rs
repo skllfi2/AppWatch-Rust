@@ -19,28 +19,31 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s.t("package_tools.subtitle"),
     ));
 
-    // Install a package via one of the supported managers.
-    let mut tool_row = row().w_full().gap(6.0).flex_wrap().items_center();
-    for (tool, key) in [
-        ("winget", "nav.winget"),
-        ("scoop", "package_tools.scoop"),
-        ("choco", "package_tools.choco"),
-    ] {
-        let active = s.package_tool == tool;
-        tool_row = tool_row.child(
-            Button::new(s.t(key))
-                .variant(if active {
-                    ButtonVariant::Submit
-                } else {
-                    ButtonVariant::Outline
-                })
-                .pressed(active)
-                .on_press(move |s: &mut AppState| {
-                    s.package_tool = tool.to_string();
-                })
-                .build(&k),
-        );
-    }
+    // Install a package via one of the supported managers — one standard
+    // segmented control instead of a row of toggle buttons.
+    let tool_idx = match s.package_tool.as_str() {
+        "scoop" => 1,
+        "choco" => 2,
+        _ => 0,
+    };
+    let tool_row = rune_kit::SegmentedControl::new(
+        &[
+            s.t("nav.winget"),
+            s.t("package_tools.scoop"),
+            s.t("package_tools.choco"),
+        ],
+        Some(tool_idx),
+    )
+    .on_pick(|s: &mut AppState, i, _| {
+        s.package_tool = match i {
+            1 => "scoop",
+            2 => "choco",
+            _ => "winget",
+        }
+        .to_string();
+    })
+    .fit()
+    .build(&k);
 
     let install_card = ui::modern_card(
         &t,
@@ -98,11 +101,6 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     ];
     for (tool, key) in managers {
         let tool_clone = tool.to_string();
-        let icon = match tool {
-            "scoop" => "📦",
-            "choco" => "🍫",
-            _ => "📦",
-        };
         container = container.child(
             row()
                 .w_full()
@@ -117,13 +115,7 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     col()
                         .grow(1.0)
                         .gap(2.0)
-                        .child(
-                            row()
-                                .gap(8.0)
-                                .items_center()
-                                .child(text(icon).font(ui::CARD_TITLE).color(t.text))
-                                .child(text(s.t(key)).font(ui::CARD_TITLE).color(t.text)),
-                        )
+                        .child(text(s.t(key)).font(ui::CARD_TITLE).color(t.text))
                         .child(
                             text(format!("{}: {tool}", s.t("package_tools.btn_install")))
                                 .font(ui::CAPTION)

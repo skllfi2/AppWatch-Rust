@@ -146,14 +146,24 @@ pub fn about_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         ],
     )
     .grow(1.0);
+    // Real interactive links (rune_kit::Link), not dead text rows.
+    const REPO: &str = "https://github.com/skllfi2/AppWatch-Rust";
     let links_card = ui::modern_card(
         &t,
         Some(&s.t("about.links")),
         vec![
-            text(s.t("about.github_repo")).color(t.text),
-            text(s.t("about.release_notes")).color(t.text_secondary),
-            text(s.t("about.report_issue")).color(t.text_secondary),
-            text(s.t("about.request_feature")).color(t.text_secondary),
+            rune_kit::Link::new(s.t("about.github_repo"))
+                .href(REPO)
+                .build(&k),
+            rune_kit::Link::new(s.t("about.release_notes"))
+                .href(format!("{REPO}/releases"))
+                .build(&k),
+            rune_kit::Link::new(s.t("about.report_issue"))
+                .href(format!("{REPO}/issues"))
+                .build(&k),
+            rune_kit::Link::new(s.t("about.request_feature"))
+                .href(format!("{REPO}/issues/new/choose"))
+                .build(&k),
         ],
     )
     .grow(1.0);

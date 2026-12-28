@@ -42,7 +42,7 @@ pub fn app_details_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         Some(a) => {
             container = container
                 .child(app_detail_card(s, &t, &k, is_dark, a))
-                .child(release_notes_card(s, &t, a))
+                .child(release_notes_card(s, &t, &k, a))
                 .child(pin_skip_card(s, &t, &k, a))
                 .child(version_history_card(s, &t, &k, is_dark));
         }
@@ -177,69 +177,65 @@ fn app_detail_card(
                 .build(k),
         );
 
-    // Enabled / auto-apply consent toggles.
+    // Enabled / auto-apply consent toggles — standard rune-kit switches.
+    let enabled_label = s.t("app_details.enabled");
+    let auto_label = s.t("app_details.auto_apply");
     let n_enabled = app.name.clone();
     let n_auto = app.name.clone();
     let toggles = row()
         .w_full()
-        .gap(6.0)
+        .gap(16.0)
         .flex_wrap()
         .items_center()
         .child(
-            Button::new(format!(
-                "{}: {}",
-                s.t("app_details.enabled"),
-                if app.enabled {
-                    s.t("app_details.yes")
-                } else {
-                    s.t("app_details.no")
-                }
-            ))
-            .variant(if app.enabled {
-                ButtonVariant::Submit
-            } else {
-                ButtonVariant::Outline
-            })
-            .pressed(app.enabled)
-            .on_press(move |s: &mut AppState| {
-                if let Some(tracked) = s
-                    .tracked_apps
-                    .iter_mut()
-                    .find(|a| a.name.eq_ignore_ascii_case(&n_enabled))
-                {
-                    tracked.enabled = !tracked.enabled;
-                }
-                let _ = s.save_config();
-            })
-            .build(k),
+            col()
+                .gap(2.0)
+                .child(
+                    text(enabled_label.clone())
+                        .font(ui::CAPTION)
+                        .color(t.text_secondary),
+                )
+                .child(ui::switch(
+                    k,
+                    "app-details-enabled-switch",
+                    &enabled_label,
+                    app.enabled,
+                    move |s: &mut AppState| {
+                        if let Some(tracked) = s
+                            .tracked_apps
+                            .iter_mut()
+                            .find(|a| a.name.eq_ignore_ascii_case(&n_enabled))
+                        {
+                            tracked.enabled = !tracked.enabled;
+                        }
+                        let _ = s.save_config();
+                    },
+                )),
         )
         .child(
-            Button::new(format!(
-                "{}: {}",
-                s.t("app_details.auto_apply"),
-                if app.auto_apply_consent {
-                    s.t("app_details.yes")
-                } else {
-                    s.t("app_details.no")
-                }
-            ))
-            .variant(if app.auto_apply_consent {
-                ButtonVariant::Submit
-            } else {
-                ButtonVariant::Outline
-            })
-            .pressed(app.auto_apply_consent)
-            .on_press(move |s: &mut AppState| {
-                if let Some(tracked) = s
-                    .tracked_apps
-                    .iter_mut()
-                    .find(|a| a.name.eq_ignore_ascii_case(&n_auto))
-                {
-                    tracked.auto_apply_consent = !tracked.auto_apply_consent;
-                }
-                let _ = s.save_config();
-            })
-            .build(k),
+            col()
+                .gap(2.0)
+                .child(
+                    text(auto_label.clone())
+                        .font(ui::CAPTION)
+                        .color(t.text_secondary),
+                )
+                .child(ui::switch(
+                    k,
+                    "app-details-auto-apply-switch",
+                    &auto_label,
+                    app.auto_apply_consent,
+                    move |s: &mut AppState| {
+                        if let Some(tracked) = s
+                            .tracked_apps
+                            .iter_mut()
+                            .find(|a| a.name.eq_ignore_ascii_case(&n_auto))
+                        {
+                            tracked.auto_apply_consent = !tracked.auto_apply_consent;
+                        }
+                        let _ = s.save_config();
+                    },
+                )),
         );
 
     let mut body = col().grow(1.0).gap(6.0);
@@ -249,7 +245,7 @@ fn app_detail_card(
                 .w_full()
                 .gap(10.0)
                 .items_center()
-                .child(ui::monogram(&app.name, is_dark, t))
+                .child(ui::app_avatar(s, &app.name, is_dark, t))
                 .child(
                     col()
                         .grow(1.0)
@@ -319,8 +315,12 @@ fn app_detail_card(
 }
 
 /// Release notes card (latest release body, toggleable).
-fn release_notes_card(s: &AppState, t: &rune::tok::Theme, app: &TrackedApp) -> El {
-    let k = ui::kit(false);
+fn release_notes_card(
+    s: &AppState,
+    t: &rune::tok::Theme,
+    k: &rune_kit::Kit,
+    app: &TrackedApp,
+) -> El {
     let result_notes = s
         .update_result(&app.name)
         .and_then(|r| r.new_release.and_then(|rel| rel.body));
@@ -357,7 +357,7 @@ fn release_notes_card(s: &AppState, t: &rune::tok::Theme, app: &TrackedApp) -> E
                         .on_press(|s: &mut AppState| {
                             s.details_show_notes = !s.details_show_notes;
                         })
-                        .build(&k),
+                        .build(k),
                 ),
         );
 

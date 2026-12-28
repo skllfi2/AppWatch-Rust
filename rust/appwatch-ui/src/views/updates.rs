@@ -71,7 +71,7 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     container = container.child(actions);
 
-    // Use stat_card for better visual presentation
+    // Metrics row (theme SVG glyphs, never emoji).
     let metrics = row()
         .w_full()
         .gap(12.0)
@@ -81,25 +81,25 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             &t,
             &s.t("tracked.filter_updates"),
             &updates.len().to_string(),
-            Some("🔄"),
+            Some(&rune_theme_opencode::icons::ARROW_UP),
         ))
         .child(ui::stat_card(
             &t,
             &s.t("tracked.filter_errors"),
             &errors.len().to_string(),
-            Some("⚠️"),
+            Some(&rune_kit::glyphs::WARNING),
         ))
         .child(ui::stat_card(
             &t,
             &s.t("tracked.filter_up_to_date"),
             &up_to_date.to_string(),
-            Some("✅"),
+            Some(&rune_kit::glyphs::CIRCLE_CHECK),
         ))
         .child(ui::stat_card(
             &t,
             &s.t("tracked.filter_all"),
             &s.tracked_apps.len().to_string(),
-            Some("📱"),
+            Some(&rune_theme_opencode::icons::BULLET_LIST),
         ));
     container = container.child(metrics);
 
@@ -172,7 +172,7 @@ fn update_card(
                 .w_full()
                 .gap(8.0)
                 .items_center()
-                .child(ui::monogram(&app.name, is_dark, t))
+                .child(ui::app_avatar(s, &app.name, is_dark, t))
                 .child(text(&app.name).font(ui::CARD_TITLE).color(t.text)),
         )
         .child(

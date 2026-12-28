@@ -1,12 +1,16 @@
 //! Tracked Apps page — search, filters, sort, cards/compact list and per-app actions.
 //! Ported from C# AppWatch.App.Views.TrackedAppsPage (+ TrackedAppItem).
+//!
+//! Card chrome follows the OpenCode desktop density rules: two-to-three primary actions stay
+//! visible, everything else lives in a standard `rune_kit::Menu` behind an overflow (⋯) button —
+//! never a wall of ghost buttons. Filters and sort use `rune_kit::SegmentedControl`.
 
 use crate::components::ui;
 use crate::views::dialogs;
-use crate::{AppState, DialogKind, HostCommand, SortMode, TrackedFilter, UpdateStage};
+use crate::{AppState, DialogKind, DialogState, HostCommand, SortMode, TrackedFilter, UpdateStage};
 use appwatch_core::models::{TrackedApp, UpdateStatus};
 use rune::{Cx, El, col, row, text, text_input};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Menu, MenuItem};
 
 /// Effective update status of an app: latest check result wins over stored state.
 pub fn effective_status(s: &AppState, app: &TrackedApp) -> Option<UpdateStatus> {
@@ -43,20 +47,269 @@ fn status_rank(status: Option<UpdateStatus>) -> u8 {
     }
 }
 
+/// Overflow (⋯) trigger button shared by the header and every card.
+fn overflow_trigger(
+    s: &AppState,
+    k: &rune_kit::Kit,
+    open: bool,
+    toggle: impl Fn(&mut AppState) + 'static,
+) -> El {
+    IconButton::new(&rune_theme_opencode::icons::OUTLINE_DOTS)
+        .variant(if open {
+            IconButtonVariant::Neutral
+        } else {
+            IconButtonVariant::Ghost
+        })
+        .label(s.t("tracked.more_actions"))
+        .help(s.t("tracked.more_actions"))
+        .on_press(toggle)
+        .build(k)
+}
+
+/// Header overflow menu: system scan, batch import, stars import, icon refresh.
+fn header_menu(s: &AppState, k: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
+    let menu = Menu::new("tracked-header-menu")
+        .open(s.header_menu_open)
+        .on_close(|s: &mut AppState| s.header_menu_open = false)
+        .item(
+            MenuItem::new(s.t("tracked.btn_scan_system")).on_select(|s: &mut AppState| {
+                s.header_menu_open = false;
+                s.dialog = Some(DialogState::simple(
+                    DialogKind::SystemScan,
+                    None,
+                    String::new(),
+                ));
+            }),
+        )
+        .item(
+            MenuItem::new(s.t("tracked.btn_batch_import")).on_select(|s: &mut AppState| {
+                s.header_menu_open = false;
+                s.dialog = Some(DialogState::simple(
+                    DialogKind::BatchImport,
+                    None,
+                    String::new(),
+                ));
+            }),
+        )
+        .item(
+            MenuItem::new(s.t("tracked.btn_import_from_stars")).on_select(|s: &mut AppState| {
+                s.header_menu_open = false;
+                s.dialog = Some(DialogState::simple(
+                    DialogKind::ImportFromStars,
+                    None,
+                    String::new(),
+                ));
+            }),
+        )
+        .separator()
+        .item(
+            MenuItem::new(s.t("tracked.refresh")).on_select(|s: &mut AppState| {
+                s.header_menu_open = false;
+                s.refresh_icons();
+            }),
+        );
+    let trigger = overflow_trigger(s, k, s.header_menu_open, |s: &mut AppState| {
+        s.header_menu_open = !s.header_menu_open
+    });
+    menu.trigger(trigger).build(k, layer)
+}
+
+/// Menu item that dispatches a per-app [`HostCommand`] and closes the card menu.
+fn app_command_item(
+    name: &str,
+    label: String,
+    disabled: bool,
+    build: impl Fn(String) -> HostCommand + 'static,
+) -> MenuItem {
+    let n = name.to_string();
+    MenuItem::new(label)
+        .disabled(disabled)
+        .on_select(move |s: &mut AppState| {
+            s.card_menu_open = None;
+            s.dispatch(build(n.clone()));
+        })
+}
+
+/// Card overflow menu: every per-app action that is not primary.
+fn card_menu(s: &AppState, k: &rune_kit::Kit, app: &TrackedApp, layer: &mut Vec<El>) -> El {
+    let name = app.name.clone();
+    let open = s.card_menu_open.as_deref() == Some(name.as_str());
+    let busy = s.is_busy;
+
+    let menu = Menu::new(format!("card-menu-{name}"))
+        .open(open)
+        .on_close(|s: &mut AppState| s.card_menu_open = None)
+        // Launch / install
+        .item(app_command_item(
+            &name,
+            s.t("tracked.btn_launch"),
+            false,
+            |key| HostCommand::LaunchApp { key },
+        ))
+        .item(app_command_item(
+            &name,
+            s.t("tracked.btn_install"),
+            busy,
+            |key| HostCommand::InstallApp { key },
+        ))
+        .separator()
+        // Version control
+        .item({
+            let n = name.clone();
+            MenuItem::new(s.t("tracked.edit")).on_select(move |s: &mut AppState| {
+                s.card_menu_open = None;
+                if let Some(app) = s
+                    .tracked_apps
+                    .iter()
+                    .find(|a| a.name.eq_ignore_ascii_case(&n))
+                    .cloned()
+                {
+                    dialogs::open_edit_dialog(s, &app);
+                }
+            })
+        })
+        .item(app_command_item(
+            &name,
+            s.t("tracked.btn_skip"),
+            false,
+            |key| HostCommand::SkipVersion { key },
+        ))
+        .item(app_command_item(
+            &name,
+            s.t("tracked.btn_pin"),
+            false,
+            |key| HostCommand::PinCurrent { key },
+        ))
+        .item({
+            let n = name.clone();
+            MenuItem::new(s.t("tracked.btn_rollback")).on_select(move |s: &mut AppState| {
+                s.card_menu_open = None;
+                dialogs::open_rollback_dialog(s, &n);
+            })
+        })
+        .separator()
+        // Shortcuts and maintenance
+        .item(app_command_item(
+            &name,
+            s.t("tracked.btn_desktop_shortcut"),
+            false,
+            |key| HostCommand::CreateDesktopShortcut { key },
+        ))
+        .item(app_command_item(
+            &name,
+            s.t("tracked.btn_start_menu_shortcut"),
+            false,
+            |key| HostCommand::CreateStartMenuShortcut { key },
+        ))
+        .item(app_command_item(
+            &name,
+            s.t("tracked.btn_reset_rules"),
+            false,
+            |key| HostCommand::ResetRules { key },
+        ))
+        .item(app_command_item(
+            &name,
+            s.t("tracked.refresh"),
+            false,
+            |key| HostCommand::RefreshIcon { key },
+        ))
+        .separator()
+        // Destructive
+        .item({
+            let n = name.clone();
+            MenuItem::new(s.t("tracked.btn_remove"))
+                .danger(true)
+                .on_select(move |s: &mut AppState| {
+                    s.card_menu_open = None;
+                    dialogs::open_confirm_dialog(s, DialogKind::ConfirmRemove, &n);
+                })
+        })
+        .item({
+            let n = name.clone();
+            MenuItem::new(s.t("tracked.btn_uninstall"))
+                .danger(true)
+                .on_select(move |s: &mut AppState| {
+                    s.card_menu_open = None;
+                    dialogs::open_confirm_dialog(s, DialogKind::ConfirmUninstall, &n);
+                })
+        });
+
+    let trigger = overflow_trigger(s, k, open, {
+        let name = name.clone();
+        move |s: &mut AppState| {
+            s.card_menu_open = if s.card_menu_open.as_deref() == Some(name.as_str()) {
+                None
+            } else {
+                Some(name.clone())
+            };
+        }
+    });
+    menu.trigger(trigger).build(k, layer)
+}
+
+/// Primary actions visible on every card: Check, Update, Details + overflow menu.
+fn card_actions(s: &AppState, k: &rune_kit::Kit, app: &TrackedApp, layer: &mut Vec<El>) -> El {
+    let status = effective_status(s, app);
+    let n_check = app.name.clone();
+    let n_update = app.name.clone();
+    let n_details = app.name.clone();
+
+    row()
+        .w_full()
+        .gap(6.0)
+        .flex_wrap()
+        .items_center()
+        .child(
+            Button::new(s.t("tracked.btn_check"))
+                .variant(ButtonVariant::Outline)
+                .on_press(move |s: &mut AppState| {
+                    s.dispatch(HostCommand::CheckAppUpdates {
+                        key: n_check.clone(),
+                    });
+                })
+                .build(k),
+        )
+        .child(
+            Button::new(s.t("tracked.btn_update"))
+                .variant(if status == Some(UpdateStatus::UpdateAvailable) {
+                    ButtonVariant::Submit
+                } else {
+                    ButtonVariant::Neutral
+                })
+                .disabled(s.is_busy)
+                .on_press(move |s: &mut AppState| {
+                    s.dispatch(HostCommand::UpdateApp {
+                        key: n_update.clone(),
+                    });
+                })
+                .build(k),
+        )
+        .child(
+            Button::new(s.t("tracked.btn_app_details"))
+                .variant(ButtonVariant::Ghost)
+                .on_press(move |s: &mut AppState| {
+                    s.dispatch(HostCommand::AppDetails {
+                        key: n_details.clone(),
+                    });
+                })
+                .build(k),
+        )
+        .child(card_menu(s, k, app, layer))
+}
+
 /// Tracked Apps view — searchable, filterable, sortable app cards with actions.
-pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
+pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
     let k = ui::kit(is_dark);
 
     let mut container = col().w_full().gap(16.0);
 
-    // Header + primary actions (optimized: fewer buttons, grouped)
+    // Header + primary actions (global ones only; per-app extras live in each card's menu).
     let header_actions = row()
         .w_full()
         .gap(6.0)
         .flex_wrap()
         .items_center()
-        // Primary actions (always visible)
         .child(
             Button::new(s.t("tracked.add"))
                 .variant(ButtonVariant::Submit)
@@ -83,7 +336,6 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 })
                 .build(&k),
         )
-        // Stop button (only when busy)
         .child(
             Button::new(s.t("tracked.btn_stop"))
                 .variant(ButtonVariant::Danger)
@@ -93,24 +345,7 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 })
                 .build(&k),
         )
-        // Secondary actions (more compact, ghost style)
-        .child(
-            Button::new(s.t("tracked.refresh"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| {
-                    s.refresh_icons();
-                })
-                .build(&k),
-        )
-        .child(
-            Button::new("⋯") // More menu placeholder
-                .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| {
-                    // TODO: Open a dropdown menu with Scan System, Batch Import, Import from Stars
-                    s.status_message = Some("More actions menu coming soon".to_string());
-                })
-                .build(&k),
-        );
+        .child(header_menu(s, &k, layer));
 
     container = container
         .child(ui::page_header(
@@ -164,90 +399,73 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     container = container.child(search_row);
 
-    // Filter pills.
-    let filters: [(TrackedFilter, &str, HostCommand); 5] = [
-        (
-            TrackedFilter::All,
-            "tracked.filter_all",
-            HostCommand::SetFilterAll,
-        ),
-        (
-            TrackedFilter::Updates,
-            "tracked.filter_updates",
-            HostCommand::SetFilterUpdates,
-        ),
-        (
-            TrackedFilter::Errors,
-            "tracked.filter_errors",
-            HostCommand::SetFilterErrors,
-        ),
-        (
-            TrackedFilter::UpToDate,
-            "tracked.filter_up_to_date",
-            HostCommand::SetFilterUpToDate,
-        ),
-        (
-            TrackedFilter::Disabled,
-            "tracked.filter_disabled",
-            HostCommand::SetFilterDisabled,
-        ),
-    ];
-    let mut filter_row = row().w_full().gap(6.0).flex_wrap().items_center();
-    for (f, key, cmd) in filters {
-        let active = s.tracked_filter == f;
-        filter_row = filter_row.child(
-            Button::new(s.t(key))
-                .variant(if active {
-                    ButtonVariant::Submit
-                } else {
-                    ButtonVariant::Outline
-                })
-                .pressed(active)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(cmd.clone());
-                })
-                .build(&k),
-        );
-    }
+    // Filter pills → one standard segmented control (rune-kit).
+    let filter_idx = match s.tracked_filter {
+        TrackedFilter::All => 0,
+        TrackedFilter::Updates => 1,
+        TrackedFilter::Errors => 2,
+        TrackedFilter::UpToDate => 3,
+        TrackedFilter::Disabled => 4,
+    };
+    let filter_row = row().w_full().gap(8.0).items_center().flex_wrap().child(
+        rune_kit::SegmentedControl::new(
+            &[
+                s.t("tracked.filter_all"),
+                s.t("tracked.filter_updates"),
+                s.t("tracked.filter_errors"),
+                s.t("tracked.filter_up_to_date"),
+                s.t("tracked.filter_disabled"),
+            ],
+            Some(filter_idx),
+        )
+        .on_pick(|s: &mut AppState, i, _| {
+            match i {
+                1 => s.dispatch(HostCommand::SetFilterUpdates),
+                2 => s.dispatch(HostCommand::SetFilterErrors),
+                3 => s.dispatch(HostCommand::SetFilterUpToDate),
+                4 => s.dispatch(HostCommand::SetFilterDisabled),
+                _ => s.dispatch(HostCommand::SetFilterAll),
+            };
+        })
+        .fit()
+        .build(&k),
+    );
     container = container.child(filter_row);
 
-    // Sort presets.
-    let sorts: [(SortMode, &str, HostCommand); 4] = [
-        (SortMode::Name, "tracked.sort_name", HostCommand::SortByName),
-        (
-            SortMode::Category,
-            "tracked.sort_category",
-            HostCommand::SortByCategory,
-        ),
-        (
-            SortMode::Source,
-            "tracked.sort_source",
-            HostCommand::SortBySource,
-        ),
-        (
-            SortMode::Status,
-            "tracked.sort_status",
-            HostCommand::SortByStatus,
-        ),
-    ];
-    let mut sort_row = row().w_full().gap(6.0).flex_wrap().items_center();
-    sort_row = sort_row.child(ui::caption(&t, format!("{}:", s.t("tracked.sort_name"))));
-    for (m, key, cmd) in sorts {
-        let active = s.tracked_sort == m;
-        sort_row = sort_row.child(
-            Button::new(s.t(key))
-                .variant(if active {
-                    ButtonVariant::Neutral
-                } else {
-                    ButtonVariant::Ghost
-                })
-                .pressed(active)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(cmd.clone());
-                })
-                .build(&k),
+    // Sort presets → one standard segmented control with a proper "Sort" caption.
+    let sort_idx = match s.tracked_sort {
+        SortMode::Name => 0,
+        SortMode::Category => 1,
+        SortMode::Source => 2,
+        SortMode::Status => 3,
+    };
+    let sort_row = row()
+        .w_full()
+        .gap(8.0)
+        .items_center()
+        .flex_wrap()
+        .child(ui::caption(&t, s.t("tracked.sort")))
+        .child(
+            rune_kit::SegmentedControl::new(
+                &[
+                    s.t("tracked.sort_name"),
+                    s.t("tracked.sort_category"),
+                    s.t("tracked.sort_source"),
+                    s.t("tracked.sort_status"),
+                ],
+                Some(sort_idx),
+            )
+            .on_pick(|s: &mut AppState, i, _| {
+                match i {
+                    1 => s.dispatch(HostCommand::SortByCategory),
+                    2 => s.dispatch(HostCommand::SortBySource),
+                    3 => s.dispatch(HostCommand::SortByStatus),
+                    _ => s.dispatch(HostCommand::SortByName),
+                };
+            })
+            .fit()
+            .build(&k),
         );
-    }
     container = container.child(sort_row);
 
     // Filter + search + sort.
@@ -316,9 +534,9 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     for app in apps {
         container = container.child(if s.view_mode_cards {
-            app_card(s, &t, &k, is_dark, app)
+            app_card(s, &t, &k, is_dark, app, layer)
         } else {
-            app_compact_row(s, &t, &k, is_dark, app)
+            app_compact_row(s, &t, &k, is_dark, app, layer)
         });
     }
 
@@ -342,215 +560,6 @@ pub fn progress_block(s: &AppState, k: &rune_kit::Kit, key: &str) -> Option<El> 
     Some(ui::progress_bar(k, Some(progress.fraction), Some(&label)))
 }
 
-/// Action buttons shared by cards and compact rows.
-fn action_buttons(
-    s: &AppState,
-    t: &rune::tok::Theme,
-    k: &rune_kit::Kit,
-    is_dark: bool,
-    app: &TrackedApp,
-    compact: bool,
-) -> El {
-    let name = app.name.clone();
-    let n_check = name.clone();
-    let n_update = name.clone();
-    let n_details = name.clone();
-    let n_launch = name.clone();
-    let n_edit = name.clone();
-    let n_remove = name.clone();
-    let n_skip = name.clone();
-    let n_pin = name.clone();
-    let n_rollback = name.clone();
-    let n_desktop = name.clone();
-    let n_start = name.clone();
-    let n_reset = name.clone();
-    let n_icon = name.clone();
-    let n_uninstall = name.clone();
-    let n_install = name.clone();
-    let status = effective_status(s, app);
-
-    let mut primary = row().gap(6.0).flex_wrap().items_center();
-    primary = primary
-        .child(
-            Button::new(s.t("tracked.btn_check"))
-                .variant(ButtonVariant::Outline)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::CheckAppUpdates {
-                        key: n_check.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_update"))
-                .variant(if status == Some(UpdateStatus::UpdateAvailable) {
-                    ButtonVariant::Submit
-                } else {
-                    ButtonVariant::Neutral
-                })
-                .disabled(s.is_busy)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::UpdateApp {
-                        key: n_update.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_stop"))
-                .variant(ButtonVariant::Danger)
-                .disabled(!s.is_busy)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::CancelCheck);
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_app_details"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::AppDetails {
-                        key: n_details.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_launch"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::LaunchApp {
-                        key: n_launch.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_install"))
-                .variant(ButtonVariant::Ghost)
-                .disabled(s.is_busy)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::InstallApp {
-                        key: n_install.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.edit"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(app) = s
-                        .tracked_apps
-                        .iter()
-                        .find(|a| a.name.eq_ignore_ascii_case(&n_edit))
-                        .cloned()
-                    {
-                        dialogs::open_edit_dialog(s, &app);
-                    }
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_remove"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(move |s: &mut AppState| {
-                    dialogs::open_confirm_dialog(s, DialogKind::ConfirmRemove, &n_remove);
-                })
-                .build(k),
-        );
-
-    let mut secondary = row().gap(6.0).flex_wrap().items_center();
-    secondary = secondary
-        .child(
-            Button::new(s.t("tracked.btn_skip"))
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::SkipVersion {
-                        key: n_skip.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_pin"))
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::PinCurrent { key: n_pin.clone() });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_rollback"))
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut AppState| {
-                    dialogs::open_rollback_dialog(s, &n_rollback);
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_desktop_shortcut"))
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::CreateDesktopShortcut {
-                        key: n_desktop.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_start_menu_shortcut"))
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::CreateStartMenuShortcut {
-                        key: n_start.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_reset_rules"))
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::ResetRules {
-                        key: n_reset.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.refresh"))
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::RefreshIcon {
-                        key: n_icon.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_uninstall"))
-                .variant(ButtonVariant::GhostMuted)
-                .on_press(move |s: &mut AppState| {
-                    dialogs::open_confirm_dialog(s, DialogKind::ConfirmUninstall, &n_uninstall);
-                })
-                .build(k),
-        );
-
-    let _ = (t, is_dark);
-    if compact {
-        row()
-            .w_full()
-            .gap(12.0)
-            .items_center()
-            .flex_wrap()
-            .child(primary)
-            .child(secondary)
-    } else {
-        col().w_full().gap(8.0).child(primary).child(secondary)
-    }
-}
-
 /// Status badge using the rune-kit Badge component.
 fn status_badge(s: &AppState, k: &rune_kit::Kit, status: Option<UpdateStatus>) -> El {
     let status_text = s.t(ui::status_key(status));
@@ -564,6 +573,7 @@ fn app_card(
     k: &rune_kit::Kit,
     is_dark: bool,
     app: &TrackedApp,
+    layer: &mut Vec<El>,
 ) -> El {
     let status = effective_status(s, app);
     let current = app
@@ -606,7 +616,7 @@ fn app_card(
             .w_full()
             .gap(8.0)
             .items_center()
-            .child(ui::monogram(&app.name, is_dark, t))
+            .child(ui::app_avatar(s, &app.name, is_dark, t))
             .child(
                 col()
                     .grow(1.0)
@@ -637,8 +647,7 @@ fn app_card(
         body = body.child(pb);
     }
 
-    let compact = !s.view_mode_cards;
-    let actions = action_buttons(s, t, k, is_dark, app, compact);
+    let actions = card_actions(s, k, app, layer);
 
     // Use modern_card for consistent styling
     ui::modern_card(t, None, vec![body, actions])
@@ -651,6 +660,7 @@ fn app_compact_row(
     k: &rune_kit::Kit,
     is_dark: bool,
     app: &TrackedApp,
+    layer: &mut Vec<El>,
 ) -> El {
     let status = effective_status(s, app);
     let current = app
@@ -660,7 +670,7 @@ fn app_compact_row(
 
     let mut info = row().gap(8.0).items_center().flex_wrap();
     info = info
-        .child(ui::monogram(&app.name, is_dark, t))
+        .child(ui::app_avatar(s, &app.name, is_dark, t))
         .child(text(&app.name).font(ui::CARD_TITLE).color(t.text))
         .child(
             text(
@@ -683,5 +693,5 @@ fn app_compact_row(
     if let Some(pb) = progress_block(s, k, &app.name) {
         card = card.child(pb);
     }
-    card.child(action_buttons(s, t, k, is_dark, app, true))
+    card.child(card_actions(s, k, app, layer))
 }

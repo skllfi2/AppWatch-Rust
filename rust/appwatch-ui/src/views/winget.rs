@@ -1,10 +1,14 @@
 //! Winget page — scan, search, select and upgrade WinGet packages; install by ID.
 //! Ported from C# AppWatch.App.Views.WingetPage.
+//!
+//! The upgrade list is a standard `rune_kit::Table` (virtualised, sortable,
+//! keyboard-navigable columns) instead of a stack of hand-rolled cards.
 
 use crate::components::ui;
 use crate::{AppState, HostCommand, WingetUpgrade};
 use rune::{Cx, El, col, row, text, text_input};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::{Button, ButtonVariant, Cell, SortDir, Table, TableColumn};
+use std::borrow::Cow;
 
 /// Winget view — list available upgrades with selection and install controls.
 pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -77,13 +81,13 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 &t,
                 &s.t("winget.title"),
                 &s.winget_upgrades.len().to_string(),
-                Some("📦"),
+                Some(&rune_theme_opencode::icons::CUBE),
             ))
             .child(ui::stat_card(
                 &t,
                 &s.t("winget.col_select"),
                 &selected_count.to_string(),
-                Some("☑️"),
+                Some(&rune_kit::glyphs::CHECK),
             ))
             .child(
                 text(
@@ -153,9 +157,10 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             ),
     );
 
-    // Filter rows by search text.
+    // Filter rows by search text; the table indexes the master list through
+    // these visible indices (recomputed every frame, cheap for scan-sized lists).
     let needle = s.winget_search.text.trim().to_lowercase();
-    let upgrades: Vec<(usize, &WingetUpgrade)> = s
+    let visible: Vec<usize> = s
         .winget_upgrades
         .iter()
         .enumerate()
@@ -164,9 +169,10 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 || u.name.to_lowercase().contains(&needle)
                 || u.package_id.to_lowercase().contains(&needle)
         })
+        .map(|(i, _)| i)
         .collect();
 
-    if upgrades.is_empty() {
+    if s.winget_upgrades.is_empty() {
         container = container.child(
             col()
                 .w_full()
@@ -174,148 +180,180 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .fill(t.card)
                 .border(1.0, t.card_border)
                 .radius(12.0)
-                .child(
-                    text(if s.winget_upgrades.is_empty() {
-                        s.t("winget.empty_long")
-                    } else {
-                        s.t("tracked.no_matching")
-                    })
-                    .color(t.text_secondary),
-                ),
+                .child(text(s.t("winget.empty_long")).color(t.text_secondary)),
         );
-    }
-
-    for (idx, upgrade) in upgrades {
-        container = container.child(winget_entry(s, &t, &k, is_dark, idx, upgrade));
+    } else if visible.is_empty() {
+        container = container.child(
+            col()
+                .w_full()
+                .padding(24.0)
+                .fill(t.card)
+                .border(1.0, t.card_border)
+                .radius(12.0)
+                .child(text(s.t("tracked.no_matching")).color(t.text_secondary)),
+        );
+    } else {
+        container = container.child(winget_table(s, &k, visible));
     }
 
     container
 }
 
-/// Render a single WinGet upgrade entry row.
-fn winget_entry(
-    s: &AppState,
-    t: &rune::tok::Theme,
-    k: &rune_kit::Kit,
-    is_dark: bool,
-    idx: usize,
-    upgrade: &WingetUpgrade,
-) -> El {
-    let has_update = upgrade.current_version != upgrade.available_version;
-    let package_id = upgrade.package_id.clone();
-    let package_id2 = upgrade.package_id.clone();
-
-    let select_btn = Button::new(if upgrade.selected { "✓" } else { "○" })
-        .variant(if upgrade.selected {
-            ButtonVariant::Submit
-        } else {
-            ButtonVariant::Outline
-        })
-        .pressed(upgrade.selected)
-        .help(s.t("winget.col_select"))
-        .on_press(move |s: &mut AppState| {
-            if let Some(u) = s.winget_upgrades.get_mut(idx) {
-                u.selected = !u.selected;
-            }
-        })
-        .build(k);
-
-    // Status badge: update available vs up to date.
-    let (badge_text, badge_variant) = if has_update {
-        (
-            s.t("tracked.status_update_available"),
-            ui::BadgeVariant::Accent,
-        )
+fn version_or_dash(v: &str) -> String {
+    if v.is_empty() {
+        "—".to_string()
     } else {
-        (s.t("tracked.status_up_to_date"), ui::BadgeVariant::Success)
-    };
+        v.to_string()
+    }
+}
 
-    let header = row()
-        .w_full()
-        .gap(10.0)
-        .items_center()
-        .child(select_btn)
-        .child(
-            col()
-                .grow(1.0)
-                .gap(2.0)
-                .child(text(&upgrade.name).font(ui::CARD_TITLE).color(t.text))
-                .child(
-                    text(&upgrade.package_id)
-                        .font(ui::CAPTION)
-                        .color(t.text_secondary),
-                ),
-        )
-        .child(ui::badge(k, &badge_text, badge_variant))
-        .child(
-            col()
-                .gap(2.0)
-                .child(
-                    text(format!(
-                        "{}: {}",
-                        s.t("winget.col_current"),
-                        if upgrade.current_version.is_empty() {
-                            "—"
-                        } else {
-                            &upgrade.current_version
-                        }
-                    ))
-                    .font(ui::CAPTION)
-                    .color(t.text_secondary),
+/// The standard rune-kit table over the visible winget upgrades: sortable
+/// columns, per-row checkbox and actions, virtualised rows.
+fn winget_table(s: &AppState, k: &rune_kit::Kit, visible: Vec<usize>) -> El {
+    let v1 = visible.clone();
+    let v2 = visible.clone();
+    let v3 = visible.clone();
+    let kb = k.clone();
+
+    Table::new(
+        |s: &AppState| &s.winget_table,
+        |s: &mut AppState| &mut s.winget_table,
+        move |_| v1.len(),
+        move |s: &AppState, i| Cow::Borrowed(s.winget_upgrades[v3[i]].package_id.as_str()),
+    )
+    .key("winget-table")
+    .name(s.t("winget.title"))
+    .zebra(true)
+    .column(
+        TableColumn::new("select", "")
+            .label(s.t("winget.col_select"))
+            .width(48.0),
+    )
+    .column(
+        TableColumn::new("name", s.t("winget.col_name"))
+            .flex(2.0)
+            .min(140.0)
+            .sortable(),
+    )
+    .column(
+        TableColumn::new("package", s.t("winget.col_id"))
+            .flex(1.5)
+            .min(120.0)
+            .sortable(),
+    )
+    .column(
+        TableColumn::new("current", s.t("winget.col_current"))
+            .width(120.0)
+            .sortable(),
+    )
+    .column(
+        TableColumn::new("available", s.t("winget.col_available"))
+            .width(120.0)
+            .sortable(),
+    )
+    .column(
+        TableColumn::new("status", "")
+            .label(s.t("general.status"))
+            .width(160.0),
+    )
+    .column(TableColumn::new("actions", "").width(210.0))
+    .cell(move |s: &AppState, i, col| {
+        let u: &WingetUpgrade = &s.winget_upgrades[v2[i]];
+        match col {
+            "select" => {
+                let idx = v2[i];
+                Cell::el(
+                    rune_kit::Checkbox::new(u.selected)
+                        .label(u.name.clone())
+                        .hide_label()
+                        .on_toggle(move |s: &mut AppState| {
+                            if let Some(up) = s.winget_upgrades.get_mut(idx) {
+                                up.selected = !up.selected;
+                            }
+                        })
+                        .build(&kb),
                 )
-                .child(
-                    text(format!(
-                        "{}: {}",
-                        s.t("winget.col_available"),
-                        if upgrade.available_version.is_empty() {
-                            "—"
-                        } else {
-                            &upgrade.available_version
-                        }
-                    ))
-                    .font(ui::CAPTION)
-                    .color(if has_update {
-                        rune::tok::accent(3, is_dark)
-                    } else {
-                        t.text_secondary
-                    }),
-                ),
-        );
-
-    let actions = row()
-        .w_full()
-        .gap(6.0)
-        .flex_wrap()
-        .child(
-            Button::new(s.t("winget.upgrade_selected"))
-                .variant(ButtonVariant::Neutral)
-                .disabled(!has_update || s.is_busy)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::WingetUpgradeOne {
-                        package_id: package_id.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
-            Button::new(s.t("tracked.btn_app_details"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(app) = s
-                        .tracked_apps
-                        .iter()
-                        .find(|a| a.winget_package_id.as_deref() == Some(package_id2.as_str()))
-                        .cloned()
-                    {
-                        s.dispatch(HostCommand::AppDetails { key: app.name });
-                    } else {
-                        s.status_message =
-                            Some(format!("{}: {}", s.t("tracked.empty"), package_id2));
-                    }
-                })
-                .build(k),
-        );
-
-    // Use modern_card for consistent styling
-    ui::modern_card(t, None, vec![header, actions])
+            }
+            "name" => Cell::text(&u.name),
+            "package" => Cell::text(&u.package_id).mono(),
+            "current" => Cell::text(version_or_dash(&u.current_version)),
+            "available" => Cell::text(version_or_dash(&u.available_version)),
+            "status" => {
+                let has_update = u.current_version != u.available_version;
+                let (badge_text, variant) = if has_update {
+                    (
+                        s.t("tracked.status_update_available"),
+                        ui::BadgeVariant::Accent,
+                    )
+                } else {
+                    (s.t("tracked.status_up_to_date"), ui::BadgeVariant::Success)
+                };
+                Cell::el(ui::badge(&kb, &badge_text, variant))
+            }
+            _ => {
+                let pid = u.package_id.clone();
+                let pid2 = u.package_id.clone();
+                let has_update = u.current_version != u.available_version;
+                Cell::el(
+                    row()
+                        .gap(6.0)
+                        .items_center()
+                        .child(
+                            Button::new(s.t("winget.upgrade_one"))
+                                .variant(ButtonVariant::Neutral)
+                                .disabled(!has_update || s.is_busy)
+                                .on_press(move |s: &mut AppState| {
+                                    s.dispatch(HostCommand::WingetUpgradeOne {
+                                        package_id: pid.clone(),
+                                    });
+                                })
+                                .build(&kb),
+                        )
+                        .child(
+                            Button::new(s.t("tracked.btn_app_details"))
+                                .variant(ButtonVariant::Ghost)
+                                .on_press(move |s: &mut AppState| {
+                                    if let Some(app) = s
+                                        .tracked_apps
+                                        .iter()
+                                        .find(|a| {
+                                            a.winget_package_id.as_deref() == Some(pid2.as_str())
+                                        })
+                                        .cloned()
+                                    {
+                                        s.dispatch(HostCommand::AppDetails { key: app.name });
+                                    } else {
+                                        s.status_message =
+                                            Some(format!("{}: {}", s.t("tracked.empty"), pid2));
+                                    }
+                                })
+                                .build(&kb),
+                        ),
+                )
+            }
+        }
+    })
+    .on_sort(|s: &mut AppState, col, dir, _| {
+        let desc = matches!(dir, SortDir::Descending);
+        match col {
+            "name" => s.winget_upgrades.sort_by_key(|u| u.name.to_lowercase()),
+            "package" => s
+                .winget_upgrades
+                .sort_by_key(|u| u.package_id.to_lowercase()),
+            "current" => s
+                .winget_upgrades
+                .sort_by(|a, b| a.current_version.cmp(&b.current_version)),
+            "available" => s
+                .winget_upgrades
+                .sort_by(|a, b| a.available_version.cmp(&b.available_version)),
+            _ => {}
+        }
+        if desc {
+            s.winget_upgrades.reverse();
+        }
+    })
+    .build(s, k)
+    // The table brings its own scroll viewport; bound it so it does not collapse
+    // inside the page-level scroll column.
+    .h(520.0)
 }

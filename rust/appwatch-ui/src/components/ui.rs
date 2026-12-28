@@ -2,7 +2,7 @@
 
 use crate::{AppState, Language};
 use appwatch_core::models::{AppCategory, AppTheme, UpdateStatus};
-use rune::{Color, Cx, El, TextStyle, col, row, text};
+use rune::{Cx, El, Icon, TextStyle, col, row, text};
 use rune_kit::{
     Badge as KitBadge, BadgeVariant as KitBadgeVariant, Button, ButtonVariant,
     Divider as KitDivider, Kit, Progress as KitProgress,
@@ -36,8 +36,29 @@ pub fn appearance(s: &AppState, cx: &Cx<AppState>) -> (bool, rune::tok::Theme) {
 }
 
 /// Styled button.
-pub fn button(label: impl Into<String>, variant: ButtonVariant, _k: &Kit) -> Button {
+pub fn button(label: impl Into<String>, variant: ButtonVariant) -> Button {
     Button::new(label).variant(variant)
+}
+
+/// OpenCode-style compact switch (mirrors `features/settings/src/rows.rs::switch` in OpenCode
+/// desktop): the `.web()` variant of `rune_kit::Switch` — 24×16 track, 4 pt corners, 12 pt thumb —
+/// with the 4 pt padding a settings row gives it. The accessible name stays on the control
+/// itself. `f` runs on every toggle (dispatch a `HostCommand` or mutate state directly).
+pub fn switch(
+    k: &rune_kit::Kit,
+    key: &str,
+    label: &str,
+    on: bool,
+    f: impl Fn(&mut AppState) + 'static,
+) -> El {
+    rune_kit::Switch::new(on)
+        .web()
+        .label(label.to_string())
+        .hide_label()
+        .on_toggle(f)
+        .build(k)
+        .key(key)
+        .padding(4.0)
 }
 
 /// Modern card component with optional header and actions.
@@ -89,8 +110,19 @@ pub fn divider(k: &Kit) -> El {
     KitDivider::horizontal().build(k)
 }
 
-/// Stat card for displaying metrics.
-pub fn stat_card(t: &rune::tok::Theme, label: &str, value: &str, icon: Option<&str>) -> El {
+/// Stat card for displaying metrics. `icon` is a theme SVG glyph (`rune_theme_opencode::icons::*`
+/// or `rune_kit::glyphs::*`) drawn at 14 pt — never an emoji, which renders with platform-font
+/// metrics and colours foreign to the design language.
+pub fn stat_card(
+    t: &rune::tok::Theme,
+    label: &str,
+    value: &str,
+    icon: Option<&'static Icon>,
+) -> El {
+    let mut head = row().items_center().gap(8.0);
+    if let Some(i) = icon {
+        head = head.child(rune::icon(i, 14.0));
+    }
     col()
         .w_full()
         .padding(12.0)
@@ -98,17 +130,7 @@ pub fn stat_card(t: &rune::tok::Theme, label: &str, value: &str, icon: Option<&s
         .fill(t.card)
         .border(1.0, t.card_border)
         .radius(8.0)
-        .child(
-            row()
-                .items_center()
-                .gap(8.0)
-                .child(
-                    text(icon.unwrap_or("📊"))
-                        .font(CARD_TITLE)
-                        .color(t.text_secondary),
-                )
-                .child(text(label).font(CAPTION).color(t.text_secondary)),
-        )
+        .child(head.child(text(label).font(CAPTION).color(t.text_secondary)))
         .child(text(value).font(PAGE_TITLE).color(t.text))
 }
 
@@ -119,6 +141,23 @@ pub fn page_header(t: &rune::tok::Theme, title: String, subtitle: String) -> El 
         .gap(4.0)
         .child(text(title).font(PAGE_TITLE).color(t.text))
         .child(text(subtitle).color(t.text_secondary))
+}
+
+/// App avatar tile: the app's extracted icon when `refresh_icons` rasterized
+/// one, otherwise the letter monogram. Both measure [`crate::ICON_TILE_PT`] so
+/// rows do not jump between the two.
+pub fn app_avatar(s: &AppState, name: &str, is_dark: bool, t: &rune::tok::Theme) -> El {
+    if let Some((w, h, px)) = s.app_icon_pixels.get(name) {
+        return col()
+            .w(40.0)
+            .h(40.0)
+            .center()
+            .radius(10.0)
+            .fill(t.control_track)
+            .shrink()
+            .child(rune::el().size(*w as f32, *h as f32).pixels(px));
+    }
+    monogram(name, is_dark, t)
 }
 
 /// A monogram tile used as a compact app icon.
@@ -142,23 +181,13 @@ pub fn monogram(name: &str, is_dark: bool, t: &rune::tok::Theme) -> El {
         )
 }
 
-/// Card container with border and rounded corners.
-pub fn card(t: &rune::tok::Theme) -> El {
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
-}
-
-/// Text input styling shared by all form fields.
-pub fn style_input(e: El, t: &rune::tok::Theme) -> El {
+/// Text input styling shared by all form fields. The focus ring takes the accent of the
+/// *active* appearance so light theme does not get a dark-palette ring.
+pub fn style_input(e: El, t: &rune::tok::Theme, is_dark: bool) -> El {
     e.w_full()
         .fill(t.control_track)
         .border(1.0, t.card_border)
-        .focus_border(rune::tok::accent(0, true))
+        .focus_border(rune::tok::accent(0, is_dark))
         .radius(8.0)
         .px(10.0)
         .h(36.0)
@@ -200,17 +229,6 @@ pub fn status_badge_variant(status: Option<UpdateStatus>) -> KitBadgeVariant {
     }
 }
 
-/// Status colour: orange for updates, green for up to date, red for errors, purple for pinned.
-pub fn status_color(status: Option<UpdateStatus>, is_dark: bool, t: &rune::tok::Theme) -> Color {
-    match status {
-        Some(UpdateStatus::UpdateAvailable) => rune::tok::accent(3, is_dark),
-        Some(UpdateStatus::UpToDate) => rune::tok::accent(4, is_dark),
-        Some(UpdateStatus::Error) => rune::tok::accent(2, is_dark),
-        Some(UpdateStatus::Pinned) => rune::tok::accent(1, is_dark),
-        _ => t.text_secondary,
-    }
-}
-
 /// Category keys selectable in the Add/Edit App dialog and catalog filter.
 pub const CATEGORY_KEYS: [&str; 7] = [
     "tracked.category_utility",
@@ -230,7 +248,7 @@ pub const CATEGORIES: [(AppCategory, &str); 7] = [
     (AppCategory::Network, "tracked.category_network"),
     (AppCategory::Productivity, "tracked.category_productivity"),
     (AppCategory::AiAndLlm, "tracked.category_ai"),
-    (AppCategory::Uncategorized, "tracked.category_security"),
+    (AppCategory::Uncategorized, "tracked.category_uncategorized"),
 ];
 
 /// Localized label for a category.
@@ -239,7 +257,7 @@ pub fn category_label(s: &AppState, category: AppCategory) -> String {
         .iter()
         .find(|(c, _)| *c == category)
         .map(|(_, k)| *k)
-        .unwrap_or("tracked.category_security");
+        .unwrap_or("tracked.category_uncategorized");
     s.t(key)
 }
 
@@ -281,11 +299,6 @@ pub fn metric_chip(k: &Kit, label: String) -> El {
     KitBadge::new(label)
         .variant(KitBadgeVariant::Subtle)
         .build(k)
-}
-
-/// A horizontal row of buttons/spacers.
-pub fn bar() -> El {
-    row().w_full().gap(8.0).items_center()
 }
 
 /// Section heading with secondary color.

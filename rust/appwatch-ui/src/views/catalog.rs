@@ -185,7 +185,7 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .any(|e| e.name.eq_ignore_ascii_case(&a.name))
         })
         .count();
-    // Use stat_card for better visual presentation
+    // Metrics row (theme SVG glyphs, never emoji).
     let metrics = row()
         .w_full()
         .gap(12.0)
@@ -193,27 +193,27 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .items_center()
         .child(ui::stat_card(
             &t,
-            &s.t("catalog.title"),
+            &s.t("catalog.total"),
             &s.catalog_entries.len().to_string(),
-            Some("📚"),
+            Some(&rune_theme_opencode::icons::BULLET_LIST),
         ))
         .child(ui::stat_card(
             &t,
-            &s.t("catalog.col_name"),
+            &s.t("catalog.shown"),
             &entries.len().to_string(),
-            Some("👁️"),
+            Some(&rune_kit::glyphs::EYE),
         ))
         .child(ui::stat_card(
             &t,
             &s.t("catalog.installed"),
             &installed.to_string(),
-            Some("✅"),
+            Some(&rune_kit::glyphs::CIRCLE_CHECK),
         ))
         .child(ui::stat_card(
             &t,
-            &s.t("catalog.add_source"),
+            &s.t("catalog.sources"),
             &(s.config.catalog_sources.len() + 2).to_string(),
-            Some("🔗"),
+            Some(&rune_theme_opencode::icons::LINK),
         ));
     container = container.child(metrics);
 
@@ -295,21 +295,17 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
                         .child(text(&src.name).font(ui::CARD_TITLE).color(t.text))
                         .child(text(&src.url).font(ui::CAPTION).color(t.text_secondary)),
                 )
-                .child(
-                    Button::new(s.t("catalog.btn_toggle_source"))
-                        .variant(if src.enabled {
-                            ButtonVariant::Submit
-                        } else {
-                            ButtonVariant::Outline
-                        })
-                        .pressed(src.enabled)
-                        .on_press(move |s: &mut AppState| {
-                            s.dispatch(HostCommand::CatalogToggleSource {
-                                name: name_toggle.clone(),
-                            });
-                        })
-                        .build(k),
-                )
+                .child(ui::switch(
+                    k,
+                    &format!("source-switch-{name_toggle}"),
+                    &src.name,
+                    src.enabled,
+                    move |s: &mut AppState| {
+                        s.dispatch(HostCommand::CatalogToggleSource {
+                            name: name_toggle.clone(),
+                        });
+                    },
+                ))
                 .child(
                     Button::new(s.t("catalog.btn_refresh_source"))
                         .variant(ButtonVariant::Neutral)
@@ -353,7 +349,7 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
                             .border(1.0, t.card_border)
                             .radius(8.0)
                             .px(10.0)
-                            .h(34.0)
+                            .h(36.0)
                             .on_edit(|s: &mut AppState| &mut s.new_source_name),
                     ),
             )
@@ -372,7 +368,7 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
                             .border(1.0, t.card_border)
                             .radius(8.0)
                             .px(10.0)
-                            .h(34.0)
+                            .h(36.0)
                             .on_edit(|s: &mut AppState| &mut s.new_source_url),
                     ),
             )
@@ -442,19 +438,21 @@ fn catalog_entry(
     }
 
     let mut actions = row().gap(6.0).flex_wrap().items_center();
-    actions = actions
-        .child(
-            Button::new(s.t("catalog.install"))
-                .variant(ButtonVariant::Submit)
-                .disabled(s.is_busy)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::CatalogInstall {
-                        name: name_install.clone(),
-                    });
-                })
-                .build(k),
-        )
-        .child(
+    actions = actions.child(
+        Button::new(s.t("catalog.install"))
+            .variant(ButtonVariant::Submit)
+            .disabled(s.is_busy)
+            .on_press(move |s: &mut AppState| {
+                s.dispatch(HostCommand::CatalogInstall {
+                    name: name_install.clone(),
+                });
+            })
+            .build(k),
+    );
+    // Details only makes sense for tracked apps — the App Details page
+    // resolves its subject inside `tracked_apps`.
+    if is_installed {
+        actions = actions.child(
             Button::new(s.t("catalog.details"))
                 .variant(ButtonVariant::Ghost)
                 .on_press(move |s: &mut AppState| {
@@ -464,6 +462,7 @@ fn catalog_entry(
                 })
                 .build(k),
         );
+    }
     if source != "seed" {
         actions = actions.child(
             Button::new(s.t("catalog.btn_remove_source"))
@@ -482,7 +481,7 @@ fn catalog_entry(
         .w_full()
         .gap(10.0)
         .items_center()
-        .child(ui::monogram(&entry.name, is_dark, t))
+        .child(ui::app_avatar(s, &entry.name, is_dark, t))
         .child(
             col()
                 .grow(1.0)

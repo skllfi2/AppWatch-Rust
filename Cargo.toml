@@ -46,6 +46,11 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c1
 # process AppUserModelID, no tray-icon balloon hack).
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec" }
 
+# Windows installer/uninstaller CLI for `rune bundle --format win-setup`
+# (RNWINSETUP_V1 self-extracting overlay, --install-windows, --uninstall).
+# Same repo and rev as rune. Only the lean `win-install` feature is needed.
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", default-features = false, features = ["win-install"] }
+
 # Platform (Windows)
 windows = { version = "0.101", features = [
     "Win32_Foundation",

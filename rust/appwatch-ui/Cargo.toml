@@ -27,6 +27,8 @@ tokio = { version = "1", features = ["full"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 # Windows Media Foundation + WASAPI for Rune on Windows (needed by desktop-shell GPU/compositor).
 rune = { workspace = true, features = ["windows-media"] }
+# Installer/uninstaller CLI interception for win-setup bundles (see workspace manifest).
+rune-update = { workspace = true }
 
 [dev-dependencies]
 rstest = "0.29"

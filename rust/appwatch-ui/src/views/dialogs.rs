@@ -3,7 +3,7 @@
 
 use crate::components::ui;
 use crate::{AppState, DialogKind, DialogState, HostCommand};
-use appwatch_core::models::{TrackedApp, UpdateKind};
+use appwatch_core::models::{AppCategory, TrackedApp, UpdateKind};
 use rune::{El, col, row, text, text_input};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit};
 
@@ -30,7 +30,7 @@ pub fn dialog_layer(
     };
     match d.kind {
         DialogKind::AddEditApp => add_edit_dialog(s, d, k, is_dark, t, layer),
-        DialogKind::ImportFromStars => import_stars_dialog(s, d, k, t, layer),
+        DialogKind::ImportFromStars => import_stars_dialog(s, d, k, is_dark, t, layer),
         DialogKind::ConfirmRemove => confirm_dialog(
             s,
             d,
@@ -327,6 +327,7 @@ fn import_stars_dialog(
     s: &AppState,
     d: &DialogState,
     k: &Kit,
+    is_dark: bool,
     t: &rune::tok::Theme,
     layer: &mut Vec<El>,
 ) {
@@ -343,11 +344,12 @@ fn import_stars_dialog(
                     .placeholder(s.t("dialog.stars_username_ph"), t.text_secondary)
                     .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").name),
                 t,
+                is_dark,
             ),
             t,
         ));
     if let Some(err) = &d.error {
-        body = body.child(text(err.clone()).color(rune::tok::accent(2, true)));
+        body = body.child(text(err.clone()).color(rune::tok::accent(2, is_dark)));
     }
 
     let footer = row()
@@ -396,7 +398,7 @@ fn add_edit_dialog(
     let field = |label_key: &str, input: El| {
         ui::labeled_input(
             s.t(label_key),
-            ui::style_input(input.label(s.t(label_key)), t),
+            ui::style_input(input.label(s.t(label_key)), t, is_dark),
             t,
         )
     };
@@ -471,53 +473,65 @@ fn add_edit_dialog(
         )
         .child(field("dialog.field_install_dir", install_dir_input));
 
-    // Category selector.
-    let mut cat_row = row().w_full().gap(6.0).items_center();
-    for (cat, _) in ui::CATEGORIES {
-        let active = d.category == cat;
-        cat_row = cat_row.child(
-            Button::new(ui::category_label(s, cat))
-                .variant(if active {
-                    ButtonVariant::Submit
-                } else {
-                    ButtonVariant::Ghost
-                })
-                .pressed(active)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(d) = s.dialog.as_mut() {
-                        d.category = cat;
-                    }
-                })
-                .build(k),
-        );
-    }
+    // Category selector — standard rune-kit Select (listbox), not a row of buttons.
+    let cat_opts: Vec<(AppCategory, String)> = ui::CATEGORIES
+        .iter()
+        .map(|(c, key)| (*c, s.t(key)))
+        .collect();
+    let cat_labels: Vec<&str> = cat_opts.iter().map(|(_, l)| l.as_str()).collect();
+    let cat_current = cat_opts
+        .iter()
+        .find(|(c, _)| *c == d.category)
+        .map(|(_, l)| l.as_str());
+    let cat_select = rune_kit::Select::new("dialog-category", &cat_labels)
+        .appearance(rune_kit::SelectAppearance::Field)
+        .fill()
+        .label(s.t("dialog.field_category"))
+        .current(cat_current)
+        .open_state(&d.category_picker, |s: &mut AppState| {
+            &mut s.dialog.as_mut().expect("dialog open").category_picker
+        })
+        .on_choose(move |s: &mut AppState, v, _| {
+            if let Some((cat, _)) = cat_opts.iter().find(|(_, l)| l == v)
+                && let Some(d) = s.dialog.as_mut()
+            {
+                d.category = *cat;
+            }
+        })
+        .build(k, layer);
     body = body
         .child(ui::section_title(t, s.t("dialog.field_category")))
-        .child(cat_row);
+        .child(cat_select);
 
-    // Update source selector.
-    let mut kind_row = row().w_full().gap(6.0).items_center();
-    for (kind, key) in UPDATE_KINDS {
-        let active = d.update_kind == kind;
-        kind_row = kind_row.child(
-            Button::new(s.t(key))
-                .variant(if active {
-                    ButtonVariant::Submit
-                } else {
-                    ButtonVariant::Ghost
-                })
-                .pressed(active)
-                .on_press(move |s: &mut AppState| {
-                    if let Some(d) = s.dialog.as_mut() {
-                        d.update_kind = kind;
-                    }
-                })
-                .build(k),
-        );
-    }
+    // Update source selector — standard rune-kit Select (listbox).
+    let kind_opts: Vec<(UpdateKind, String)> = UPDATE_KINDS
+        .iter()
+        .map(|(kind, key)| (*kind, s.t(key)))
+        .collect();
+    let kind_labels: Vec<&str> = kind_opts.iter().map(|(_, l)| l.as_str()).collect();
+    let kind_current = kind_opts
+        .iter()
+        .find(|(kind, _)| *kind == d.update_kind)
+        .map(|(_, l)| l.as_str());
+    let kind_select = rune_kit::Select::new("dialog-update-kind", &kind_labels)
+        .appearance(rune_kit::SelectAppearance::Field)
+        .fill()
+        .label(s.t("dialog.field_update_kind"))
+        .current(kind_current)
+        .open_state(&d.kind_picker, |s: &mut AppState| {
+            &mut s.dialog.as_mut().expect("dialog open").kind_picker
+        })
+        .on_choose(move |s: &mut AppState, v, _| {
+            if let Some((kind, _)) = kind_opts.iter().find(|(_, l)| l == v)
+                && let Some(d) = s.dialog.as_mut()
+            {
+                d.update_kind = *kind;
+            }
+        })
+        .build(k, layer);
     body = body
         .child(ui::section_title(t, s.t("dialog.field_update_kind")))
-        .child(kind_row);
+        .child(kind_select);
 
     if let Some(err) = &d.error {
         body = body.child(

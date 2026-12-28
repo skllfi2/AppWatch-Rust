@@ -20,37 +20,59 @@ fn card(s: &AppState, t: &rune::tok::Theme, title_key: &str, desc: &str, childre
     ui::modern_card(t, None, header_children)
 }
 
-/// One labelled toggle row: label + description on the left, rune-kit
-/// `Switch` on the right (animated track/thumb, focus ring, a11y role).
-fn toggle_row(
-    _s: &AppState,
-    t: &rune::tok::Theme,
-    k: &rune_kit::Kit,
-    label: &str,
-    desc: &str,
-    on: bool,
-    cmd: HostCommand,
-) -> El {
+/// OpenCode-style settings row (mirrors `features/settings/src/rows.rs::
+/// setting_row` in OpenCode desktop): title + description on the left, the
+/// control right-aligned and centred against the text.
+fn setting_row(t: &rune::tok::Theme, title: &str, desc: &str, control: El) -> El {
     row()
         .w_full()
-        .gap(12.0)
+        .gap(16.0)
+        .py(10.0)
         .items_center()
         .child(
             col()
                 .grow(1.0)
-                .gap(2.0)
-                .child(text(label).font(rune::tok::type_::BODY).color(t.text))
+                .gap(4.0)
+                .child(text(title).font(rune::tok::type_::BODY).color(t.text))
                 .child(text(desc).font(ui::CAPTION).color(t.text_secondary)),
         )
-        .child(
-            rune_kit::Switch::new(on)
-                .label(label.to_string())
-                .hide_label()
-                .on_toggle(move |s: &mut AppState| {
-                    s.dispatch(cmd.clone());
-                })
-                .build(k),
-        )
+        .child(control)
+}
+
+/// OpenCode-style settings switch: delegates to the shared `ui::switch`
+/// (`.web()` variant of `rune_kit::Switch`, 4 pt row padding).
+fn settings_switch(k: &rune_kit::Kit, key: &str, label: &str, on: bool, cmd: HostCommand) -> El {
+    ui::switch(k, key, label, on, move |s: &mut AppState| {
+        s.dispatch(cmd.clone());
+    })
+}
+
+/// OpenCode-style settings card (`rows.rs::list` + `section`): a titled card
+/// whose rows sit flush against each other, separated by thin rules.
+fn settings_card(
+    s: &AppState,
+    t: &rune::tok::Theme,
+    k: &rune_kit::Kit,
+    title_key: &str,
+    desc: &str,
+    rows: Vec<El>,
+) -> El {
+    let mut list = col().w_full();
+    for (i, row_el) in rows.into_iter().enumerate() {
+        if i > 0 {
+            list = list.child(ui::divider(k));
+        }
+        list = list.child(row_el);
+    }
+    ui::modern_card(
+        t,
+        None,
+        vec![
+            text(s.t(title_key)).font(ui::CARD_TITLE).color(t.text),
+            text(desc).font(ui::CAPTION).color(t.text_secondary),
+            list,
+        ],
+    )
 }
 
 /// Settings view.
@@ -76,265 +98,282 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .replace("{name}", "Русский")
             .replace("{code}", "ru"),
     };
-    let general_children = vec![
-        row()
-            .w_full()
-            .gap(10.0)
-            .items_center()
-            .flex_wrap()
-            .child(
-                col()
-                    .grow(1.0)
-                    .gap(2.0)
-                    .child(
-                        text(s.t("settings.language"))
-                            .font(rune::tok::type_::BODY)
-                            .color(t.text),
-                    )
-                    .child(text(lang_label).font(ui::CAPTION).color(t.text_secondary)),
-            )
-            .child(
-                Button::new(s.t("settings.language"))
-                    .variant(ButtonVariant::Neutral)
-                    .on_press(|s: &mut AppState| {
-                        let lang = match s.language {
-                            Language::English => Language::Russian,
-                            Language::Russian => Language::English,
-                        };
-                        s.dispatch(HostCommand::SetLanguage { lang });
-                    })
-                    .build(&k),
-            ),
-        row()
-            .w_full()
-            .gap(10.0)
-            .items_center()
-            .flex_wrap()
-            .child(
-                col()
-                    .grow(1.0)
-                    .gap(2.0)
-                    .child(
-                        text(s.t("settings.theme"))
-                            .font(rune::tok::type_::BODY)
-                            .color(t.text),
-                    )
-                    .child(
-                        text(match s.theme {
-                            AppTheme::System => s.t("settings.theme.system"),
-                            AppTheme::Dark => s.t("settings.theme.dark"),
-                            AppTheme::Light => s.t("settings.theme.light"),
-                        })
-                        .font(ui::CAPTION)
-                        .color(t.text_secondary),
-                    ),
-            )
-            .child(
-                Button::new(s.t("settings.theme"))
-                    .variant(ButtonVariant::Neutral)
-                    .on_press(|s: &mut AppState| {
-                        let theme = match s.theme {
-                            AppTheme::System => AppTheme::Dark,
-                            AppTheme::Dark => AppTheme::Light,
-                            AppTheme::Light => AppTheme::System,
-                        };
-                        s.dispatch(HostCommand::SetTheme { theme });
-                    })
-                    .build(&k),
-            ),
-        toggle_row(
-            s,
+    // Language and theme are choices from a fixed set — standard rune-kit
+    // segmented controls, not cycle-through buttons.
+    let lang_idx = match s.language {
+        Language::English => 0,
+        Language::Russian => 1,
+    };
+    let language_control = rune_kit::SegmentedControl::new(
+        &[
+            Language::English.name().to_string(),
+            Language::Russian.name().to_string(),
+        ],
+        Some(lang_idx),
+    )
+    .on_pick(|s: &mut AppState, i, _| {
+        let lang = if i == 1 {
+            Language::Russian
+        } else {
+            Language::English
+        };
+        s.dispatch(HostCommand::SetLanguage { lang });
+    })
+    .fit()
+    .build(&k);
+    let theme_value = match s.theme {
+        AppTheme::System => s.t("settings.theme.system"),
+        AppTheme::Dark => s.t("settings.theme.dark"),
+        AppTheme::Light => s.t("settings.theme.light"),
+    };
+    let theme_idx = match s.theme {
+        AppTheme::System => 0,
+        AppTheme::Dark => 1,
+        AppTheme::Light => 2,
+    };
+    let theme_control = rune_kit::SegmentedControl::new(
+        &[
+            s.t("settings.theme.system"),
+            s.t("settings.theme.dark"),
+            s.t("settings.theme.light"),
+        ],
+        Some(theme_idx),
+    )
+    .on_pick(|s: &mut AppState, i, _| {
+        let theme = match i {
+            1 => AppTheme::Dark,
+            2 => AppTheme::Light,
+            _ => AppTheme::System,
+        };
+        s.dispatch(HostCommand::SetTheme { theme });
+    })
+    .fit()
+    .build(&k);
+    let autostart_label = s.t("settings.autostart.label");
+    let general_rows = vec![
+        setting_row(&t, &s.t("settings.language"), &lang_label, language_control),
+        setting_row(&t, &s.t("settings.theme"), &theme_value, theme_control),
+        setting_row(
             &t,
-            &k,
-            &s.t("settings.autostart.label"),
+            &autostart_label,
             &s.t("settings.autostart.hint"),
-            s.autostart_enabled,
-            HostCommand::SettingsSave {
-                language: None,
-                theme: None,
-                auto_check_enabled: None,
-                auto_apply_updates: None,
-                check_interval_hours: None,
-                install_root: None,
-                github_token: None,
-                show_onboarding: None,
-                toast_notifications_enabled: None,
-                sound_effects_enabled: None,
-                auto_refresh_icons: None,
-                autostart_enabled: Some(!s.autostart_enabled),
-            },
+            settings_switch(
+                &k,
+                "autostart-switch",
+                &autostart_label,
+                s.autostart_enabled,
+                HostCommand::SettingsSave {
+                    language: None,
+                    theme: None,
+                    auto_check_enabled: None,
+                    auto_apply_updates: None,
+                    check_interval_hours: None,
+                    install_root: None,
+                    github_token: None,
+                    show_onboarding: None,
+                    toast_notifications_enabled: None,
+                    sound_effects_enabled: None,
+                    auto_refresh_icons: None,
+                    autostart_enabled: Some(!s.autostart_enabled),
+                },
+            ),
         ),
     ];
-    container = container.child(card(
+    container = container.child(settings_card(
         s,
         &t,
+        &k,
         "settings.general",
         &s.t("settings.general_desc"),
-        general_children,
+        general_rows,
     ));
     container = container.child(ui::divider(&k));
 
     // ---- Updates ----
-    let updates_children = vec![
-        toggle_row(
-            s,
+    let auto_check_label = s.t("settings.auto_check");
+    let auto_apply_label = s.t("settings.auto_apply");
+    let updates_rows = vec![
+        setting_row(
             &t,
-            &k,
-            &s.t("settings.auto_check"),
+            &auto_check_label,
             &s.t("settings.auto_check.hint"),
-            s.auto_check_enabled,
-            HostCommand::SettingsSave {
-                language: None,
-                theme: None,
-                auto_check_enabled: Some(!s.auto_check_enabled),
-                auto_apply_updates: None,
-                check_interval_hours: None,
-                install_root: None,
-                github_token: None,
-                show_onboarding: None,
-                toast_notifications_enabled: None,
-                sound_effects_enabled: None,
-                auto_refresh_icons: None,
-                autostart_enabled: None,
-            },
+            settings_switch(
+                &k,
+                "auto-check-switch",
+                &auto_check_label,
+                s.auto_check_enabled,
+                HostCommand::SettingsSave {
+                    language: None,
+                    theme: None,
+                    auto_check_enabled: Some(!s.auto_check_enabled),
+                    auto_apply_updates: None,
+                    check_interval_hours: None,
+                    install_root: None,
+                    github_token: None,
+                    show_onboarding: None,
+                    toast_notifications_enabled: None,
+                    sound_effects_enabled: None,
+                    auto_refresh_icons: None,
+                    autostart_enabled: None,
+                },
+            ),
         ),
-        toggle_row(
-            s,
+        setting_row(
             &t,
-            &k,
-            &s.t("settings.auto_apply"),
+            &auto_apply_label,
             &s.t("settings.auto_apply.hint"),
-            s.auto_apply_updates,
-            HostCommand::SettingsSave {
-                language: None,
-                theme: None,
-                auto_check_enabled: None,
-                auto_apply_updates: Some(!s.auto_apply_updates),
-                check_interval_hours: None,
-                install_root: None,
-                github_token: None,
-                show_onboarding: None,
-                toast_notifications_enabled: None,
-                sound_effects_enabled: None,
-                auto_refresh_icons: None,
-                autostart_enabled: None,
-            },
+            settings_switch(
+                &k,
+                "auto-apply-switch",
+                &auto_apply_label,
+                s.auto_apply_updates,
+                HostCommand::SettingsSave {
+                    language: None,
+                    theme: None,
+                    auto_check_enabled: None,
+                    auto_apply_updates: Some(!s.auto_apply_updates),
+                    check_interval_hours: None,
+                    install_root: None,
+                    github_token: None,
+                    show_onboarding: None,
+                    toast_notifications_enabled: None,
+                    sound_effects_enabled: None,
+                    auto_refresh_icons: None,
+                    autostart_enabled: None,
+                },
+            ),
         ),
     ];
-    container = container.child(card(
+    container = container.child(settings_card(
         s,
         &t,
+        &k,
         "settings.updates",
         &s.t("settings.updates_desc"),
-        updates_children,
+        updates_rows,
     ));
 
     // ---- Notifications & behavior ----
-    let behavior_children = vec![
-        toggle_row(
-            s,
+    let toast_label = s.t("settings.toast_notifications.label");
+    let sound_label = s.t("settings.sound_effects.label");
+    let icons_label = s.t("settings.auto_refresh_icons.label");
+    let test_buttons = row()
+        .w_full()
+        .gap(8.0)
+        .flex_wrap()
+        .items_center()
+        .py(10.0)
+        .child(
+            Button::new(s.t("settings.test_sound"))
+                .variant(ButtonVariant::Neutral)
+                .on_press(|s: &mut AppState| {
+                    s.dispatch(HostCommand::SettingsTestSound);
+                })
+                .build(&k),
+        )
+        .child(
+            Button::new(s.t("settings.notification.test"))
+                .variant(ButtonVariant::Neutral)
+                .on_press(|s: &mut AppState| {
+                    let title = s.t("notification.title");
+                    let body = s.t("notification.test_desc");
+                    s.dispatch(HostCommand::NotificationShow { title, body });
+                })
+                .build(&k),
+        )
+        .child(
+            Button::new(s.t("settings.refresh_icons_now"))
+                .variant(ButtonVariant::Outline)
+                .on_press(|s: &mut AppState| {
+                    s.dispatch(HostCommand::SettingsRefreshIconsNow);
+                })
+                .build(&k),
+        );
+    let behavior_rows = vec![
+        setting_row(
             &t,
-            &k,
-            &s.t("settings.toast_notifications.label"),
+            &toast_label,
             &s.t("settings.toast_notifications.hint"),
-            s.config.toast_notifications_enabled,
-            HostCommand::SettingsSave {
-                language: None,
-                theme: None,
-                auto_check_enabled: None,
-                auto_apply_updates: None,
-                check_interval_hours: None,
-                install_root: None,
-                github_token: None,
-                show_onboarding: None,
-                toast_notifications_enabled: Some(!s.config.toast_notifications_enabled),
-                sound_effects_enabled: None,
-                auto_refresh_icons: None,
-                autostart_enabled: None,
-            },
-        ),
-        toggle_row(
-            s,
-            &t,
-            &k,
-            &s.t("settings.sound_effects.label"),
-            &s.t("settings.sound_effects.hint"),
-            s.config.sound_effects_enabled,
-            HostCommand::SettingsSave {
-                language: None,
-                theme: None,
-                auto_check_enabled: None,
-                auto_apply_updates: None,
-                check_interval_hours: None,
-                install_root: None,
-                github_token: None,
-                show_onboarding: None,
-                toast_notifications_enabled: None,
-                sound_effects_enabled: Some(!s.config.sound_effects_enabled),
-                auto_refresh_icons: None,
-                autostart_enabled: None,
-            },
-        ),
-        toggle_row(
-            s,
-            &t,
-            &k,
-            &s.t("settings.auto_refresh_icons.label"),
-            &s.t("settings.auto_refresh_icons.hint"),
-            s.config.auto_refresh_icons,
-            HostCommand::SettingsSave {
-                language: None,
-                theme: None,
-                auto_check_enabled: None,
-                auto_apply_updates: None,
-                check_interval_hours: None,
-                install_root: None,
-                github_token: None,
-                show_onboarding: None,
-                toast_notifications_enabled: None,
-                sound_effects_enabled: None,
-                auto_refresh_icons: Some(!s.config.auto_refresh_icons),
-                autostart_enabled: None,
-            },
-        ),
-        row()
-            .w_full()
-            .gap(8.0)
-            .flex_wrap()
-            .items_center()
-            .child(
-                Button::new(s.t("settings.test_sound"))
-                    .variant(ButtonVariant::Neutral)
-                    .on_press(|s: &mut AppState| {
-                        s.dispatch(HostCommand::SettingsTestSound);
-                    })
-                    .build(&k),
-            )
-            .child(
-                Button::new(s.t("settings.notification.test"))
-                    .variant(ButtonVariant::Neutral)
-                    .on_press(|s: &mut AppState| {
-                        let title = s.t("notification.title");
-                        let body = s.t("notification.test_desc");
-                        s.dispatch(HostCommand::NotificationShow { title, body });
-                    })
-                    .build(&k),
-            )
-            .child(
-                Button::new(s.t("settings.refresh_icons_now"))
-                    .variant(ButtonVariant::Outline)
-                    .on_press(|s: &mut AppState| {
-                        s.dispatch(HostCommand::SettingsRefreshIconsNow);
-                    })
-                    .build(&k),
+            settings_switch(
+                &k,
+                "toast-notifications-switch",
+                &toast_label,
+                s.config.toast_notifications_enabled,
+                HostCommand::SettingsSave {
+                    language: None,
+                    theme: None,
+                    auto_check_enabled: None,
+                    auto_apply_updates: None,
+                    check_interval_hours: None,
+                    install_root: None,
+                    github_token: None,
+                    show_onboarding: None,
+                    toast_notifications_enabled: Some(!s.config.toast_notifications_enabled),
+                    sound_effects_enabled: None,
+                    auto_refresh_icons: None,
+                    autostart_enabled: None,
+                },
             ),
+        ),
+        setting_row(
+            &t,
+            &sound_label,
+            &s.t("settings.sound_effects.hint"),
+            settings_switch(
+                &k,
+                "sound-effects-switch",
+                &sound_label,
+                s.config.sound_effects_enabled,
+                HostCommand::SettingsSave {
+                    language: None,
+                    theme: None,
+                    auto_check_enabled: None,
+                    auto_apply_updates: None,
+                    check_interval_hours: None,
+                    install_root: None,
+                    github_token: None,
+                    show_onboarding: None,
+                    toast_notifications_enabled: None,
+                    sound_effects_enabled: Some(!s.config.sound_effects_enabled),
+                    auto_refresh_icons: None,
+                    autostart_enabled: None,
+                },
+            ),
+        ),
+        setting_row(
+            &t,
+            &icons_label,
+            &s.t("settings.auto_refresh_icons.hint"),
+            settings_switch(
+                &k,
+                "auto-refresh-icons-switch",
+                &icons_label,
+                s.config.auto_refresh_icons,
+                HostCommand::SettingsSave {
+                    language: None,
+                    theme: None,
+                    auto_check_enabled: None,
+                    auto_apply_updates: None,
+                    check_interval_hours: None,
+                    install_root: None,
+                    github_token: None,
+                    show_onboarding: None,
+                    toast_notifications_enabled: None,
+                    sound_effects_enabled: None,
+                    auto_refresh_icons: Some(!s.config.auto_refresh_icons),
+                    autostart_enabled: None,
+                },
+            ),
+        ),
+        test_buttons,
     ];
-    container = container.child(card(
+    container = container.child(settings_card(
         s,
         &t,
+        &k,
         "settings.behavior",
         &s.t("settings.behavior_desc"),
-        behavior_children,
+        behavior_rows,
     ));
     container = container.child(ui::divider(&k));
 
@@ -430,7 +469,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s,
         &t,
         "settings.tray.title",
-        &s.t("settings.tray.title"),
+        &s.t("settings.tray.desc"),
         tray_children,
     ));
 
@@ -502,7 +541,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .build(&k),
             )
             .child(
-                Button::new(s.t("nav.updates"))
+                Button::new(s.t("settings.go_to_updates"))
                     .variant(ButtonVariant::Ghost)
                     .on_press(|s: &mut AppState| {
                         s.active_tab = 1;
@@ -519,38 +558,44 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     ));
 
     // ---- Onboarding toggle ----
-    let onboarding_children = vec![toggle_row(
+    let onboarding_label = s.t("settings.onboarding.label");
+    let onboarding_cmd = if s.show_onboarding {
+        HostCommand::OnboardingSkip
+    } else {
+        HostCommand::SettingsSave {
+            language: None,
+            theme: None,
+            auto_check_enabled: None,
+            auto_apply_updates: None,
+            check_interval_hours: None,
+            install_root: None,
+            github_token: None,
+            show_onboarding: Some(true),
+            toast_notifications_enabled: None,
+            sound_effects_enabled: None,
+            auto_refresh_icons: None,
+            autostart_enabled: None,
+        }
+    };
+    let onboarding_rows = vec![setting_row(
+        &t,
+        &onboarding_label,
+        &s.t("settings.onboarding_desc"),
+        settings_switch(
+            &k,
+            "onboarding-switch",
+            &onboarding_label,
+            s.show_onboarding,
+            onboarding_cmd,
+        ),
+    )];
+    container = container.child(settings_card(
         s,
         &t,
         &k,
-        &s.t("settings.onboarding.label"),
-        &s.t("settings.onboarding_desc"),
-        s.show_onboarding,
-        if s.show_onboarding {
-            HostCommand::OnboardingSkip
-        } else {
-            HostCommand::SettingsSave {
-                language: None,
-                theme: None,
-                auto_check_enabled: None,
-                auto_apply_updates: None,
-                check_interval_hours: None,
-                install_root: None,
-                github_token: None,
-                show_onboarding: Some(true),
-                toast_notifications_enabled: None,
-                sound_effects_enabled: None,
-                auto_refresh_icons: None,
-                autostart_enabled: None,
-            }
-        },
-    )];
-    container = container.child(card(
-        s,
-        &t,
         "settings.onboarding",
         &s.t("settings.onboarding_desc"),
-        onboarding_children,
+        onboarding_rows,
     ));
 
     container

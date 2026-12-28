@@ -1,11 +1,15 @@
 //! History page — update journal with filters, search, Clear.
 //! Ported from C# AppWatch.App.Views.HistoryPage.
+//!
+//! The journal is a standard `rune_kit::Table` (virtualised, sortable,
+//! keyboard-navigable) instead of a stack of hand-rolled cards.
 
 use crate::components::ui;
 use crate::{AppState, HistoryFilter, HostCommand};
 use appwatch_core::models::UpdateHistoryEntry;
 use rune::{Cx, El, col, row, text, text_input};
-use rune_kit::{Button, ButtonVariant};
+use rune_kit::{Button, ButtonVariant, Cell, SortDir, Table, TableColumn};
+use std::borrow::Cow;
 
 /// History view — update history journal with search + status filter.
 pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -56,16 +60,12 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                         HistoryFilter::Success => 2,
                     }),
                 )
-                .on_pick(|s: &mut AppState, i, _| match i {
-                    1 => {
-                        s.dispatch(HostCommand::HistoryFilterErrors);
-                    }
-                    2 => {
-                        s.dispatch(HostCommand::HistoryFilterSuccess);
-                    }
-                    _ => {
-                        s.dispatch(HostCommand::HistoryFilterAll);
-                    }
+                .on_pick(|s: &mut AppState, i, _| {
+                    match i {
+                        1 => s.dispatch(HostCommand::HistoryFilterErrors),
+                        2 => s.dispatch(HostCommand::HistoryFilterSuccess),
+                        _ => s.dispatch(HostCommand::HistoryFilterAll),
+                    };
                 })
                 .fit()
                 .build(&k),
@@ -82,23 +82,27 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     );
 
     let needle = s.history_search.text.trim().to_lowercase();
-    let history: Vec<&UpdateHistoryEntry> = s
+    // Visible entries index the master journal (the table re-sorts the master
+    // list itself; these indices are recomputed every frame).
+    let visible: Vec<usize> = s
         .update_history
         .iter()
-        .filter(|e| match s.history_filter {
+        .enumerate()
+        .filter(|(_, e)| match s.history_filter {
             HistoryFilter::All => true,
             HistoryFilter::Errors => !e.success,
             HistoryFilter::Success => e.success,
         })
-        .filter(|e| {
+        .filter(|(_, e)| {
             needle.is_empty()
                 || e.app_name.to_lowercase().contains(&needle)
                 || e.from_version.to_lowercase().contains(&needle)
                 || e.to_version.to_lowercase().contains(&needle)
         })
+        .map(|(i, _)| i)
         .collect();
 
-    // Use stat_card for better visual presentation
+    // Metrics row (theme SVG glyphs, never emoji).
     container = container.child(
         row()
             .w_full()
@@ -109,13 +113,13 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 &t,
                 &s.t("history.filter_all"),
                 &s.update_history.len().to_string(),
-                Some("📜"),
+                Some(&rune_theme_opencode::icons::OUTLINE_LIST_CHANGELOG),
             ))
             .child(ui::stat_card(
                 &t,
                 &s.t("history.col_shown"),
-                &history.len().to_string(),
-                Some("👁️"),
+                &visible.len().to_string(),
+                Some(&rune_kit::glyphs::EYE),
             )),
     );
 
@@ -137,7 +141,7 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 )
                 .child(text(s.t("history.empty_hint")).color(t.text_secondary)),
         );
-    } else if history.is_empty() {
+    } else if visible.is_empty() {
         container = container.child(
             col()
                 .w_full()
@@ -148,85 +152,107 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(text(s.t("tracked.no_matching")).color(t.text_secondary)),
         );
     } else {
-        for entry in &history {
-            container = container.child(history_entry(s, &t, &k, is_dark, entry));
-        }
+        container = container.child(history_table(s, &k, visible));
     }
 
     container
 }
 
-/// Render a single history entry.
-fn history_entry(
-    s: &AppState,
-    t: &rune::tok::Theme,
-    k: &rune_kit::Kit,
-    is_dark: bool,
-    entry: &UpdateHistoryEntry,
-) -> El {
-    let status_text = if entry.success {
-        s.t("history.status_success")
-    } else {
-        s.t("history.status_error")
-    };
-    let status_variant = if entry.success {
-        ui::BadgeVariant::Success
-    } else {
-        ui::BadgeVariant::Danger
-    };
-    let n_details = entry.app_name.clone();
+/// Truncated one-line note for the table's notes column (`Cell::text` adds the
+/// full-text tooltip on truncation).
+fn entry_note(e: &UpdateHistoryEntry) -> String {
+    let notes = e
+        .release_notes
+        .as_deref()
+        .filter(|n| !n.is_empty())
+        .or(e.detail.as_deref())
+        .unwrap_or("");
+    notes.chars().take(280).collect()
+}
 
-    let mut children = vec![
-        row()
-            .w_full()
-            .gap(8.0)
-            .items_center()
-            .flex_wrap()
-            .child(
-                text(format!("{} — {}", entry.app_name, entry.to_version))
-                    .font(ui::CARD_TITLE)
-                    .color(t.text),
-            )
-            .child(ui::badge(k, &status_text, status_variant)),
-        text(format!("{} → {}", entry.from_version, entry.to_version))
-            .font(ui::CAPTION)
-            .color(t.text_secondary),
-        text(entry.timestamp.format("%Y-%m-%d %H:%M:%S").to_string())
-            .font(ui::CAPTION)
-            .color(t.text_secondary),
-    ];
+/// The standard rune-kit table over the visible journal entries.
+fn history_table(s: &AppState, k: &rune_kit::Kit, visible: Vec<usize>) -> El {
+    let v1 = visible.clone();
+    let v2 = visible.clone();
+    let v3 = visible.clone();
+    let kb = k.clone();
 
-    if let Some(notes) = &entry.release_notes
-        && !notes.is_empty()
-    {
-        let trimmed: String = notes.chars().take(280).collect();
-        children.push(
-            text(trimmed)
-                .font(rune::tok::type_::BODY)
-                .color(t.text_secondary),
-        );
-    }
-    if let Some(detail) = &entry.detail {
-        children.push(
-            text(detail.clone())
-                .font(ui::CAPTION)
-                .color(t.text_secondary),
-        );
-    }
-
-    children.push(
-        row().w_full().gap(6.0).flex_wrap().child(
-            Button::new(s.t("tracked.btn_app_details"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(move |s: &mut AppState| {
-                    s.dispatch(HostCommand::AppDetails {
-                        key: n_details.clone(),
-                    });
-                })
-                .build(&ui::kit(is_dark)),
-        ),
-    );
-
-    // Use modern_card for consistent styling
-    ui::modern_card(t, None, children)
+    Table::new(
+        |s: &AppState| &s.history_table,
+        |s: &mut AppState| &mut s.history_table,
+        move |_| v1.len(),
+        move |s: &AppState, i| {
+            let e = &s.update_history[v2[i]];
+            Cow::Owned(format!("{}-{}", e.timestamp.timestamp_micros(), e.app_name))
+        },
+    )
+    .key("history-table")
+    .name(s.t("history.title"))
+    .zebra(true)
+    .column(
+        TableColumn::new("app", s.t("winget.col_name"))
+            .flex(1.5)
+            .min(120.0)
+            .sortable(),
+    )
+    .column(TableColumn::new("transition", s.t("history.col_version")).width(170.0))
+    .column(
+        TableColumn::new("status", "")
+            .label(s.t("general.status"))
+            .width(140.0),
+    )
+    .column(
+        TableColumn::new("date", s.t("history.col_date"))
+            .width(160.0)
+            .sortable(),
+    )
+    .column(
+        TableColumn::new("notes", s.t("history.col_notes"))
+            .flex(2.0)
+            .min(160.0),
+    )
+    .column(TableColumn::new("actions", "").width(170.0))
+    .cell(move |s: &AppState, i, col| {
+        let e: &UpdateHistoryEntry = &s.update_history[v3[i]];
+        match col {
+            "app" => Cell::text(&e.app_name),
+            "transition" => Cell::text(format!("{} → {}", e.from_version, e.to_version)).mono(),
+            "status" => {
+                let (badge_text, variant) = if e.success {
+                    (s.t("history.status_success"), ui::BadgeVariant::Success)
+                } else {
+                    (s.t("history.status_error"), ui::BadgeVariant::Danger)
+                };
+                Cell::el(ui::badge(&kb, &badge_text, variant))
+            }
+            "date" => Cell::text(e.timestamp.format("%Y-%m-%d %H:%M:%S").to_string()),
+            "notes" => Cell::text(entry_note(e)),
+            _ => {
+                let n = e.app_name.clone();
+                Cell::el(
+                    Button::new(s.t("tracked.btn_app_details"))
+                        .variant(ButtonVariant::Ghost)
+                        .on_press(move |s: &mut AppState| {
+                            s.dispatch(HostCommand::AppDetails { key: n.clone() });
+                        })
+                        .build(&kb),
+                )
+            }
+        }
+    })
+    .on_sort(|s: &mut AppState, col, dir, _| {
+        let desc = matches!(dir, SortDir::Descending);
+        match col {
+            "app" => s.update_history.sort_by_key(|e| e.app_name.to_lowercase()),
+            "date" => s.update_history.sort_by_key(|e| e.timestamp),
+            _ => {}
+        }
+        if desc {
+            s.update_history.reverse();
+        }
+    })
+    .build(s, k)
+    // The table brings its own scroll viewport; bound it so it does not collapse
+    // inside the page-level scroll column.
+    .h(560.0)
 }
