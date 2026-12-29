@@ -66,6 +66,15 @@ fn rollback_version_unknown_app_returns_error() {
 #[test]
 fn self_update_apply_sets_status() {
     let mut s = AppState::new();
+    // Apply is gated on a completed check; the artifacts ride along.
+    s.self_update_available = Some("0.2.0".to_string());
+    s.self_update_info = Some(appwatch_infra::self_update::ProgramUpdateInfo {
+        version: "0.2.0".to_string(),
+        exe_url: Some("https://example.invalid/appwatch-ui.exe".to_string()),
+        setup_url: None,
+        exe_checksum: None,
+        setup_checksum: None,
+    });
     let result = s.dispatch(HostCommand::SettingsSelfUpdateApply);
     assert!(matches!(result, appwatch_ui::CommandResult::Ok));
     assert!(s.status_message.is_some());

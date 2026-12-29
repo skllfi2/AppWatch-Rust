@@ -331,6 +331,26 @@ struct GitHubReleaseAsset {
     name: String,
     browser_download_url: String,
     size: u64,
+    /// GitHub's asset digest, e.g. `"sha256:9f86d0…"` — present on modern
+    /// releases; feeds the download verification in `download_file_async`
+    /// (it was hardcoded `None` before, making every digest check dead code).
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+/// Normalize GitHub's asset digest (`"sha256:<hex>"`) to the bare hex string
+/// the download verification compares against; `None` when absent or empty.
+fn normalize_digest(digest: Option<&str>) -> Option<String> {
+    let d = digest?.trim();
+    let hex = d
+        .strip_prefix("sha256:")
+        .or_else(|| d.strip_prefix("SHA256:"))
+        .unwrap_or(d);
+    if hex.is_empty() {
+        None
+    } else {
+        Some(hex.to_string())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -368,7 +388,7 @@ impl GitHubRelease {
                     name: a.name,
                     download_url: a.browser_download_url,
                     size: a.size,
-                    digest_sha256: None,
+                    digest_sha256: normalize_digest(a.digest.as_deref()),
                 })
                 .collect(),
             body: self.body,
@@ -379,6 +399,16 @@ impl GitHubRelease {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_digest_strips_prefix() {
+        assert_eq!(normalize_digest(Some("sha256:abc123")).as_deref(), Some("abc123"));
+        assert_eq!(normalize_digest(Some("SHA256:abc123")).as_deref(), Some("abc123"));
+        assert_eq!(normalize_digest(Some("abc123")).as_deref(), Some("abc123"));
+        assert_eq!(normalize_digest(Some("  sha256:ff  ")).as_deref(), Some("ff"));
+        assert_eq!(normalize_digest(None), None);
+        assert_eq!(normalize_digest(Some("")), None);
+    }
 
     #[test]
     fn rate_limit_info_default() {

@@ -22,7 +22,7 @@ use appwatch_infra::{
     catalog::CatalogService,
     file_store::FileStore,
     github_client::GitHubClient,
-    self_update::SelfUpdateCheck,
+    self_update::{ProgramUpdateInfo, SelfUpdateCheck},
     update_engine::{ApplyResult, UpdateEngine},
     update_history_store::UpdateHistoryStore,
     version_store::VersionStore,
@@ -1186,6 +1186,9 @@ pub struct AppState {
     /// Set by `SettingsSelfUpdateCheck`, consumed by the self-update dialog to
     /// gate the Apply button — replaces string-matching against `status_message`.
     pub self_update_available: Option<String>,
+    /// Artifacts of the checked self-update (the apply path input) — set and
+    /// cleared together with `self_update_available`.
+    pub self_update_info: Option<ProgramUpdateInfo>,
     /// Whether the navigation sidebar is expanded. Session-only state flipped
     /// by the titlebar toggle (persisting it would need an AppConfig field).
     pub sidebar_open: bool,
@@ -1314,6 +1317,7 @@ impl AppState {
             card_menu_open: None,
             header_menu_open: false,
             self_update_available: None,
+            self_update_info: None,
             sidebar_open: true,
             palette: PaletteState::default(),
         };
@@ -1515,6 +1519,8 @@ impl AppState {
     /// entry, system theme detection, icon extraction, and the background
     /// update monitor when auto-check is enabled.
     pub fn apply_startup(&mut self) {
+        // Remove the binary parked by a previous dev-copy self-update.
+        appwatch_infra::self_update::cleanup_old_binary();
         #[cfg(windows)]
         {
             if let Some(autostart) = &self.services.autostart {
@@ -3725,9 +3731,8 @@ impl AppState {
                         handle,
                         "appwatch self update check",
                         move || async move {
-                            let mut svc = appwatch_infra::self_update::SelfUpdateService::new(
-                                "AppWatch", current,
-                            );
+                            let mut svc =
+                                appwatch_infra::self_update::SelfUpdateService::new(current);
                             // This port's release repository (CI publishes
                             // v* tags with the msix/zip/setup artifacts).
                             svc.check_for_update_lightweight("skllfi2", "AppWatch-Rust")
@@ -3737,19 +3742,23 @@ impl AppState {
                         |s, outcome| {
                             s.is_busy = false;
                             match outcome {
-                                Ok(SelfUpdateCheck::Available(v)) => {
-                                    s.self_update_available = Some(v.clone());
+                                Ok(SelfUpdateCheck::Available(info)) => {
+                                    let version = info.version.clone();
+                                    s.self_update_available = Some(version.clone());
+                                    s.self_update_info = Some(info);
                                     s.status_message = Some(s.ts(
                                         "status.self_update_available",
-                                        &[("version", &v)],
+                                        &[("version", &version)],
                                     ));
                                 }
                                 Ok(SelfUpdateCheck::UpToDate) => {
                                     s.self_update_available = None;
+                                    s.self_update_info = None;
                                     s.status_message = Some(s.t("status.self_update_uptodate"));
                                 }
                                 Ok(SelfUpdateCheck::NoReleases) => {
                                     s.self_update_available = None;
+                                    s.self_update_info = None;
                                     s.status_message =
                                         Some(s.t("status.self_update_no_releases"));
                                 }
@@ -3776,43 +3785,30 @@ impl AppState {
                 CommandResult::Ok
             }
             HostCommand::SettingsSelfUpdateApply => {
+                let Some(info) = self.self_update_info.clone() else {
+                    // Apply is gated on a completed check; missing info means
+                    // the state was cleared since (e.g. by an UpToDate recheck).
+                    let msg = self.t("status.self_update_no_info");
+                    self.status_message = Some(msg.clone());
+                    return CommandResult::Error { message: msg };
+                };
                 self.status_message = Some(self.t("status.self_update_applying"));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let current = env!("CARGO_PKG_VERSION").to_string();
-                    let paths = self.paths.clone();
                     spawn_async(
                         handle,
                         "appwatch self update apply",
                         move || async move {
-                            let svc = appwatch_infra::self_update::SelfUpdateService::new(
-                                "AppWatch", &current,
-                            );
-                            let github_client = GitHubClient::new(None);
-                            let file_store = FileStore::new();
-                            let version_store = VersionStore::new(paths.versions_root.clone());
-                            let staging_root = paths.data_root.join("staging");
-                            let install_dir = std::env::current_exe()
-                                .ok()
-                                .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-                                .unwrap_or_default();
-
-                            svc.apply_update(
-                                &current,
-                                github_client,
-                                file_store,
-                                version_store,
-                                &staging_root,
-                                &install_dir,
-                            )
-                            .await
-                            .map_err(|e| e.to_string())
+                            let svc = appwatch_infra::self_update::SelfUpdateService::new(&current);
+                            svc.apply_update(&info).await.map_err(|e| e.to_string())
                         },
                         |s, outcome| {
                             s.is_busy = false;
                             match outcome {
                                 Ok(_) => {
                                     s.self_update_available = None;
+                                    s.self_update_info = None;
                                     s.status_message = Some(s.t("status.self_update_applied"));
                                 }
                                 Err(e) => {
@@ -3824,6 +3820,13 @@ impl AppState {
                             }
                         },
                     );
+                } else {
+                    // No UI handle (headless): nothing can drive the download.
+                    self.is_busy = false;
+                    self.status_message = Some(self.ts(
+                        "status.self_update_apply_failed",
+                        &[("error", "no UI handle")],
+                    ));
                 }
                 CommandResult::Ok
             }

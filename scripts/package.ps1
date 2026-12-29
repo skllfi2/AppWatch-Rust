@@ -140,7 +140,17 @@ if (-not $SkipSign) {
     Write-Host "`n[5/5] Skipping code signing (-SkipSign)." -ForegroundColor Yellow
 }
 
+# Bare executable asset for the dev-copy self-update path (rename-swap);
+# releases pair it with the *setup*.exe installer asset (pattern: Zapret GUI).
+$bareExe = Join-Path $RootDir "target\$Configuration\appwatch-ui.exe"
+if (Test-Path $bareExe) {
+    Copy-Item $bareExe (Join-Path $DistDir "appwatch-ui.exe") -Force
+    Write-Host "Copied bare executable -> $DistDir\appwatch-ui.exe"
+} else {
+    Write-Host "WARNING: bare exe not found at $bareExe - run 'cargo build --release' first" -ForegroundColor Yellow
+}
+
 Write-Host "`n=== Package complete ===" -ForegroundColor Green
-Get-ChildItem -Path $DistDir | Where-Object { $_.Extension -in @(".msix", ".zip") } | ForEach-Object {
+Get-ChildItem -Path $DistDir | Where-Object { $_.Extension -in @(".msix", ".zip", ".exe") } | ForEach-Object {
     Write-Host "  $($_.Name) - $([math]::Round($_.Length / 1MB, 2)) MB" -ForegroundColor Cyan
 }

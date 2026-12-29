@@ -83,15 +83,26 @@ fn main() {
     #[cfg(windows)]
     rune_update::win_install::cli::run_if_asked_with_product(
         || {
-            Some(
-                rune_update::win_install::product::ProductSpec::new(
-                    "AppWatch",
-                    "com.appwatch.desktop",
-                    "appwatch-ui.exe",
-                    env!("CARGO_PKG_VERSION"),
-                )
-                .with_homepage("https://github.com/skllfi2/AppWatch-Rust"),
+            // Protect the user's data/config directories from ever being
+            // install destinations or staged-swap targets (pattern: Zapret GUI).
+            let exe_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+                .unwrap_or_default();
+            let mut spec = rune_update::win_install::product::ProductSpec::new(
+                "AppWatch",
+                "com.appwatch.desktop",
+                "appwatch-ui.exe",
+                env!("CARGO_PKG_VERSION"),
             )
+            .with_homepage("https://github.com/skllfi2/AppWatch-Rust");
+            if let Ok(paths) = appwatch_core::app_paths::AppPaths::resolve(&exe_dir) {
+                spec = spec.with_protected_data_dirs(vec![
+                    paths.config_directory.clone(),
+                    paths.data_root.clone(),
+                ]);
+            }
+            Some(spec)
         },
         || {
             // App data root, offered to `--uninstall --purge`.
