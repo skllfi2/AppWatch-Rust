@@ -8,6 +8,7 @@ pub mod history;
 pub mod main;
 pub mod onboarding;
 pub mod package_tools;
+pub mod palette;
 pub mod settings;
 pub mod tracked_apps;
 pub mod updates;

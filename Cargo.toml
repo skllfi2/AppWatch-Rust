@@ -15,8 +15,11 @@ serde_json = "1"
 thiserror = "2"
 tracing = "0.1"
 
-# UI (Rune) — same rev and features as anomalyco/opencode desktop (same author).
-rune = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", default-features = false, features = [
+# UI (Rune). Rev fe9b5cfd — the descendant pin shared with Zapret GUI and
+# required by anomaly-rune-ui (591bc516 was 300 commits behind; the whole
+# stack below must stay on one rev — two rune revs in one graph compile two
+# incompatible copies of the types).
+rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
     "animated",
     "cpu-boot",
     "desktop-shell",
@@ -44,12 +47,17 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c1
 
 # Toast notifications (same repo and rev as rune — Windows toasts under the
 # process AppUserModelID, no tray-icon balloon hack).
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec" }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 
 # Windows installer/uninstaller CLI for `rune bundle --format win-setup`
 # (RNWINSETUP_V1 self-extracting overlay, --install-windows, --uninstall).
 # Same repo and rev as rune. Only the lean `win-install` feature is needed.
-rune-update = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", default-features = false, features = ["win-install"] }
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["win-install"] }
+
+# Design-layer component library (same author/pin as Zapret GUI): settings
+# rows, status pills, command palette, toasts, empty states, wizard, confirm
+# buttons. Requires the rune rev above (git-pinned, never published).
+anomaly-rune-ui = { git = "https://github.com/anomalyco/anomaly-rune-ui", rev = "c173ff532bf40f114d5deabdd90ddb261b7c2934" }
 
 # Platform (Windows)
 windows = { version = "0.101", features = [

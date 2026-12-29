@@ -6,6 +6,16 @@ Research date: 2026-12-27. Sources: the locally pinned Rune checkout
 (`C:\Users\dexox\AppData\Local\Temp\opencode\research\`). All clones succeeded; no GitHub MCP
 fallback was needed.
 
+> **Status update (2026-12-29):** this document is a point-in-time research
+> artifact. The bump it described as blocked has since landed: AppWatch now
+> pins rev `fe9b5cfd` (whole stack: rune, rune-kit, rune-theme-opencode,
+> rune-notify, rune-update) and depends on `anomaly-rune-ui` (rev `c173ff53`,
+> same pin as Zapret GUI). First adoption: the Ctrl+K `CommandPalette`
+> (`rust/appwatch-ui/src/views/palette.rs`). Section E's "rev-bump only"
+> blockers (SettingsRow/SettingsShell, StatusPill, ToastOverlay, Wizard,
+> AboutPane, …) remain available and unbuilt — candidates for a follow-up
+> design-layer pass. Everything below still reflects the 591bc516-era API.
+
 ## Rev alignment (read this first)
 
 | Repo | Rune rev pinned | Date | Relationship to AppWatch's pin |

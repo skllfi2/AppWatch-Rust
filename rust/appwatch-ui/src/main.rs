@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use appwatch_core::models::AppTheme;
 use appwatch_ui::tray::{self, TrayShared, TraySlot};
 use appwatch_ui::{AppState, HostCommand, Tab, views::main_view};
 use rune::AppSpec;
@@ -44,6 +43,12 @@ fn on_key(s: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
         tx.instant();
         return true;
     }
+    if ev.is_command('k') {
+        // Command palette (anomaly-rune-ui), mounted from views::main.
+        s.palette.toggle();
+        tx.instant();
+        return true;
+    }
     if ev.key == Key::Escape {
         // Close the topmost transient layer first.
         if s.dialog.is_some() {
@@ -61,15 +66,10 @@ fn on_key(s: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     false
 }
 
-/// Ctrl+Alt+T: cycle the appearance (System → Light → Dark → System),
-/// persisted exactly like the Settings segmented control.
+/// Ctrl+Alt+T: cycle the appearance — shared helper so the palette command
+/// does exactly the same thing.
 fn global_toggle_theme(s: &mut AppState, _tx: &mut rune::Tx) {
-    let next = match s.theme {
-        AppTheme::System => AppTheme::Light,
-        AppTheme::Light => AppTheme::Dark,
-        AppTheme::Dark => AppTheme::System,
-    };
-    s.dispatch(HostCommand::SetTheme { theme: next });
+    s.cycle_theme();
 }
 
 fn main() {

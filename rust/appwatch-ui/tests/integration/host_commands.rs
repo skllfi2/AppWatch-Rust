@@ -277,6 +277,16 @@ fn launch_app_unknown_app_returns_error() {
 }
 
 #[test]
+fn command_palette_state_toggles() {
+    let mut s = AppState::new();
+    assert!(!s.palette.is_open());
+    s.palette.toggle();
+    assert!(s.palette.is_open());
+    s.palette.close();
+    assert!(!s.palette.is_open());
+}
+
+#[test]
 fn cancel_check_stops_busy() {
     let mut s = AppState::new();
     s.is_busy = true;

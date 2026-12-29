@@ -4,7 +4,7 @@
 use crate::{AppState, Tab};
 use crate::components::ui;
 use crate::views::{
-    about, app_details, catalog, dialogs, history, onboarding, package_tools, settings,
+    about, app_details, catalog, dialogs, history, onboarding, package_tools, palette, settings,
     tracked_apps, updates, winget,
 };
 use rune::{Cx, El, ScrollSpec, col, text};
@@ -197,7 +197,14 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .child(title_bar)
         .child(body_row.child(scroll));
 
-    // Modal dialogs join the same overlay layer above the whole shell.
+    // Modal dialogs and the command palette (Ctrl+K) join the same overlay
+    // layer above the whole shell.
     dialogs::dialog_layer(s, &k, is_dark, &t, &mut overlays);
+    let paint = anomaly_rune_ui::Paint::from_cx(
+        cx,
+        Some(is_dark),
+        anomaly_rune_ui::DensityProfile::Utility,
+    );
+    palette::mount(s, paint, &mut overlays);
     rune_kit::root(base, overlays)
 }

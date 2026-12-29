@@ -9,6 +9,7 @@
 //! stored behind `Arc<Mutex<...>>` so they can be accessed from async dispatch
 //! closures without cloning the whole `AppState`.
 
+use anomaly_rune_ui::PaletteState;
 use appwatch_core::{
     app_paths::AppPaths,
     models::{
@@ -1188,6 +1189,9 @@ pub struct AppState {
     /// Whether the navigation sidebar is expanded. Session-only state flipped
     /// by the titlebar toggle (persisting it would need an AppConfig field).
     pub sidebar_open: bool,
+    /// Command palette (Ctrl+K) open/closed state + query — anomaly-rune-ui
+    /// `PaletteState`, owned by the UI and mounted from `views::main`.
+    pub palette: PaletteState,
 }
 
 impl AppState {
@@ -1311,6 +1315,7 @@ impl AppState {
             header_menu_open: false,
             self_update_available: None,
             sidebar_open: true,
+            palette: PaletteState::default(),
         };
         state.init_catalog();
         state
@@ -1725,6 +1730,18 @@ impl AppState {
             out = out.replace(&format!("{{{name}}}"), value);
         }
         out
+    }
+
+    /// Cycle the appearance (System → Light → Dark → System), persisted like
+    /// the Settings segmented control. Shared by the Ctrl+Alt+T global
+    /// shortcut and the command palette's theme command.
+    pub fn cycle_theme(&mut self) {
+        let next = match self.theme {
+            AppTheme::System => AppTheme::Light,
+            AppTheme::Light => AppTheme::Dark,
+            AppTheme::Dark => AppTheme::System,
+        };
+        self.dispatch(HostCommand::SetTheme { theme: next });
     }
 
     /// Get the update check result for an app, if available.
@@ -4177,6 +4194,18 @@ mod tests {
         app.auto_apply_consent = true;
         app.launch_after_update = true;
         app
+    }
+
+    #[test]
+    fn cycle_theme_walks_the_three_modes() {
+        let mut s = AppState::new();
+        s.theme = AppTheme::System;
+        s.cycle_theme();
+        assert_eq!(s.theme, AppTheme::Light);
+        s.cycle_theme();
+        assert_eq!(s.theme, AppTheme::Dark);
+        s.cycle_theme();
+        assert_eq!(s.theme, AppTheme::System);
     }
 
     #[test]
