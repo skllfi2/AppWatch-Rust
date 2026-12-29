@@ -44,7 +44,7 @@ Porting progress vs original C# AppWatch (`github.com/skllfi2/AppWatch`, master,
 | 1.1 | `appwatch-core` — missing domain modules (preflight, health check, error hints, blacklist filter, version archive, path macros, catalog merger/search, adoption scanner, console tool runner, shim service) | ✅ Ported | |
 | 2 | `appwatch-infra` — file store, version store, GitHub client, config store, catalog, background monitor, update engine, winget, self-update | ✅ Ported | Full C# cycle semantics (T-037) |
 | 3 | `appwatch-platform` — process, trust (native WinVerifyTrust), elevation, autostart, launcher, tray, notifications, sound, icons, theme, shortcuts, system scanner | ✅ Ported + wired | |
-| 4 | `appwatch-ui` — Rune views (8 sections), dialogs, onboarding, localization (464 keys en/ru), theme | ✅ Mostly ported | Settings ~15% of the original 18 |
+| 4 | `appwatch-ui` — Rune views (8 sections), dialogs, onboarding, localization (469 keys en/ru), theme | ✅ Mostly ported | Settings ~15% of the original 18 |
 | 4.5 | UI Lane A — JS PsychoScript plugins | ✅ Converged → removed (T-048) | Native dialogs won; `contract.json` kept |
 | 5 | Packaging (rune bundle → win-setup + win-zip + MSIX) | ✅ Implemented (`scripts/package.ps1`) | all three formats via `rune bundle`; unsigned (SmartScreen notice in USER_GUIDE) |
 | 5 | Code signing (Authenticode) | 📋 Ready (`scripts/sign.ps1`, requires PFX) | Not configured |
