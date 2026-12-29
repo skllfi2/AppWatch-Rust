@@ -9,7 +9,7 @@ use crate::components::ui;
 use crate::views::dialogs;
 use crate::{AppState, DialogKind, DialogState, HostCommand, SortMode, TrackedFilter, UpdateStage};
 use appwatch_core::models::{TrackedApp, UpdateStatus};
-use rune::{Cx, El, col, row, text, text_input};
+use rune::{Cx, El, col, row, text};
 use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant, Menu, MenuItem};
 
 /// Effective update status of an app: latest check result wins over stored state.
@@ -170,15 +170,23 @@ fn card_menu(s: &AppState, k: &rune_kit::Kit, app: &TrackedApp, layer: &mut Vec<
         })
         .item(app_command_item(
             &name,
-            s.t("tracked.btn_skip"),
+            if app.skipped_version.is_some() {
+                s.t("app_details.unskip_version")
+            } else {
+                s.t("tracked.btn_skip")
+            },
             false,
-            |key| HostCommand::SkipVersion { key },
+            |key| HostCommand::ToggleSkipVersion { key },
         ))
         .item(app_command_item(
             &name,
-            s.t("tracked.btn_pin"),
+            if app.pinned_version.is_some() {
+                s.t("app_details.unpin_version")
+            } else {
+                s.t("tracked.btn_pin")
+            },
             false,
-            |key| HostCommand::PinCurrent { key },
+            |key| HostCommand::TogglePinVersion { key },
         ))
         .item({
             let n = name.clone();
@@ -367,18 +375,16 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El
         .gap(8.0)
         .items_center()
         .child(
-            text_input(&s.tracked_search, rune::tok::type_::BODY)
-                .key("tracked-search")
+            // Kit TextInput: field chrome (fill, border, focus ring, padding)
+            // comes from the kit; only layout stays at the call site.
+            rune_kit::TextInput::new(&s.tracked_search)
                 .label(s.t("tracked.search_placeholder"))
-                .placeholder(s.t("tracked.search_placeholder"), t.text_secondary)
-                .color(t.text)
-                .fill(t.control_track)
-                .border(1.0, t.card_border)
-                .radius(8.0)
-                .px(10.0)
-                .h(36.0)
-                .grow(1.0)
-                .on_edit(|s: &mut AppState| &mut s.tracked_search),
+                .placeholder(s.t("tracked.search_placeholder"))
+                .width(None)
+                .on_edit(|s: &mut AppState| &mut s.tracked_search)
+                .build(&k)
+                .key("tracked-search")
+                .grow(1.0),
         )
         .child(
             // View-mode segmented control with sliding indicator (rune-kit).
@@ -502,34 +508,22 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El
     }
 
     if s.tracked_apps.is_empty() {
-        container = container.child(
-            col()
-                .w_full()
-                .padding(24.0)
-                .gap(8.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(12.0)
-                .child(text(s.t("tracked.empty")).color(t.text_secondary))
-                .child(
-                    Button::new(s.t("tracked.add"))
-                        .variant(ButtonVariant::Submit)
-                        .on_press(|s: &mut AppState| {
-                            dialogs::open_add_dialog(s, false);
-                        })
-                        .build(&k),
-                ),
-        );
+        container = container.child(ui::empty_state(
+            &t,
+            &k,
+            &s.t("tracked.empty"),
+            Some(
+                Button::new(s.t("tracked.add"))
+                    .variant(ButtonVariant::Submit)
+                    .on_press(|s: &mut AppState| {
+                        dialogs::open_add_dialog(s, false);
+                    })
+                    .build(&k),
+            ),
+        ));
     } else if apps.is_empty() {
-        container = container.child(
-            col()
-                .w_full()
-                .padding(24.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(12.0)
-                .child(text(s.t("tracked.no_matching")).color(t.text_secondary)),
-        );
+        container =
+            container.child(ui::empty_state(&t, &k, &s.t("tracked.no_matching"), None));
     }
 
     for app in apps {
@@ -595,7 +589,7 @@ fn app_card(
         meta = meta.child(
             text(s.t("tracked.latest_version").replace("{version}", latest))
                 .font(ui::CAPTION)
-                .color(rune::tok::accent(3, is_dark)),
+                .color(k.c.text_accent),
         );
     }
     meta = meta
@@ -688,7 +682,7 @@ fn app_compact_row(
         .gap(8.0)
         .fill(t.card)
         .border(1.0, t.card_border)
-        .radius(10.0)
+        .radius(k.radius.xl)
         .child(info);
     if let Some(pb) = progress_block(s, k, &app.name) {
         card = card.child(pb);

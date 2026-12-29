@@ -4,7 +4,7 @@
 use crate::components::ui;
 use crate::{AppState, DialogKind, DialogState, HostCommand};
 use appwatch_core::models::{AppCategory, TrackedApp, UpdateKind};
-use rune::{El, col, row, text, text_input};
+use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit};
 
 /// Update kinds offered in the Add/Edit App form.
@@ -64,6 +64,70 @@ pub fn dialog_layer(
                 if let Some(key) = s.dialog.as_ref().and_then(|d| d.target_key.clone()) {
                     s.dispatch(HostCommand::UninstallApp { key });
                 }
+                s.dialog = None;
+            },
+        ),
+        DialogKind::ConfirmClearHistory => confirm_dialog(
+            s,
+            d,
+            k,
+            t,
+            layer,
+            "confirm-clear-history",
+            "dialog.clear_history_title",
+            "dialog.clear_history_message",
+            ButtonVariant::Danger,
+            "history.btn_clear",
+            |s: &mut AppState| {
+                s.dispatch(HostCommand::HistoryClear);
+                s.dialog = None;
+            },
+        ),
+        DialogKind::ConfirmClearCatalog => confirm_dialog(
+            s,
+            d,
+            k,
+            t,
+            layer,
+            "confirm-clear-catalog",
+            "dialog.clear_catalog_title",
+            "dialog.clear_catalog_message",
+            ButtonVariant::Danger,
+            "catalog.clear_user",
+            |s: &mut AppState| {
+                s.dispatch(HostCommand::CatalogClearMy);
+                s.dialog = None;
+            },
+        ),
+        DialogKind::ConfirmRestoreBackup => confirm_dialog(
+            s,
+            d,
+            k,
+            t,
+            layer,
+            "confirm-restore-backup",
+            "dialog.confirm_restore_title",
+            "dialog.confirm_restore_message",
+            ButtonVariant::Danger,
+            "settings.restore_full_backup",
+            |s: &mut AppState| {
+                s.dispatch(HostCommand::SettingsRestoreFullBackup);
+                s.dialog = None;
+            },
+        ),
+        DialogKind::ConfirmClearVersionCache => confirm_dialog(
+            s,
+            d,
+            k,
+            t,
+            layer,
+            "confirm-clear-version-cache",
+            "dialog.confirm_clear_cache_title",
+            "dialog.confirm_clear_cache_message",
+            ButtonVariant::Danger,
+            "settings.clear_version_cache",
+            |s: &mut AppState| {
+                s.dispatch(HostCommand::SettingsClearVersionCache);
                 s.dialog = None;
             },
         ),
@@ -268,15 +332,20 @@ fn action_dialog(
 /// Self-update dialog with Check / Apply buttons.
 fn self_update_dialog(
     s: &AppState,
-    d: &DialogState,
+    _d: &DialogState,
     k: &Kit,
     t: &rune::tok::Theme,
     layer: &mut Vec<El>,
 ) {
-    let message = s
-        .status_message
-        .clone()
-        .unwrap_or_else(|| s.t("self_update.desc"));
+    // Body: the known available version when a check found one, otherwise the
+    // last status message or the generic description.
+    let message = match &s.self_update_available {
+        Some(v) => s.ts("status.self_update_available", &[("version", v)]),
+        None => s
+            .status_message
+            .clone()
+            .unwrap_or_else(|| s.t("self_update.desc")),
+    };
     let body = col().w_full().gap(8.0).child(text(message).color(t.text));
     let footer = row()
         .w_full()
@@ -299,13 +368,9 @@ fn self_update_dialog(
         .child(
             Button::new(s.t("settings.self_update.apply"))
                 .variant(ButtonVariant::Submit)
-                .disabled(
-                    s.is_busy
-                        || !(d.message.as_deref() == Some("available")
-                            || s.status_message
-                                .as_deref()
-                                .is_some_and(|m| m.contains("self-update available"))),
-                )
+                // Gated by real state (`self_update_available`), not by
+                // string-matching against the localized status message.
+                .disabled(s.is_busy || s.self_update_available.is_none())
                 .on_press(|s: &mut AppState| {
                     s.dispatch(HostCommand::SettingsSelfUpdateApply);
                 })
@@ -327,7 +392,7 @@ fn import_stars_dialog(
     s: &AppState,
     d: &DialogState,
     k: &Kit,
-    is_dark: bool,
+    _is_dark: bool,
     t: &rune::tok::Theme,
     layer: &mut Vec<El>,
 ) {
@@ -335,21 +400,17 @@ fn import_stars_dialog(
         .w_full()
         .gap(8.0)
         .child(text(s.t("dialog.stars_hint")).color(t.text_secondary))
-        .child(ui::labeled_input(
-            s.t("dialog.stars_username"),
-            ui::style_input(
-                text_input(&d.name, rune::tok::type_::BODY)
-                    .key("stars-username")
-                    .label(s.t("dialog.stars_username"))
-                    .placeholder(s.t("dialog.stars_username_ph"), t.text_secondary)
-                    .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").name),
-                t,
-                is_dark,
-            ),
-            t,
-        ));
+        .child(
+            // Kit TextField: visible label + field chrome come from the kit.
+            rune_kit::TextField::new(s.t("dialog.stars_username"), &d.name)
+                .placeholder(s.t("dialog.stars_username_ph"))
+                .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").name)
+                .build(&k)
+                .key("stars-username"),
+        );
     if let Some(err) = &d.error {
-        body = body.child(text(err.clone()).color(rune::tok::accent(2, is_dark)));
+        // Semantic danger color instead of a brittle `tok::accent(index)`.
+        body = body.child(text(err.clone()).color(k.c.danger.fg));
     }
 
     let footer = row()
@@ -384,7 +445,7 @@ fn add_edit_dialog(
     s: &AppState,
     d: &DialogState,
     k: &Kit,
-    is_dark: bool,
+    _is_dark: bool,
     t: &rune::tok::Theme,
     layer: &mut Vec<El>,
 ) {
@@ -395,83 +456,61 @@ fn add_edit_dialog(
         format!("{}: {}", s.t("dialog.edit_title"), d.name.text)
     };
 
-    let field = |label_key: &str, input: El| {
-        ui::labeled_input(
-            s.t(label_key),
-            ui::style_input(input.label(s.t(label_key)), t, is_dark),
-            t,
-        )
-    };
-    let placeholder_of = |ph_key: &str| s.t(ph_key);
-
-    let name_input = text_input(&d.name, rune::tok::type_::BODY)
-        .placeholder(placeholder_of("dialog.field_name_ph"), t.text_secondary)
-        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").name);
-    let owner_input = text_input(&d.owner, rune::tok::type_::BODY)
-        .placeholder(placeholder_of("dialog.field_owner_ph"), t.text_secondary)
-        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").owner);
-    let repo_input = text_input(&d.repo, rune::tok::type_::BODY)
-        .placeholder(placeholder_of("dialog.field_repo_ph"), t.text_secondary)
-        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").repo);
-    let description_input = text_input(&d.description, rune::tok::type_::BODY)
-        .placeholder(
-            placeholder_of("dialog.field_description_ph"),
-            t.text_secondary,
-        )
-        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").description);
-    let executable_input = text_input(&d.executable, rune::tok::type_::BODY)
-        .placeholder(
-            placeholder_of("dialog.field_executable_ph"),
-            t.text_secondary,
-        )
-        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").executable);
-    let install_dir_input = text_input(&d.install_dir, rune::tok::type_::BODY)
-        .placeholder(
-            placeholder_of("dialog.field_install_dir_ph"),
-            t.text_secondary,
-        )
-        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").install_dir);
-    let winget_input = text_input(&d.winget_id, rune::tok::type_::BODY)
-        .placeholder(placeholder_of("dialog.field_winget_ph"), t.text_secondary)
-        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").winget_id);
+    // Kit TextField: each field draws its own visible label + bordered input;
+    // the old hand-styled `labeled_input`/`style_input` wrappers are gone.
+    let name_field = rune_kit::TextField::new(s.t("dialog.field_name"), &d.name)
+        .placeholder(s.t("dialog.field_name_ph"))
+        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").name)
+        .build(&k);
+    let owner_field = rune_kit::TextField::new(s.t("dialog.field_owner"), &d.owner)
+        .placeholder(s.t("dialog.field_owner_ph"))
+        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").owner)
+        .build(&k);
+    let repo_field = rune_kit::TextField::new(s.t("dialog.field_repo"), &d.repo)
+        .placeholder(s.t("dialog.field_repo_ph"))
+        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").repo)
+        .build(&k);
+    let description_field =
+        rune_kit::TextField::new(s.t("dialog.field_description"), &d.description)
+            .placeholder(s.t("dialog.field_description_ph"))
+            .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").description)
+            .build(&k);
+    let executable_field =
+        rune_kit::TextField::new(s.t("dialog.field_executable"), &d.executable)
+            .placeholder(s.t("dialog.field_executable_ph"))
+            .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").executable)
+            .build(&k);
+    let install_dir_field =
+        rune_kit::TextField::new(s.t("dialog.field_install_dir"), &d.install_dir)
+            .placeholder(s.t("dialog.field_install_dir_ph"))
+            .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").install_dir)
+            .build(&k);
+    let winget_field = rune_kit::TextField::new(s.t("dialog.field_winget"), &d.winget_id)
+        .placeholder(s.t("dialog.field_winget_ph"))
+        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").winget_id)
+        .build(&k);
 
     let mut body = col()
         .w_full()
         .gap(12.0)
-        .child(field("dialog.field_name", name_input))
+        .child(name_field)
         .child(
             row()
                 .w_full()
                 .gap(10.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .child(field("dialog.field_owner", owner_input)),
-                )
-                .child(
-                    col()
-                        .grow(1.0)
-                        .child(field("dialog.field_repo", repo_input)),
-                ),
+                .child(col().grow(1.0).child(owner_field))
+                .child(col().grow(1.0).child(repo_field)),
         )
         .child(ui::caption(t, s.t("dialog.repo_hint")))
-        .child(field("dialog.field_description", description_input))
+        .child(description_field)
         .child(
             row()
                 .w_full()
                 .gap(10.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .child(field("dialog.field_executable", executable_input)),
-                )
-                .child(
-                    col()
-                        .grow(1.0)
-                        .child(field("dialog.field_winget", winget_input)),
-                ),
+                .child(col().grow(1.0).child(executable_field))
+                .child(col().grow(1.0).child(winget_field)),
         )
-        .child(field("dialog.field_install_dir", install_dir_input));
+        .child(install_dir_field);
 
     // Category selector — standard rune-kit Select (listbox), not a row of buttons.
     let cat_opts: Vec<(AppCategory, String)> = ui::CATEGORIES
@@ -538,7 +577,7 @@ fn add_edit_dialog(
             text(err.clone())
                 .key("dialog-error")
                 .font(rune::tok::type_::LABEL)
-                .color(rune::tok::accent(2, is_dark)),
+                .color(k.c.danger.fg),
         );
     }
 

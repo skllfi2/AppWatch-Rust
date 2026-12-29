@@ -41,26 +41,24 @@ fn get_update_progress_returns_progress_when_set() {
         );
     }
 
-    // Dispatch GetUpdateProgress
-    let result = s.dispatch(HostCommand::GetUpdateProgress {
-        key: "TestApp".to_string(),
-    });
-
-    assert!(matches!(result, appwatch_ui::CommandResult::Data { .. }));
-    if let appwatch_ui::CommandResult::Data { value } = result {
-        assert!(value.contains("TestApp"));
-        assert!(value.contains("0")); // UpdateStage::Downloading as u32 = 0
-        assert!(value.contains("0.50"));
-    }
+    // Read the progress directly from state (the GetUpdateProgress command
+    // probe was removed in P1; views read this map directly as well).
+    let progress = s.update_progress.lock().unwrap();
+    let p = progress.get("TestApp").unwrap();
+    assert_eq!(p.key, "TestApp");
+    assert_eq!(p.stage, UpdateStage::Downloading);
+    assert_eq!(p.fraction, 0.5);
 }
 
 #[test]
-fn get_update_progress_returns_error_when_no_progress() {
-    let mut s = AppState::new();
-    let result = s.dispatch(HostCommand::GetUpdateProgress {
-        key: "UnknownApp".to_string(),
-    });
-    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+fn update_progress_has_no_entry_for_unknown_app() {
+    let s = AppState::new();
+    assert!(s
+        .update_progress
+        .lock()
+        .unwrap()
+        .get("UnknownApp")
+        .is_none());
 }
 
 #[test]

@@ -4,9 +4,9 @@
 
 use crate::components::ui;
 use crate::views::dialogs;
-use crate::{AppState, HostCommand, Language};
+use crate::{AppState, DialogKind, HostCommand, Language, Tab};
 use appwatch_core::models::AppTheme;
-use rune::{Cx, El, col, row, text, text_input};
+use rune::{Cx, El, col, row, text};
 use rune_kit::{Button, ButtonVariant};
 
 /// A titled settings card using modern_card component.
@@ -192,6 +192,44 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // ---- Updates ----
     let auto_check_label = s.t("settings.auto_check");
     let auto_apply_label = s.t("settings.auto_apply");
+    // Background check interval — preset segments. The monitor reads the
+    // value when it starts, so changes apply after a restart (the hint says
+    // so); values outside the presets map to the 24 h segment.
+    const INTERVAL_HOURS: [i32; 5] = [6, 12, 24, 72, 168];
+    let interval_idx = INTERVAL_HOURS
+        .iter()
+        .position(|&h| h == s.config.check_interval_hours)
+        .unwrap_or(2);
+    let hour_suffix = s.t("settings.interval_hours_suffix");
+    let day_suffix = s.t("settings.interval_days_suffix");
+    let interval_labels = [
+        format!("6 {hour_suffix}"),
+        format!("12 {hour_suffix}"),
+        format!("24 {hour_suffix}"),
+        format!("3 {day_suffix}"),
+        format!("7 {day_suffix}"),
+    ];
+    let interval_labels: Vec<&str> = interval_labels.iter().map(String::as_str).collect();
+    let interval_control = rune_kit::SegmentedControl::new(&interval_labels, Some(interval_idx))
+        .on_pick(|s: &mut AppState, i, _| {
+            let hours = INTERVAL_HOURS[i.min(INTERVAL_HOURS.len() - 1)];
+            s.dispatch(HostCommand::SettingsSave {
+                language: None,
+                theme: None,
+                auto_check_enabled: None,
+                auto_apply_updates: None,
+                check_interval_hours: Some(hours),
+                install_root: None,
+                github_token: None,
+                show_onboarding: None,
+                toast_notifications_enabled: None,
+                sound_effects_enabled: None,
+                auto_refresh_icons: None,
+                autostart_enabled: None,
+            });
+        })
+        .fit()
+        .build(&k);
     let updates_rows = vec![
         setting_row(
             &t,
@@ -242,6 +280,12 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     autostart_enabled: None,
                 },
             ),
+        ),
+        setting_row(
+            &t,
+            &s.t("settings.check_interval"),
+            &s.t("settings.check_interval.hint"),
+            interval_control,
         ),
     ];
     container = container.child(settings_card(
@@ -399,18 +443,17 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     ui::BadgeVariant::Warning
                 },
             )),
-        text_input(&s.pat_input, rune::tok::type_::BODY)
-            .key("github-pat-input")
+        // Kit TextInput with `.secure()`: the token is masked while typing
+        // (the old hand-styled field showed it in plain text).
+        rune_kit::TextInput::new(&s.pat_input)
+            .secure()
             .label(s.t("settings.pat_input"))
-            .placeholder(s.t("settings.pat_hint"), t.text_secondary)
-            .color(t.text)
-            .fill(t.control_track)
-            .border(1.0, t.card_border)
-            .radius(8.0)
-            .px(10.0)
-            .h(36.0)
-            .w_full()
-            .on_edit(|s: &mut AppState| &mut s.pat_input),
+            .placeholder(s.t("settings.pat_hint"))
+            .width(None)
+            .on_edit(|s: &mut AppState| &mut s.pat_input)
+            .build(&k)
+            .key("github-pat-input")
+            .w_full(),
         row()
             .gap(8.0)
             .flex_wrap()
@@ -544,7 +587,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 Button::new(s.t("settings.go_to_updates"))
                     .variant(ButtonVariant::Ghost)
                     .on_press(|s: &mut AppState| {
-                        s.active_tab = 1;
+                        s.active_tab = Tab::Updates;
                     })
                     .build(&k),
             ),
@@ -555,6 +598,99 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         "settings.self_update_title",
         &s.t("settings.self_update.hint"),
         self_update_children,
+    ));
+
+    // ---- Data & maintenance ----
+    let maintenance_rows = vec![
+        setting_row(
+            &t,
+            &s.t("settings.export_import_title"),
+            &s.t("settings.export_import_desc"),
+            row()
+                .gap(8.0)
+                .flex_wrap()
+                .items_center()
+                .child(
+                    Button::new(s.t("settings.export_apps"))
+                        .variant(ButtonVariant::Neutral)
+                        .on_press(|s: &mut AppState| {
+                            s.dispatch(HostCommand::SettingsExportApps);
+                        })
+                        .build(&k),
+                )
+                .child(
+                    Button::new(s.t("settings.import_apps"))
+                        .variant(ButtonVariant::Neutral)
+                        .on_press(|s: &mut AppState| {
+                            s.dispatch(HostCommand::SettingsImportApps);
+                        })
+                        .build(&k),
+                ),
+        ),
+        setting_row(
+            &t,
+            &s.t("settings.backup_title"),
+            &s.t("settings.backup_desc"),
+            row()
+                .gap(8.0)
+                .flex_wrap()
+                .items_center()
+                .child(
+                    Button::new(s.t("settings.export_full_backup"))
+                        .variant(ButtonVariant::Neutral)
+                        .on_press(|s: &mut AppState| {
+                            s.dispatch(HostCommand::SettingsExportFullBackup);
+                        })
+                        .build(&k),
+                )
+                .child(
+                    Button::new(s.t("settings.restore_full_backup"))
+                        .variant(ButtonVariant::Outline)
+                        .on_press(|s: &mut AppState| {
+                            // Replaces the whole config — confirm first.
+                            dialogs::open_confirm_dialog(s, DialogKind::ConfirmRestoreBackup, "");
+                        })
+                        .build(&k),
+                ),
+        ),
+        setting_row(
+            &t,
+            &s.t("settings.clean_title"),
+            &s.t("settings.clean_desc"),
+            row()
+                .gap(8.0)
+                .flex_wrap()
+                .items_center()
+                .child(
+                    Button::new(s.t("settings.clean_temp"))
+                        .variant(ButtonVariant::Neutral)
+                        .on_press(|s: &mut AppState| {
+                            s.dispatch(HostCommand::SettingsCleanTempFiles);
+                        })
+                        .build(&k),
+                )
+                .child(
+                    Button::new(s.t("settings.clear_version_cache"))
+                        .variant(ButtonVariant::Outline)
+                        .on_press(|s: &mut AppState| {
+                            // Deletes archived versions (rollback breaks) — confirm.
+                            dialogs::open_confirm_dialog(
+                                s,
+                                DialogKind::ConfirmClearVersionCache,
+                                "",
+                            );
+                        })
+                        .build(&k),
+                ),
+        ),
+    ];
+    container = container.child(settings_card(
+        s,
+        &t,
+        &k,
+        "settings.data_maintenance_title",
+        &s.t("settings.data_maintenance_desc"),
+        maintenance_rows,
     ));
 
     // ---- Onboarding toggle ----

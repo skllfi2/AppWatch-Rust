@@ -1,7 +1,7 @@
 //! Shared UI building blocks for AppWatch views (rune-kit buttons, fields, cards).
 
-use crate::{AppState, Language};
-use appwatch_core::models::{AppCategory, AppTheme, UpdateStatus};
+use crate::AppState;
+use appwatch_core::models::{AppCategory, UpdateStatus};
 use rune::{Cx, El, Icon, TextStyle, col, row, text};
 use rune_kit::{
     Badge as KitBadge, BadgeVariant as KitBadgeVariant, Button, ButtonVariant,
@@ -11,14 +11,18 @@ use rune_kit::{
 /// Kit badge variants re-exported for views (`ui::BadgeVariant::Success` etc.).
 pub use rune_kit::BadgeVariant;
 
-/// Large page title.
+/// Large page title — AppWatch's own display scale. The pinned OpenCode
+/// theme has no 22 pt kit role, so this stays a local constant.
 pub const PAGE_TITLE: TextStyle = TextStyle::new(22.0, 700.0);
-/// Card / row title.
-pub const CARD_TITLE: TextStyle = TextStyle::new(15.0, 600.0);
-/// Small caption.
-pub const CAPTION: TextStyle = TextStyle::new(11.5, 400.0);
-/// Section heading.
-pub const SECTION: TextStyle = TextStyle::new(13.0, 600.0);
+/// Card / row title — exact mirror of the kit role `Kit.ty.body_medium`
+/// (Inter 14/500, line 21) from the pinned OpenCode theme.
+pub const CARD_TITLE: TextStyle = TextStyle::new(14.0, 500.0).lh(21.0);
+/// Small caption — exact mirror of `Kit.ty.small` (Inter 11/440, line 12,
+/// tracking 0.05).
+pub const CAPTION: TextStyle = TextStyle::new(11.0, 440.0).lh(12.0).tracking(0.05);
+/// Section heading — exact mirror of `Kit.ty.ui_medium` (Inter 13/530, line
+/// 20, tracking -0.04).
+pub const SECTION: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0.04);
 
 /// The OpenCode design-language kit for the active appearance (same pinned
 /// rev as rune-kit): semantic palette, status colors (success/warning/danger
@@ -63,13 +67,15 @@ pub fn switch(
 
 /// Modern card component with optional header and actions.
 pub fn modern_card(t: &rune::tok::Theme, title: Option<&str>, children: Vec<El>) -> El {
+    // Radius matches the OpenCode theme's largest kit stop (`k.radius.xl` =
+    // 10 pt); the old hardcoded 12 pt was outside the design language.
     let mut card = col()
         .w_full()
         .padding(16.0)
         .gap(12.0)
         .fill(t.card)
         .border(1.0, t.card_border)
-        .radius(12.0);
+        .radius(10.0);
 
     if let Some(title_text) = title {
         card = card.child(text(title_text).font(CARD_TITLE).color(t.text));
@@ -181,28 +187,6 @@ pub fn monogram(name: &str, is_dark: bool, t: &rune::tok::Theme) -> El {
         )
 }
 
-/// Text input styling shared by all form fields. The focus ring takes the accent of the
-/// *active* appearance so light theme does not get a dark-palette ring.
-pub fn style_input(e: El, t: &rune::tok::Theme, is_dark: bool) -> El {
-    e.w_full()
-        .fill(t.control_track)
-        .border(1.0, t.card_border)
-        .focus_border(rune::tok::accent(0, is_dark))
-        .radius(8.0)
-        .px(10.0)
-        .h(36.0)
-        .color(t.text)
-}
-
-/// A labeled single-line form field.
-pub fn labeled_input(label: String, input: El, t: &rune::tok::Theme) -> El {
-    col()
-        .w_full()
-        .gap(4.0)
-        .child(text(label).font(CAPTION).color(t.text_secondary))
-        .child(input)
-}
-
 /// Localized status label for a tracked app's last check status.
 pub fn status_key(status: Option<UpdateStatus>) -> &'static str {
     match status {
@@ -229,18 +213,11 @@ pub fn status_badge_variant(status: Option<UpdateStatus>) -> KitBadgeVariant {
     }
 }
 
-/// Category keys selectable in the Add/Edit App dialog and catalog filter.
-pub const CATEGORY_KEYS: [&str; 7] = [
-    "tracked.category_utility",
-    "tracked.category_development",
-    "tracked.category_media",
-    "tracked.category_network",
-    "tracked.category_productivity",
-    "tracked.category_ai",
-    "tracked.category_security",
-];
-
 /// Ordered category list paired with their localization keys.
+///
+/// The single source of truth for selectable categories — the old duplicate
+/// `CATEGORY_KEYS` constant had drifted (it listed a nonexistent `security`
+/// category and omitted `uncategorized`) and was deleted in the P2 audit pass.
 pub const CATEGORIES: [(AppCategory, &str); 7] = [
     (AppCategory::SystemUtilities, "tracked.category_utility"),
     (AppCategory::DevToolsAndCli, "tracked.category_development"),
@@ -281,14 +258,6 @@ pub fn source_label(s: &AppState, app: &appwatch_core::models::TrackedApp) -> St
     }
 }
 
-/// Text for the language label used in Settings.
-pub fn language_name(lang: Language, s: &AppState) -> String {
-    match lang {
-        Language::English => s.t("language.english"),
-        Language::Russian => "Русский".to_string(),
-    }
-}
-
 /// Small caption line.
 pub fn caption(t: &rune::tok::Theme, s: String) -> El {
     text(s).font(CAPTION).color(t.text_secondary)
@@ -306,11 +275,51 @@ pub fn section_title(t: &rune::tok::Theme, s: String) -> El {
     text(s).font(SECTION).color(t.text_secondary)
 }
 
-/// Effective theme helper for views that only received `cx`.
-pub fn is_dark_now(s: &AppState, cx: &Cx<AppState>) -> bool {
-    match s.theme {
-        AppTheme::System => s.system_dark.unwrap_or_else(|| cx.system_dark()),
-        AppTheme::Dark => true,
-        AppTheme::Light => false,
+/// Standard empty-state panel: one secondary message in the shared card
+/// chrome, with an optional action element below it. Replaces the
+/// hand-rolled empty cards that drifted across views (padding/radius copies).
+pub fn empty_state(
+    t: &rune::tok::Theme,
+    k: &rune_kit::Kit,
+    message: &str,
+    action: Option<El>,
+) -> El {
+    let mut card = col()
+        .w_full()
+        .padding(24.0)
+        .gap(8.0)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .radius(k.radius.xl)
+        .child(text(message).color(t.text_secondary));
+    if let Some(a) = action {
+        card = card.child(a);
     }
+    card
+}
+
+/// Empty state with a strong title, an optional hint and an optional action
+/// row (the "no app selected" / "history empty" pattern).
+pub fn empty_state_rich(
+    t: &rune::tok::Theme,
+    k: &rune_kit::Kit,
+    title: &str,
+    hint: Option<&str>,
+    action: Option<El>,
+) -> El {
+    let mut card = col()
+        .w_full()
+        .padding(24.0)
+        .gap(8.0)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .radius(k.radius.xl)
+        .child(text(title).font(CARD_TITLE).color(t.text));
+    if let Some(h) = hint {
+        card = card.child(text(h).color(t.text_secondary));
+    }
+    if let Some(a) = action {
+        card = card.child(a);
+    }
+    card
 }

@@ -3,7 +3,7 @@
 
 use crate::components::ui;
 use crate::{AppState, HostCommand};
-use rune::{Cx, El, col, row, text, text_input};
+use rune::{Cx, El, col, row, text};
 use rune_kit::{Button, ButtonVariant};
 
 /// Package Tools view — package managers (winget, scoop, choco) and global packages.
@@ -56,21 +56,14 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .items_center()
                 .flex_wrap()
                 .child(
-                    text_input(&s.package_input, rune::tok::type_::BODY)
-                        .key("package-install-input")
+                    rune_kit::TextInput::new(&s.package_input)
                         .label(s.t("package_tools.btn_install"))
-                        .placeholder(
-                            s.t("package_tools.placeholder_install_global"),
-                            t.text_secondary,
-                        )
-                        .color(t.text)
-                        .fill(t.control_track)
-                        .border(1.0, t.card_border)
-                        .radius(8.0)
-                        .px(10.0)
-                        .h(36.0)
-                        .grow(1.0)
-                        .on_edit(|s: &mut AppState| &mut s.package_input),
+                        .placeholder(s.t("package_tools.placeholder_install_global"))
+                        .width(None)
+                        .on_edit(|s: &mut AppState| &mut s.package_input)
+                        .build(&k)
+                        .key("package-install-input")
+                        .grow(1.0),
                 )
                 .child(
                     Button::new(s.t("package_tools.btn_install"))
@@ -110,7 +103,7 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .flex_wrap()
                 .fill(t.card)
                 .border(1.0, t.card_border)
-                .radius(10.0)
+                .radius(k.radius.xl)
                 .child(
                     col()
                         .grow(1.0)
@@ -174,9 +167,6 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             ),
     );
 
-    if let Some(msg) = &s.status_message {
-        container = container.child(ui::caption(&t, msg.clone()));
-    }
-
+    // The status message lives on the sidebar footer (single channel).
     container
 }

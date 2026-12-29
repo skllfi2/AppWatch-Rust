@@ -17,6 +17,8 @@ fn tracked_app(name: &str) -> TrackedApp {
 #[test]
 fn import_from_stars_sets_status() {
     let mut s = AppState::new();
+    // Status messages are localized; pin English for a stable assertion.
+    s.localization.set_language(appwatch_ui::Language::English);
     let result = s.dispatch(HostCommand::ImportFromStars {
         username: "testuser".to_string(),
     });
@@ -25,7 +27,7 @@ fn import_from_stars_sets_status() {
         s.status_message
             .as_deref()
             .unwrap_or("")
-            .contains("importing GitHub stars for testuser")
+            .contains("GitHub stars for testuser")
     );
 }
 

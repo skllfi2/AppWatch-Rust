@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use appwatch_ui::tray::{self, TrayShared, TraySlot};
-use appwatch_ui::{AppState, views::main_view};
+use appwatch_ui::{AppState, Tab, views::main_view};
 use rune::AppSpec;
 
 fn main() {
@@ -69,18 +69,18 @@ fn main() {
         scenes: &[
             ("default", |_| {}),
             // Explicit apps scene: `default` lands on onboarding for a fresh
-            // config (init sets active_tab=9 when show_onboarding), so the
+            // config (init sets Tab::Onboarding when show_onboarding), so the
             // primary view needs its own scene for headless render checks.
-            ("apps", |s| s.active_tab = 0),
-            ("updates", |s| s.active_tab = 1),
-            ("catalog", |s| s.active_tab = 2),
-            ("winget", |s| s.active_tab = 3),
-            ("settings", |s| s.active_tab = 4),
-            ("package-tools", |s| s.active_tab = 5),
-            ("history", |s| s.active_tab = 6),
-            ("about", |s| s.active_tab = 7),
-            ("app-details", |s| s.active_tab = 8),
-            ("onboarding", |s| s.active_tab = 9),
+            ("apps", |s| s.active_tab = Tab::Apps),
+            ("updates", |s| s.active_tab = Tab::Updates),
+            ("catalog", |s| s.active_tab = Tab::Catalog),
+            ("winget", |s| s.active_tab = Tab::Winget),
+            ("settings", |s| s.active_tab = Tab::Settings),
+            ("package-tools", |s| s.active_tab = Tab::PackageTools),
+            ("history", |s| s.active_tab = Tab::History),
+            ("about", |s| s.active_tab = Tab::About),
+            ("app-details", |s| s.active_tab = Tab::AppDetails),
+            ("onboarding", |s| s.active_tab = Tab::Onboarding),
             ("add-app-dialog", |s| {
                 s.dialog = Some(appwatch_ui::DialogState::add_app());
             }),
@@ -119,7 +119,7 @@ fn main() {
         state.apply_startup();
         // Show onboarding on first launch if enabled.
         if state.show_onboarding {
-            state.active_tab = 9;
+            state.active_tab = Tab::Onboarding;
         }
         state
     });

@@ -50,6 +50,8 @@ fn rollback_version_unknown_app_returns_error() {
 #[test]
 fn import_from_stars_sets_status() {
     let mut s = empty_state();
+    // Status messages are localized; pin English for a stable assertion.
+    s.localization.set_language(appwatch_ui::Language::English);
     let result = s.dispatch(HostCommand::ImportFromStars {
         username: "testuser".to_string(),
     });
@@ -58,7 +60,7 @@ fn import_from_stars_sets_status() {
         s.status_message
             .as_deref()
             .unwrap_or("")
-            .contains("importing GitHub stars for testuser")
+            .contains("GitHub stars for testuser")
     );
 }
 
@@ -85,7 +87,7 @@ fn app_details_sets_selected_app_and_tab() {
     });
     assert!(matches!(result, appwatch_ui::CommandResult::Updated));
     assert_eq!(s.selected_app.as_deref(), Some("TestApp"));
-    assert_eq!(s.active_tab, 8); // App Details tab index
+    assert_eq!(s.active_tab, appwatch_ui::Tab::AppDetails);
 }
 
 // ── VersionStore tests (used by RollbackVersion dialog) ────────────
@@ -178,14 +180,6 @@ fn notification_show_command() {
 }
 
 #[test]
-fn notification_summary_command() {
-    let mut s = empty_state();
-    let result = s.dispatch(HostCommand::NotificationSummary { count: 3 });
-    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
-    assert!(s.status_message.is_some());
-}
-
-#[test]
 fn set_view_mode_cards_and_compact() {
     let mut s = empty_state();
     assert!(s.view_mode_cards);
@@ -197,20 +191,6 @@ fn set_view_mode_cards_and_compact() {
     let result = s.dispatch(HostCommand::SetViewModeCards);
     assert!(matches!(result, appwatch_ui::CommandResult::Updated));
     assert!(s.view_mode_cards);
-}
-
-#[test]
-fn reset_filters_resets_all() {
-    let mut s = empty_state();
-    s.tracked_filter = appwatch_ui::TrackedFilter::Errors;
-    s.tracked_sort = appwatch_ui::SortMode::Status;
-    s.search_query = "test".to_string();
-
-    let result = s.dispatch(HostCommand::ResetFilters);
-    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
-    assert_eq!(s.tracked_filter, appwatch_ui::TrackedFilter::All);
-    assert_eq!(s.tracked_sort, appwatch_ui::SortMode::Name);
-    assert!(s.search_query.is_empty());
 }
 
 #[test]
@@ -265,17 +245,8 @@ fn cancel_check_stops_busy() {
     let result = s.dispatch(HostCommand::CancelCheck);
     assert!(matches!(result, appwatch_ui::CommandResult::Ok));
     assert!(!s.is_busy);
-    assert!(s.status_message.is_none());
-}
-
-#[test]
-fn set_winget_package_unknown_app_returns_error() {
-    let mut s = empty_state();
-    let result = s.dispatch(HostCommand::SetWingetPackage {
-        key: "UnknownApp".to_string(),
-        package_id: "Test.Test".to_string(),
-    });
-    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
+    // Cancel now reports a localized "Cancelled" status instead of clearing it.
+    assert!(s.status_message.is_some());
 }
 
 #[test]
@@ -303,14 +274,4 @@ fn catalog_remove_from_catalog_unknown_returns_error() {
         entry_id: "Nonexistent".to_string(),
     });
     assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
-}
-
-#[test]
-fn uninstall_external_sets_status() {
-    let mut s = empty_state();
-    let result = s.dispatch(HostCommand::UninstallExternal {
-        registry_key: "HKEY_LOCAL_MACHINE\\SOFTWARE\\TestApp".to_string(),
-    });
-    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
-    assert!(s.status_message.is_some());
 }

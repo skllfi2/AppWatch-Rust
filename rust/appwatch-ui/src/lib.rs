@@ -316,6 +316,41 @@ pub enum HistoryFilter {
     Success,
 }
 
+/// Main-window navigation tab (sidebar order).
+///
+/// The discriminants are the historical tab indices. `AppState::active_tab`
+/// stores the variant and every consumer matches on it, so a miswire like
+/// "History pointed at tab 5" is now a compile error instead of a wrong page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    #[default]
+    Apps = 0,
+    Updates = 1,
+    Catalog = 2,
+    Winget = 3,
+    Settings = 4,
+    PackageTools = 5,
+    History = 6,
+    About = 7,
+    AppDetails = 8,
+    Onboarding = 9,
+}
+
+impl Tab {
+    /// Sidebar-visible tabs in display order. App Details and Onboarding are
+    /// opened contextually and never appear in the sidebar.
+    pub const SIDEBAR: [Tab; 8] = [
+        Tab::Apps,
+        Tab::Updates,
+        Tab::Catalog,
+        Tab::Winget,
+        Tab::Settings,
+        Tab::PackageTools,
+        Tab::History,
+        Tab::About,
+    ];
+}
+
 /// Which modal dialog is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
@@ -328,6 +363,10 @@ pub enum DialogKind {
     AppDetails,
     ConfirmRemove,
     ConfirmUninstall,
+    ConfirmClearHistory,
+    ConfirmClearCatalog,
+    ConfirmRestoreBackup,
+    ConfirmClearVersionCache,
 }
 
 /// State of the currently open modal dialog (form fields + context).
@@ -446,16 +485,9 @@ pub enum HostCommand {
         key: String,
     },
     UpdateAll,
-    StopUpdateAll,
     RollbackApp {
         key: String,
         version: String,
-    },
-    SkipVersion {
-        key: String,
-    },
-    PinCurrent {
-        key: String,
     },
     /// Pin/unpin the current version (toggles `pinned_version`).
     TogglePinVersion {
@@ -498,19 +530,12 @@ pub enum HostCommand {
     SetFilterErrors,
     SetFilterUpToDate,
     SetFilterDisabled,
-    SearchApps {
-        query: String,
-    },
     SortByName,
     SortByCategory,
     SortBySource,
     SortByStatus,
-    ResetFilters,
 
     /// Winget
-    WingetSearch {
-        query: String,
-    },
     WingetScan,
     WingetSelectAll,
     WingetDeselectAll,
@@ -533,9 +558,6 @@ pub enum HostCommand {
     HistoryFilterAll,
     HistoryFilterErrors,
     HistoryFilterSuccess,
-    HistorySearch {
-        query: String,
-    },
     HistoryClear,
 
     /// Catalog
@@ -556,7 +578,6 @@ pub enum HostCommand {
         name: String,
     },
     CatalogClearMy,
-    CatalogImportFromStars,
 
     /// Settings
     SettingsLoad,
@@ -604,15 +625,6 @@ pub enum HostCommand {
     SetTheme {
         theme: AppTheme,
     },
-    /// Query the current update progress for an app.
-    GetUpdateProgress {
-        key: String,
-    },
-    /// Bind a WinGet package ID to a tracked app.
-    SetWingetPackage {
-        key: String,
-        package_id: String,
-    },
     /// Add an entry to the catalog service.
     CatalogAddToCatalog {
         name: String,
@@ -629,10 +641,6 @@ pub enum HostCommand {
     CatalogRemoveFromCatalog {
         entry_id: String,
     },
-    /// Uninstall an external app by registry key.
-    UninstallExternal {
-        registry_key: String,
-    },
     /// Refresh the icon for a single tracked app.
     RefreshIcon {
         key: String,
@@ -645,10 +653,6 @@ pub enum HostCommand {
     NotificationShow {
         title: String,
         body: String,
-    },
-    /// Show a summary notification about available updates.
-    NotificationSummary {
-        count: i32,
     },
 }
 
@@ -839,6 +843,55 @@ fn post_toast(title: &str, body: &str) -> bool {
         )
 }
 
+/// Copy text to the OS clipboard through Rune's shared clipboard worker.
+/// Returns `false` when the clipboard is unavailable (e.g. headless tests).
+fn copy_to_clipboard(text: &str) -> bool {
+    rune::clipboard::clipboard_write_formats(rune::clipboard::ClipboardOffer::new().text(text))
+        .is_ok()
+}
+
+/// What [`AppState::start_apply`] is doing — selects the localized status
+/// messages for the in-progress and completion lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ApplyVerb {
+    Update,
+    Install,
+    AutoApply,
+}
+
+impl ApplyVerb {
+    fn in_progress_key(self) -> &'static str {
+        match self {
+            ApplyVerb::Update => "status.updating",
+            ApplyVerb::Install => "status.installing",
+            ApplyVerb::AutoApply => "status.auto_applying",
+        }
+    }
+
+    fn done_key(self) -> &'static str {
+        match self {
+            ApplyVerb::Update | ApplyVerb::AutoApply => "status.updated_to",
+            ApplyVerb::Install => "status.installed_ver",
+        }
+    }
+}
+
+/// Human-readable one-liner for a finished apply operation — the history
+/// journal `detail` field and the history table's notes column must never
+/// show a raw `Debug` dump.
+fn apply_result_detail(result: &ApplyResult) -> String {
+    match result {
+        ApplyResult::Applied {
+            from_version,
+            to_version,
+        } => format!("updated {from_version} → {to_version}"),
+        ApplyResult::UpToDate { version } => format!("up to date ({version})"),
+        ApplyResult::Skipped { reason } => format!("skipped: {reason}"),
+        ApplyResult::Installed { version } => format!("installed {version}"),
+        ApplyResult::Uninstalled => "uninstalled".to_string(),
+    }
+}
+
 /// Check one tracked app for updates against GitHub.
 async fn check_one(
     services: Arc<AppServices>,
@@ -946,7 +999,7 @@ async fn update_one(
         to_version: release.tag_name.clone(),
         timestamp: appwatch_core::models::now_utc(),
         success: true,
-        detail: Some(format!("{result:?}")),
+        detail: Some(apply_result_detail(&result)),
         release_notes: notes.clone(),
     };
     let store = UpdateHistoryStore::new(paths.history_file.clone());
@@ -1030,8 +1083,8 @@ pub struct AppState {
     pub config: AppConfig,
     /// Localization service (hot-swappable language).
     pub localization: Localization,
-    /// Currently selected tab index.
-    pub active_tab: usize,
+    /// Currently selected navigation tab.
+    pub active_tab: Tab,
     /// Tracked applications (from config).
     pub tracked_apps: Vec<TrackedApp>,
     /// Catalog entries available for installation.
@@ -1127,6 +1180,10 @@ pub struct AppState {
     pub card_menu_open: Option<String>,
     /// Whether the Tracked Apps header overflow menu (⋯) is open.
     pub header_menu_open: bool,
+    /// Latest known self-update version (`Some` while an update is available).
+    /// Set by `SettingsSelfUpdateCheck`, consumed by the self-update dialog to
+    /// gate the Apply button — replaces string-matching against `status_message`.
+    pub self_update_available: Option<String>,
 }
 
 impl AppState {
@@ -1202,7 +1259,7 @@ impl AppState {
             paths,
             config: config.clone(),
             localization,
-            active_tab: 0,
+            active_tab: Tab::Apps,
             tracked_apps,
             catalog_entries: Vec::new(),
             winget_upgrades: Vec::new(),
@@ -1248,6 +1305,7 @@ impl AppState {
             package_tool: "winget".to_string(),
             card_menu_open: None,
             header_menu_open: false,
+            self_update_available: None,
         };
         state.init_catalog();
         state
@@ -1308,8 +1366,9 @@ impl AppState {
         }
         drop(svc);
         self.reload_catalog();
-        self.status_message = Some(format!(
-            "refreshed catalog source {source_name}: {added} new entries"
+        self.status_message = Some(self.ts(
+            "status.catalog_remote_refreshed",
+            &[("source", &source_name), ("added", &added.to_string())],
         ));
     }
 
@@ -1513,8 +1572,10 @@ impl AppState {
                     Err(e) => {
                         let h = handle.clone();
                         h.update(move |s, _| {
-                            s.status_message =
-                                Some(format!("background monitor runtime failed: {e}"));
+                            s.status_message = Some(s.ts(
+                                "status.background_runtime_failed",
+                                &[("error", &e.to_string())],
+                            ));
                         });
                         return;
                     }
@@ -1530,29 +1591,36 @@ impl AppState {
                     {
                         let h = handle.clone();
                         h.update(move |s, _| {
-                            s.status_message =
-                                Some(format!("background monitor failed: {e}"));
+                            s.status_message = Some(
+                                s.ts("status.background_failed", &[("error", &e.to_string())]),
+                            );
                         });
                         return;
                     }
                     loop {
                         match events.recv().await {
                             Ok(ev) => {
-                                let message = match &ev {
+                                // Owned, language-neutral payload; the status
+                                // message is translated inside the UI-thread
+                                // update closure where `AppState` is available.
+                                enum BgMsg {
+                                    Check(String, String),
+                                    Error(String, String),
+                                    Cycle(usize),
+                                }
+                                let bg = match &ev {
                                     appwatch_infra::background_monitor::MonitorEvent::CheckCompleted {
                                         app_name,
                                         result,
-                                    } => format!("background: {app_name}: {result:?}"),
+                                    } => BgMsg::Check(app_name.clone(), apply_result_detail(result)),
                                     appwatch_infra::background_monitor::MonitorEvent::ErrorOccurred {
                                         app_name,
                                         error,
-                                    } => format!("background {app_name}: {error}"),
+                                    } => BgMsg::Error(app_name.clone(), error.clone()),
                                     appwatch_infra::background_monitor::MonitorEvent::CycleCompleted {
                                         updates_found,
                                         ..
-                                    } => format!(
-                                        "background check finished: {updates_found} update(s) available"
-                                    ),
+                                    } => BgMsg::Cycle(*updates_found),
                                 };
                                 // C# parity: one summary toast per cycle
                                 // (IToastService.ShowSummary), not per app —
@@ -1588,7 +1656,19 @@ impl AppState {
                                 let h = handle.clone();
                                 h.update(move |s, _| {
                                     s.monitor_events = s.monitor_events.saturating_add(1);
-                                    s.status_message = Some(message);
+                                    s.status_message = Some(match &bg {
+                                        BgMsg::Check(app, detail) => s.ts(
+                                            "status.background_check",
+                                            &[("app", app), ("detail", detail)],
+                                        ),
+                                        BgMsg::Error(app, error) => s.ts(
+                                            "status.background_error",
+                                            &[("app", app), ("error", error)],
+                                        ),
+                                        BgMsg::Cycle(n) => {
+                                            s.ts("status.background_cycle", &[("n", &n.to_string())])
+                                        }
+                                    });
                                     if cycle_updates > 0 && s.config.toast_notifications_enabled {
                                         let title = s.t("notification.summary_title");
                                         let body = s
@@ -1620,13 +1700,26 @@ impl AppState {
                 });
             });
         if let Err(e) = spawned {
-            self.status_message = Some(format!("failed to start background monitor: {e}"));
+            self.status_message = Some(
+                self.ts("status.background_start_failed", &[("error", &e.to_string())]),
+            );
         }
     }
 
     /// Look up a translated string by key (sync helper used by views).
     pub fn t(&self, key: &str) -> String {
         self.localization.t(key)
+    }
+
+    /// Translate `key` and substitute `{placeholder}` tokens from `args`.
+    ///
+    /// Shorthand for status messages: `s.ts("status.checking", &[("app", name)])`.
+    pub fn ts(&self, key: &str, args: &[(&str, &str)]) -> String {
+        let mut out = self.t(key);
+        for (name, value) in args {
+            out = out.replace(&format!("{{{name}}}"), value);
+        }
+        out
     }
 
     /// Get the update check result for an app, if available.
@@ -1659,9 +1752,9 @@ impl AppState {
 
     /// Kick off a background check/apply for one app and push results back
     /// to the UI thread. Shared by UpdateApp and InstallApp.
-    fn start_apply(&mut self, app: TrackedApp, verb: &'static str) -> CommandResult {
+    fn start_apply(&mut self, app: TrackedApp, verb: ApplyVerb) -> CommandResult {
         let key = app.name.clone();
-        self.status_message = Some(format!("{verb} {key}..."));
+        self.status_message = Some(self.ts(verb.in_progress_key(), &[("app", &key)]));
         self.is_busy = true;
 
         // Set initial progress for this app.
@@ -1716,10 +1809,13 @@ impl AppState {
                                 to_version: version.clone(),
                                 timestamp: appwatch_core::models::now_utc(),
                                 success: true,
-                                detail: Some(format!("{apply_result:?}")),
+                                detail: Some(apply_result_detail(&apply_result)),
                                 release_notes: notes,
                             });
-                            s.status_message = Some(format!("{verb} {name} -> {version}"));
+                            s.status_message = Some(s.ts(
+                                verb.done_key(),
+                                &[("app", &name), ("version", &version)],
+                            ));
                             // Mark progress as done.
                             {
                                 let mut progress = s.update_progress.lock().unwrap();
@@ -1731,7 +1827,10 @@ impl AppState {
                             let _ = s.save_config();
                         }
                         Err(e) => {
-                            s.status_message = Some(format!("{verb} {key_out} failed: {e}"));
+                            s.status_message = Some(s.ts(
+                                "status.apply_failed",
+                                &[("app", &key_out), ("error", &e)],
+                            ));
                             s.add_update_history(UpdateHistoryEntry {
                                 app_name: key_out.clone(),
                                 from_version: String::new(),
@@ -1763,7 +1862,7 @@ impl AppState {
         if let Some(app) = self.find_tracked_app(app_name)
             && appwatch_core::policy::should_auto_apply(&config, &app)
         {
-            self.start_apply(app, "auto-applying");
+            self.start_apply(app, ApplyVerb::AutoApply);
         }
     }
 
@@ -1771,7 +1870,7 @@ impl AppState {
 
     /// Kick off a background WinGet scan of available upgrades.
     fn start_winget_scan(&mut self) -> CommandResult {
-        self.status_message = Some("scanning winget...".to_string());
+        self.status_message = Some(self.t("status.winget_scanning"));
         self.is_busy = true;
         if let Some(handle) = self.app_handle.clone() {
             let services = Arc::clone(&self.services);
@@ -1783,10 +1882,12 @@ impl AppState {
                         Ok(list) => {
                             let n = list.len();
                             s.winget_upgrades = list;
-                            s.status_message = Some(format!("winget: {n} upgrades available"));
+                            s.status_message =
+                                Some(s.ts("status.winget_found", &[("n", &n.to_string())]));
                         }
                         Err(e) => {
-                            s.status_message = Some(format!("winget scan failed: {e}"));
+                            s.status_message =
+                                Some(s.ts("status.winget_scan_failed", &[("error", &e)]));
                         }
                     }
                 });
@@ -1798,16 +1899,13 @@ impl AppState {
     /// Kick off background WinGet upgrades for the given (package_id, name)
     /// pairs. The display name enables the `--location` retry for packages
     /// that demand an explicit install location (winget 0x8A15005F).
-    fn start_winget_upgrades(
-        &mut self,
-        ids: Vec<(String, String)>,
-        verb: &'static str,
-    ) -> CommandResult {
+    fn start_winget_upgrades(&mut self, ids: Vec<(String, String)>) -> CommandResult {
         if ids.is_empty() {
-            self.status_message = Some("no packages selected".to_string());
+            self.status_message = Some(self.t("status.winget_none_selected"));
             return CommandResult::Ok;
         }
-        self.status_message = Some(format!("{verb} {} package(s)...", ids.len()));
+        self.status_message =
+            Some(self.ts("status.winget_upgrading", &[("n", &ids.len().to_string())]));
         self.is_busy = true;
         if let Some(handle) = self.app_handle.clone() {
             let services = Arc::clone(&self.services);
@@ -1854,8 +1952,18 @@ impl AppState {
                         }
                     }
                     s.status_message = Some(match last_err {
-                        Some(e) if fail > 0 => format!("{verb}: {ok} ok, {fail} failed ({e})"),
-                        _ => format!("{verb}: {ok} ok, {fail} failed"),
+                        Some(e) if fail > 0 => s.ts(
+                            "status.winget_upgraded_with_error",
+                            &[
+                                ("ok", &ok.to_string()),
+                                ("fail", &fail.to_string()),
+                                ("error", &e),
+                            ],
+                        ),
+                        _ => s.ts(
+                            "status.winget_upgraded",
+                            &[("ok", &ok.to_string()), ("fail", &fail.to_string())],
+                        ),
                     });
                 });
             });
@@ -1891,7 +1999,7 @@ impl AppState {
                     CommandResult::Updated
                 } else {
                     CommandResult::Error {
-                        message: format!("app not found: {key}"),
+                        message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                     }
                 }
             }
@@ -1903,7 +2011,7 @@ impl AppState {
                     CommandResult::Updated
                 } else {
                     CommandResult::Error {
-                        message: format!("app not found: {key}"),
+                        message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                     }
                 }
             }
@@ -1912,11 +2020,11 @@ impl AppState {
                     Some(a) => a,
                     None => {
                         return CommandResult::Error {
-                            message: format!("app not found: {key}"),
+                            message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                         };
                     }
                 };
-                self.status_message = Some(format!("{} {key}...", self.t("tracked.btn_check")));
+                self.status_message = Some(self.ts("status.checking", &[("app", key.as_str())]));
                 self.is_busy = true;
 
                 // Set checking progress for this app.
@@ -1959,11 +2067,19 @@ impl AppState {
                                     {
                                         *existing = result.app.clone();
                                     }
-                                    s.status_message = Some(format!("{key_out}: {status:?}"));
+                                    let status_text =
+                                        s.t(crate::components::ui::status_key(Some(status)));
+                                    s.status_message = Some(s.ts(
+                                        "status.check_result",
+                                        &[("app", &key_out), ("status", &status_text)],
+                                    ));
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(format!("check {key_out} failed: {e}"));
+                                    s.status_message = Some(s.ts(
+                                        "status.checking_failed",
+                                        &[("app", &key_out), ("error", &e)],
+                                    ));
                                 }
                             }
                         },
@@ -1973,10 +2089,9 @@ impl AppState {
             }
             HostCommand::CheckAllUpdates => {
                 let apps = self.tracked_apps.clone();
-                self.status_message = Some(format!(
-                    "{} ({} apps)...",
-                    self.t("updates.btn_quick_check"),
-                    apps.len()
+                self.status_message = Some(self.ts(
+                    "status.checking_all",
+                    &[("n", &apps.len().to_string())],
                 ));
                 self.is_busy = true;
                 if apps.is_empty() {
@@ -2040,14 +2155,20 @@ impl AppState {
                                         }
                                     }
                                     s.status_message = Some(if cancelled {
-                                        "cancelled".to_string()
+                                        s.t("status.cancelled")
                                     } else {
-                                        format!("checked: {updates} updates, {errors} errors")
+                                        s.ts(
+                                            "status.check_complete",
+                                            &[
+                                                ("updates", &updates.to_string()),
+                                                ("errors", &errors.to_string()),
+                                            ],
+                                        )
                                     });
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(format!("check all failed: {e}"));
+                                    s.status_message = Some(s.ts("status.check_all_failed", &[("error", &e)]));
                                 }
                             }
                         },
@@ -2058,7 +2179,7 @@ impl AppState {
             HostCommand::CancelCheck => {
                 self.services.cancel_requested.store(true, Ordering::SeqCst);
                 self.is_busy = false;
-                self.status_message = None;
+                self.status_message = Some(self.t("status.cancelled"));
                 CommandResult::Ok
             }
             HostCommand::UpdateApp { key } => {
@@ -2066,15 +2187,16 @@ impl AppState {
                     Some(a) => a,
                     None => {
                         return CommandResult::Error {
-                            message: format!("app not found: {key}"),
+                            message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                         };
                     }
                 };
-                self.start_apply(app, "updating")
+                self.start_apply(app, ApplyVerb::Update)
             }
             HostCommand::UpdateAll => {
                 let apps = self.tracked_apps.clone();
-                self.status_message = Some(format!("{} ({} apps)...", "updating all", apps.len()));
+                self.status_message =
+                    Some(self.ts("status.updating_all", &[("n", &apps.len().to_string())]));
                 self.is_busy = true;
                 if apps.is_empty() {
                     self.is_busy = false;
@@ -2140,7 +2262,7 @@ impl AppState {
                                                     to_version: version,
                                                     timestamp: appwatch_core::models::now_utc(),
                                                     success: true,
-                                                    detail: Some(format!("{apply_result:?}")),
+                                                    detail: Some(apply_result_detail(&apply_result)),
                                                     release_notes: notes,
                                                 });
                                             }
@@ -2165,25 +2287,26 @@ impl AppState {
                                     let cancelled =
                                         s.services.cancel_requested.load(Ordering::SeqCst);
                                     s.status_message = Some(if cancelled {
-                                        format!("stopped: {ok} updated, {fail} failed")
+                                        s.ts(
+                                            "status.stopped",
+                                            &[("ok", &ok.to_string()), ("fail", &fail.to_string())],
+                                        )
                                     } else {
-                                        format!("updated: {ok}, failed: {fail}")
+                                        s.ts(
+                                            "status.updated",
+                                            &[("ok", &ok.to_string()), ("fail", &fail.to_string())],
+                                        )
                                     });
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(format!("update all failed: {e}"));
+                                    s.status_message =
+                                        Some(s.ts("status.update_all_failed", &[("error", &e)]));
                                 }
                             }
                         },
                     );
                 }
-                CommandResult::Ok
-            }
-            HostCommand::StopUpdateAll => {
-                self.services.cancel_requested.store(true, Ordering::SeqCst);
-                self.is_busy = false;
-                self.status_message = Some("stopped".to_string());
                 CommandResult::Ok
             }
             HostCommand::RollbackApp { key, version } => {
@@ -2192,7 +2315,7 @@ impl AppState {
                     Some(a) => a,
                     None => {
                         return CommandResult::Error {
-                            message: format!("app not found: {key}"),
+                            message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                         };
                     }
                 };
@@ -2204,7 +2327,10 @@ impl AppState {
                 let store = VersionStore::new(self.paths.versions_root.clone());
                 let app_name = app.name.clone();
                 let version_out = version.clone();
-                self.status_message = Some(format!("rolling back {key} to {version}"));
+                self.status_message = Some(self.ts(
+                    "status.rolling_back",
+                    &[("app", key.as_str()), ("version", version.as_str())],
+                ));
                 if let Some(handle) = self.app_handle.clone() {
                     let app_key = key.clone();
                     spawn_async(
@@ -2225,8 +2351,10 @@ impl AppState {
                                 {
                                     a.current_version = Some(version.clone());
                                 }
-                                s.status_message =
-                                    Some(format!("rolled back {app_key} to {version}"));
+                                s.status_message = Some(s.ts(
+                                    "status.rolled_back",
+                                    &[("app", app_key.as_str()), ("version", version.as_str())],
+                                ));
                                 s.add_update_history(UpdateHistoryEntry {
                                     app_name: app_key.clone(),
                                     from_version: String::new(),
@@ -2239,41 +2367,13 @@ impl AppState {
                                 let _ = s.save_config();
                             }
                             Err(e) => {
-                                s.status_message = Some(format!("rollback failed: {e}"));
+                                s.status_message =
+                                    Some(s.ts("status.rollback_failed", &[("error", &e)]));
                             }
                         },
                     );
                 }
                 CommandResult::Ok
-            }
-            HostCommand::SkipVersion { key } => {
-                if let Some(app) = self
-                    .tracked_apps
-                    .iter_mut()
-                    .find(|a| a.name.eq_ignore_ascii_case(&key))
-                {
-                    app.skipped_version =
-                        app.current_version.clone().or(app.pinned_version.clone());
-                    CommandResult::Updated
-                } else {
-                    CommandResult::Error {
-                        message: format!("app not found: {key}"),
-                    }
-                }
-            }
-            HostCommand::PinCurrent { key } => {
-                if let Some(app) = self
-                    .tracked_apps
-                    .iter_mut()
-                    .find(|a| a.name.eq_ignore_ascii_case(&key))
-                {
-                    app.pinned_version = app.current_version.clone();
-                    CommandResult::Updated
-                } else {
-                    CommandResult::Error {
-                        message: format!("app not found: {key}"),
-                    }
-                }
             }
             HostCommand::TogglePinVersion { key } => {
                 if let Some(app) = self
@@ -2289,7 +2389,7 @@ impl AppState {
                     CommandResult::Updated
                 } else {
                     CommandResult::Error {
-                        message: format!("app not found: {key}"),
+                        message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                     }
                 }
             }
@@ -2307,7 +2407,7 @@ impl AppState {
                     CommandResult::Updated
                 } else {
                     CommandResult::Error {
-                        message: format!("app not found: {key}"),
+                        message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                     }
                 }
             }
@@ -2322,7 +2422,7 @@ impl AppState {
                     CommandResult::Updated
                 } else {
                     CommandResult::Error {
-                        message: format!("app not found: {key}"),
+                        message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                     }
                 }
             }
@@ -2331,22 +2431,23 @@ impl AppState {
                     Some(a) => a,
                     None => {
                         return CommandResult::Error {
-                            message: format!("app not found: {key}"),
+                            message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                         };
                     }
                 };
-                self.start_apply(app, "installing")
+                self.start_apply(app, ApplyVerb::Install)
             }
             HostCommand::UninstallApp { key } => {
                 let app = match self.find_tracked_app(&key) {
                     Some(a) => a,
                     None => {
                         return CommandResult::Error {
-                            message: format!("app not found: {key}"),
+                            message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                         };
                     }
                 };
-                self.status_message = Some(format!("uninstalling {key}..."));
+                self.status_message =
+                    Some(self.ts("status.uninstalling", &[("app", key.as_str())]));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let services = Arc::clone(&self.services);
@@ -2369,15 +2470,18 @@ impl AppState {
                                         to_version: String::new(),
                                         timestamp: appwatch_core::models::now_utc(),
                                         success: true,
-                                        detail: Some(format!("{result:?}")),
+                                        detail: Some(apply_result_detail(&result)),
                                         release_notes: None,
                                     });
-                                    s.status_message = Some(format!("uninstalled {key_out}"));
+                                    s.status_message =
+                                        Some(s.ts("status.uninstalled", &[("app", &key_out)]));
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message =
-                                        Some(format!("uninstall {key_out} failed: {e}"));
+                                    s.status_message = Some(s.ts(
+                                        "status.uninstall_failed",
+                                        &[("app", &key_out), ("error", &e)],
+                                    ));
                                 }
                             }
                         },
@@ -2388,7 +2492,7 @@ impl AppState {
             HostCommand::LaunchApp { key } => {
                 let Some(app) = self.find_tracked_app(&key) else {
                     return CommandResult::Error {
-                        message: format!("app not found: {key}"),
+                        message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                     };
                 };
                 let install_dir = app
@@ -2415,19 +2519,26 @@ impl AppState {
                     false
                 };
                 if launched {
-                    self.status_message = Some(format!("launched {key}"));
+                    self.status_message =
+                        Some(self.ts("status.launched", &[("app", key.as_str())]));
                     CommandResult::Ok
                 } else {
-                    self.status_message = Some(format!("failed to launch {key}: {exe_str}"));
+                    self.status_message = Some(self.ts(
+                        "status.launch_failed",
+                        &[("app", key.as_str()), ("path", &exe_str)],
+                    ));
                     CommandResult::Error {
-                        message: format!("failed to launch {key}"),
+                        message: self.ts(
+                            "status.launch_failed",
+                            &[("app", key.as_str()), ("path", &exe_str)],
+                        ),
                     }
                 }
             }
             HostCommand::CreateDesktopShortcut { key } => {
                 let Some(app) = self.find_tracked_app(&key) else {
                     return CommandResult::Error {
-                        message: format!("app not found: {key}"),
+                        message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                     };
                 };
                 let install_dir = app
@@ -2463,16 +2574,16 @@ impl AppState {
                     false
                 };
                 self.status_message = Some(if ok {
-                    format!("desktop shortcut created for {key}")
+                    self.ts("status.shortcut_desktop_created", &[("app", key.as_str())])
                 } else {
-                    format!("desktop shortcut failed for {key}")
+                    self.ts("status.shortcut_desktop_failed", &[("app", key.as_str())])
                 });
                 CommandResult::Ok
             }
             HostCommand::CreateStartMenuShortcut { key } => {
                 let Some(app) = self.find_tracked_app(&key) else {
                     return CommandResult::Error {
-                        message: format!("app not found: {key}"),
+                        message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                     };
                 };
                 let install_dir = app
@@ -2508,14 +2619,14 @@ impl AppState {
                     false
                 };
                 self.status_message = Some(if ok {
-                    format!("start menu shortcut created for {key}")
+                    self.ts("status.shortcut_start_created", &[("app", key.as_str())])
                 } else {
-                    format!("start menu shortcut failed for {key}")
+                    self.ts("status.shortcut_start_failed", &[("app", key.as_str())])
                 });
                 CommandResult::Ok
             }
             HostCommand::ScanSystem => {
-                self.status_message = Some("scanning system for installed apps...".to_string());
+                self.status_message = Some(self.t("status.scanning"));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let _ = std::thread::Builder::new()
@@ -2552,12 +2663,14 @@ impl AppState {
                                     }
                                 }
                                 s.status_message =
-                                    Some(format!("system scan: {n} installed apps found"));
+                                    Some(s.ts("status.scan_complete", &[("n", &n.to_string())]));
                                 let _ = s.save_config();
                             });
                         })
                         .map_err(|e| {
-                            self.status_message = Some(format!("failed to start system scan: {e}"));
+                            self.status_message = Some(
+                                self.ts("status.scan_failed", &[("error", &e.to_string())]),
+                            );
                         });
                 }
                 CommandResult::Ok
@@ -2571,7 +2684,7 @@ impl AppState {
                         "JSON files|*.json;*.jsonc|All files|*.*",
                     );
                     let Some(path) = picked else {
-                        self.status_message = Some("batch import cancelled".to_string());
+                        self.status_message = Some(self.t("status.batch_cancelled"));
                         return CommandResult::Ok;
                     };
                     match std::fs::read_to_string(&path)
@@ -2593,13 +2706,16 @@ impl AppState {
                                     self.tracked_apps.push(app);
                                 }
                             }
-                            self.status_message =
-                                Some(format!("batch imported {n} apps from {path}"));
+                            self.status_message = Some(self.ts(
+                                "status.batch_imported",
+                                &[("n", &n.to_string()), ("path", path.as_str())],
+                            ));
                             let _ = self.save_config();
                             CommandResult::Updated
                         }
                         Err(e) => {
-                            self.status_message = Some(format!("batch import failed: {e}"));
+                            self.status_message =
+                                Some(self.ts("status.batch_failed", &[("error", &e)]));
                             CommandResult::Error {
                                 message: format!("batch import failed: {e}"),
                             }
@@ -2608,12 +2724,13 @@ impl AppState {
                 }
                 #[cfg(not(windows))]
                 {
-                    self.status_message = Some("batch import: file dialog unavailable".to_string());
+                    self.status_message = Some(self.t("status.batch_unavailable"));
                     CommandResult::Ok
                 }
             }
             HostCommand::ImportFromStars { username } => {
-                self.status_message = Some(format!("importing GitHub stars for {username}..."));
+                self.status_message =
+                    Some(self.ts("status.stars_importing", &[("username", username.as_str())]));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let token = self.github_token_encrypted.clone();
@@ -2667,14 +2784,20 @@ impl AppState {
                                         s.tracked_apps.push(app);
                                         imported += 1;
                                     }
-                                    s.status_message = Some(format!(
-                                        "imported {imported} apps from GitHub stars for {username}"
+                                    s.status_message = Some(s.ts(
+                                        "status.stars_imported",
+                                        &[
+                                            ("n", &imported.to_string()),
+                                            ("username", &username),
+                                        ],
                                     ));
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message =
-                                        Some(format!("import from stars failed: {e}"));
+                                    s.status_message = Some(s.ts(
+                                        "status.stars_failed",
+                                        &[("error", &e)],
+                                    ));
                                 }
                             }
                         },
@@ -2684,8 +2807,9 @@ impl AppState {
             }
             HostCommand::AppDetails { key } => {
                 self.selected_app = Some(key.clone());
-                self.active_tab = 8;
-                self.status_message = Some(format!("details for {key}"));
+                self.active_tab = Tab::AppDetails;
+                self.status_message =
+                    Some(self.ts("status.details_for", &[("app", key.as_str())]));
                 CommandResult::Updated
             }
             HostCommand::SetViewModeCards => {
@@ -2698,13 +2822,6 @@ impl AppState {
             }
             HostCommand::SetFilterAll => {
                 self.tracked_filter = TrackedFilter::All;
-                CommandResult::Updated
-            }
-            HostCommand::ResetFilters => {
-                self.tracked_filter = TrackedFilter::All;
-                self.tracked_sort = SortMode::Name;
-                self.search_query.clear();
-                self.tracked_search = TextEdit::default();
                 CommandResult::Updated
             }
             HostCommand::SetFilterUpdates => {
@@ -2721,11 +2838,6 @@ impl AppState {
             }
             HostCommand::SetFilterDisabled => {
                 self.tracked_filter = TrackedFilter::Disabled;
-                CommandResult::Updated
-            }
-            HostCommand::SearchApps { query } => {
-                self.search_query = query.clone();
-                self.tracked_search = TextEdit::new(query);
                 CommandResult::Updated
             }
             HostCommand::SortByName => {
@@ -2746,38 +2858,6 @@ impl AppState {
             }
 
             // Winget
-            HostCommand::WingetSearch { query } => {
-                self.status_message = Some(format!("winget search: {query}..."));
-                if let Some(handle) = self.app_handle.clone() {
-                    let services = Arc::clone(&self.services);
-                    let _ = rune::task::spawn("appwatch winget search", move || {
-                        let outcome = {
-                            let svc = services.winget_service.lock().unwrap();
-                            svc.search_async(&query).map_err(|e| e.to_string())
-                        };
-                        handle.update(move |s, _| match outcome {
-                            Ok(pkgs) => {
-                                let n = pkgs.len();
-                                s.winget_upgrades = pkgs
-                                    .into_iter()
-                                    .map(|p| WingetUpgrade {
-                                        name: p.name,
-                                        package_id: p.package_id,
-                                        current_version: p.current_version.unwrap_or_default(),
-                                        available_version: p.available_version.unwrap_or_default(),
-                                        selected: false,
-                                    })
-                                    .collect();
-                                s.status_message = Some(format!("winget search: {n} results"));
-                            }
-                            Err(e) => {
-                                s.status_message = Some(format!("winget search failed: {e}"));
-                            }
-                        });
-                    });
-                }
-                CommandResult::Ok
-            }
             HostCommand::WingetScan => self.start_winget_scan(),
             HostCommand::WingetSelectAll => {
                 for u in &mut self.winget_upgrades {
@@ -2798,10 +2878,13 @@ impl AppState {
                     .filter(|u| u.selected)
                     .map(|u| (u.package_id.clone(), u.name.clone()))
                     .collect();
-                self.start_winget_upgrades(ids, "winget upgrade")
+                self.start_winget_upgrades(ids)
             }
             HostCommand::WingetInstall { package_id } => {
-                self.status_message = Some(format!("installing {package_id} via winget..."));
+                self.status_message = Some(self.ts(
+                    "status.winget_installing",
+                    &[("package", package_id.as_str())],
+                ));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let services = Arc::clone(&self.services);
@@ -2817,12 +2900,16 @@ impl AppState {
                             s.is_busy = false;
                             match outcome {
                                 Ok(()) => {
-                                    s.status_message =
-                                        Some(format!("installed {package_id} via winget"));
+                                    s.status_message = Some(s.ts(
+                                        "status.winget_installed",
+                                        &[("package", &package_id)],
+                                    ));
                                 }
                                 Err(e) => {
-                                    s.status_message =
-                                        Some(format!("winget install {package_id} failed: {e}"));
+                                    s.status_message = Some(s.ts(
+                                        "status.winget_install_failed",
+                                        &[("package", &package_id), ("error", &e)],
+                                    ));
                                 }
                             }
                         });
@@ -2833,20 +2920,29 @@ impl AppState {
             HostCommand::WingetUpgradeOne { package_id } => {
                 // No display name available on this command path — the
                 // --location retry is skipped for it (name is empty).
-                self.start_winget_upgrades(vec![(package_id, String::new())], "winget upgrade")
+                self.start_winget_upgrades(vec![(package_id, String::new())])
             }
 
             // Package tools
             HostCommand::PackageToolsInstall { tool, name } => {
                 self.status_message = Some(if name.is_empty() {
-                    format!("installing package manager {tool}...")
+                    self.ts("status.pkg_manager_installing", &[("tool", &tool)])
                 } else {
-                    format!("installing {name} via {tool}...")
+                    self.ts("status.pkg_installing", &[("name", &name), ("tool", &tool)])
                 });
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let tool_c = tool.clone();
                     let name_c = name.clone();
+                    // Pre-translate the worker's success messages (the worker
+                    // thread has no AppState); the language is frozen for this
+                    // single operation, which is fine here.
+                    let msg_manager_installed =
+                        self.t("status.pkg_installed_manager").replace("{tool}", &tool_c);
+                    let msg_package_installed =
+                        self.t("status.pkg_installed_package").replace("{name}", &name_c);
+                    let unknown_tool_msg =
+                        self.t("status.pkg_unknown_tool").replace("{tool}", &tool_c);
                     let _ = rune::task::spawn("appwatch package tool install", move || {
                         let result: Result<String, String> = if name_c.is_empty() {
                             // Install the package manager itself.
@@ -2856,7 +2952,7 @@ impl AppState {
                                     "Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))"
                                 }
                                 _ => {
-                                    let msg = format!("unknown package tool: {tool_c}");
+                                    let msg = unknown_tool_msg.clone();
                                     handle.update(move |s, _| {
                                         s.is_busy = false;
                                         s.status_message = Some(msg);
@@ -2876,7 +2972,7 @@ impl AppState {
                             .map_err(|e| e.to_string())
                             .and_then(|o| {
                                 if o.status.success() {
-                                    Ok(format!("{tool_c} installed"))
+                                    Ok(msg_manager_installed)
                                 } else {
                                     Err(String::from_utf8_lossy(&o.stderr).to_string())
                                 }
@@ -2914,7 +3010,7 @@ impl AppState {
                             }
                             c.output().map_err(|e| e.to_string()).and_then(|o| {
                                 if o.status.success() {
-                                    Ok(format!("{name_c} installed"))
+                                    Ok(msg_package_installed)
                                 } else {
                                     Err(String::from_utf8_lossy(&o.stderr).to_string())
                                 }
@@ -2924,18 +3020,19 @@ impl AppState {
                             s.is_busy = false;
                             s.status_message = Some(match result {
                                 Ok(msg) => msg,
-                                Err(e) => format!("package tool failed: {e}"),
+                                Err(e) => s.ts("status.pkg_failed", &[("error", &e)]),
                             });
                         });
                     });
                 } else if name.is_empty() {
                     self.is_busy = false;
-                    self.status_message = Some(format!("{tool} installer requires the UI"));
+                    self.status_message =
+                        Some(self.ts("status.pkg_requires_ui", &[("tool", &tool)]));
                 }
                 CommandResult::Ok
             }
             HostCommand::PackageToolsUpdateSelected => {
-                self.status_message = Some("updating all winget packages...".to_string());
+                self.status_message = Some(self.t("status.pkg_updating_all"));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let services = Arc::clone(&self.services);
@@ -2957,8 +3054,8 @@ impl AppState {
                         handle.update(move |s, _| {
                             s.is_busy = false;
                             s.status_message = Some(match outcome {
-                                Ok(n) => format!("updated {n} winget package(s)"),
-                                Err(e) => format!("package update failed: {e}"),
+                                Ok(n) => s.ts("status.pkg_updated", &[("n", &n.to_string())]),
+                                Err(e) => s.ts("status.pkg_update_failed", &[("error", &e)]),
                             });
                         });
                     });
@@ -2979,10 +3076,6 @@ impl AppState {
                 self.history_filter = HistoryFilter::Success;
                 CommandResult::Updated
             }
-            HostCommand::HistorySearch { query } => {
-                self.history_search = TextEdit::new(query);
-                CommandResult::Updated
-            }
             HostCommand::HistoryClear => {
                 self.update_history.clear();
                 if let Some(handle) = self.app_handle.clone() {
@@ -2996,8 +3089,8 @@ impl AppState {
                         },
                         |s, outcome| {
                             s.status_message = Some(match outcome {
-                                Ok(()) => "history cleared".to_string(),
-                                Err(e) => format!("history clear failed: {e}"),
+                                Ok(()) => s.t("status.history_cleared"),
+                                Err(e) => s.ts("status.history_clear_failed", &[("error", &e)]),
                             });
                         },
                     );
@@ -3062,7 +3155,7 @@ impl AppState {
                         }
                         Err(e) => {
                             return CommandResult::Error {
-                                message: format!("catalog entry not found: {e}"),
+                                message: self.ts("status.catalog_entry_not_found", &[("error", &e.to_string())]),
                             };
                         }
                     }
@@ -3078,14 +3171,14 @@ impl AppState {
                     self.tracked_apps.push(tracked.clone());
                 }
                 let _ = self.save_config();
-                self.start_apply(tracked, "installing")
+                self.start_apply(tracked, ApplyVerb::Install)
             }
             HostCommand::CatalogAddSource { name, url } => {
                 let name = name.trim().to_string();
                 let url = url.trim().to_string();
                 if name.is_empty() || url.is_empty() {
                     return CommandResult::Error {
-                        message: "source name and URL are required".to_string(),
+                        message: self.t("status.catalog_source_required"),
                     };
                 }
                 if self
@@ -3095,7 +3188,7 @@ impl AppState {
                     .any(|s| s.name.eq_ignore_ascii_case(&name))
                 {
                     return CommandResult::Error {
-                        message: format!("catalog source already exists: {name}"),
+                        message: self.ts("status.catalog_source_exists", &[("name", &name)]),
                     };
                 }
                 self.config
@@ -3111,7 +3204,10 @@ impl AppState {
                 }
                 self.new_source_name = TextEdit::default();
                 self.new_source_url = TextEdit::default();
-                self.status_message = Some(format!("added catalog source {name} ({url})"));
+                self.status_message = Some(self.ts(
+                    "status.catalog_source_added",
+                    &[("name", &name), ("url", &url)],
+                ));
                 let _ = self.save_config();
                 CommandResult::Updated
             }
@@ -3129,7 +3225,8 @@ impl AppState {
                         self.config.catalog_sources.retain(|s| s.name != name);
                         self.reload_catalog();
                         let _ = self.save_config();
-                        self.status_message = Some(format!("removed catalog source {name}"));
+                        self.status_message =
+                            Some(self.ts("status.catalog_source_removed", &[("name", &name)]));
                         CommandResult::Updated
                     }
                     Err(e) => CommandResult::Error {
@@ -3161,7 +3258,8 @@ impl AppState {
                             }
                         }
                         let _ = self.save_config();
-                        self.status_message = Some(format!("toggled catalog source {name}"));
+                        self.status_message =
+                            Some(self.ts("status.catalog_source_toggled", &[("name", &name)]));
                         CommandResult::Updated
                     }
                     Err(e) => CommandResult::Error {
@@ -3182,10 +3280,11 @@ impl AppState {
                     };
                 let Some(url) = remote else {
                     return CommandResult::Error {
-                        message: format!("catalog source not found: {name}"),
+                        message: self.ts("status.catalog_entry_not_found", &[("error", &name)]),
                     };
                 };
-                self.status_message = Some(format!("refreshing catalog source {name}..."));
+                self.status_message =
+                    Some(self.ts("status.catalog_refreshing", &[("name", &name)]));
                 if let Some(handle) = self.app_handle.clone() {
                     let name_c = name.clone();
                     let url_c = url.clone();
@@ -3197,13 +3296,18 @@ impl AppState {
                             handle.update(move |s, _| match outcome {
                                 Ok(entries) => s.add_remote_catalog_entries(&name_c, entries),
                                 Err(e) => {
-                                    s.status_message =
-                                        Some(format!("catalog refresh {name_c} failed: {e}"));
+                                    s.status_message = Some(s.ts(
+                                        "status.catalog_refresh_failed",
+                                        &[("name", &name_c), ("error", &e)],
+                                    ));
                                 }
                             });
                         });
                     if let Err(e) = spawned {
-                        self.status_message = Some(format!("failed to start catalog refresh: {e}"));
+                        self.status_message = Some(self.ts(
+                            "status.catalog_refresh_start_failed",
+                            &[("error", &e.to_string())],
+                        ));
                     }
                 } else {
                     let mut svc = self.services.catalog_service.lock().unwrap();
@@ -3211,8 +3315,10 @@ impl AppState {
                     let count = svc.list(None).len();
                     drop(svc);
                     self.reload_catalog();
-                    self.status_message =
-                        Some(format!("refreshed catalog source {name}: {count} entries"));
+                    self.status_message = Some(self.ts(
+                        "status.catalog_refreshed",
+                        &[("name", &name), ("count", &count.to_string())],
+                    ));
                 }
                 CommandResult::Ok
             }
@@ -3222,20 +3328,12 @@ impl AppState {
                     svc.clear_source_entries("user")
                 };
                 self.reload_catalog();
-                self.status_message = Some(format!("cleared user catalog entries ({removed})"));
+                self.status_message = Some(self.ts(
+                    "status.catalog_user_cleared",
+                    &[("removed", &removed.to_string())],
+                ));
                 CommandResult::Updated
             }
-            HostCommand::CatalogImportFromStars => {
-                let username = self.stars_username.text.trim().to_string();
-                if username.is_empty() {
-                    self.status_message =
-                        Some("enter a GitHub username to import stars".to_string());
-                } else {
-                    return self.dispatch(HostCommand::ImportFromStars { username });
-                }
-                CommandResult::Ok
-            }
-
             // Settings
             HostCommand::SettingsLoad => CommandResult::Ok,
             HostCommand::SettingsSave {
@@ -3284,7 +3382,10 @@ impl AppState {
                         Ok(enc) => self.github_token_encrypted = Some(enc),
                         Err(e) => {
                             return CommandResult::Error {
-                                message: format!("failed to encrypt PAT: {e}"),
+                                message: self.ts(
+                                    "status.pat_encrypt_failed",
+                                    &[("error", &e.to_string())],
+                                ),
                             };
                         }
                     }
@@ -3308,7 +3409,7 @@ impl AppState {
                         let svc = autostart.lock().unwrap();
                         if !svc.set_enabled(v) {
                             return CommandResult::Error {
-                                message: "failed to update autostart registry entry".to_string(),
+                                message: self.t("status.autostart_failed"),
                             };
                         }
                         self.autostart_enabled = svc.is_enabled();
@@ -3338,7 +3439,7 @@ impl AppState {
                 let token = self.pat_input.text.trim().to_string();
                 if token.is_empty() {
                     return CommandResult::Error {
-                        message: "GitHub PAT is empty".to_string(),
+                        message: self.t("status.pat_empty"),
                     };
                 }
                 match appwatch_core::models::AppConfig::encrypt_github_token(&token) {
@@ -3347,15 +3448,14 @@ impl AppState {
                         self.pat_input = TextEdit::default();
                         match self.save_config() {
                             Ok(()) => {
-                                self.status_message =
-                                    Some("GitHub PAT saved (encrypted)".to_string());
+                                self.status_message = Some(self.t("status.pat_saved"));
                                 CommandResult::Updated
                             }
                             Err(e) => CommandResult::Error { message: e },
                         }
                     }
                     Err(e) => CommandResult::Error {
-                        message: format!("failed to encrypt PAT: {e}"),
+                        message: self.ts("status.pat_encrypt_failed", &[("error", &e.to_string())]),
                     },
                 }
             }
@@ -3364,7 +3464,7 @@ impl AppState {
                 self.pat_input = TextEdit::default();
                 match self.save_config() {
                     Ok(()) => {
-                        self.status_message = Some("GitHub PAT cleared".to_string());
+                        self.status_message = Some(self.t("status.pat_cleared"));
                         CommandResult::Updated
                     }
                     Err(e) => CommandResult::Error { message: e },
@@ -3379,12 +3479,13 @@ impl AppState {
                 match picked {
                     Some(dir) => {
                         self.config.install_root = Some(dir.clone());
-                        self.status_message = Some(format!("install folder: {dir}"));
+                        self.status_message =
+                            Some(self.ts("status.install_folder_set", &[("dir", &dir)]));
                         let _ = self.save_config();
                         CommandResult::Updated
                     }
                     None => {
-                        self.status_message = Some("folder selection cancelled".to_string());
+                        self.status_message = Some(self.t("status.folder_cancelled"));
                         CommandResult::Ok
                     }
                 }
@@ -3404,7 +3505,13 @@ impl AppState {
                         std::fs::write(&path, json).map_err(|e| e.to_string())
                     }) {
                     Ok(()) => {
-                        self.status_message = Some(format!("exported to {}", path.display()));
+                        self.status_message = Some(self.ts(
+                            "status.export_complete",
+                            &[
+                                ("n", &self.tracked_apps.len().to_string()),
+                                ("path", &path.display().to_string()),
+                            ],
+                        ));
                         CommandResult::Ok
                     }
                     Err(e) => CommandResult::Error { message: e },
@@ -3430,12 +3537,13 @@ impl AppState {
                                 self.tracked_apps.push(app);
                             }
                         }
-                        self.status_message = Some(format!("imported {n} apps"));
+                        self.status_message =
+                            Some(self.ts("status.import_complete", &[("n", &n.to_string())]));
                         let _ = self.save_config();
                         CommandResult::Updated
                     }
                     Err(e) => CommandResult::Error {
-                        message: format!("import failed: {e}"),
+                        message: self.ts("status.import_failed", &[("error", &e)]),
                     },
                 }
             }
@@ -3450,7 +3558,10 @@ impl AppState {
                     .and_then(|json| std::fs::write(&backup, json).map_err(|e| e.to_string()))
                 {
                     Ok(()) => {
-                        self.status_message = Some(format!("backup saved to {}", backup.display()));
+                        self.status_message = Some(self.ts(
+                            "status.backup_saved",
+                            &[("path", &backup.display().to_string())],
+                        ));
                         CommandResult::Ok
                     }
                     Err(e) => CommandResult::Error { message: e },
@@ -3477,17 +3588,17 @@ impl AppState {
                             self.theme = config.theme;
                             self.auto_check_enabled = config.auto_check_enabled;
                             self.auto_apply_updates = config.auto_apply_updates;
-                            self.status_message = Some("backup restored".to_string());
+                            self.status_message = Some(self.t("status.backup_restored"));
                             let _ = self.save_config();
                             CommandResult::Updated
                         } else {
                             CommandResult::Error {
-                                message: "backup has no valid config".to_string(),
+                                message: self.t("status.backup_invalid"),
                             }
                         }
                     }
                     Err(e) => CommandResult::Error {
-                        message: format!("restore failed: {e}"),
+                        message: self.ts("status.restore_failed", &[("error", &e)]),
                     },
                 }
             }
@@ -3503,18 +3614,27 @@ impl AppState {
                         )
                     })
                     .collect();
-                self.status_message = Some(list.join("\n"));
+                let copied = copy_to_clipboard(&list.join("\n"));
+                self.status_message = Some(if copied {
+                    self.t("status.apps_list_copied")
+                } else {
+                    self.t("status.copy_failed")
+                });
                 CommandResult::Ok
             }
             HostCommand::SettingsCleanTempFiles => {
                 let staging = self.paths.data_root.join("staging");
                 let removed = remove_dir_contents(&staging);
-                self.status_message = Some(format!("cleaned {removed} temp entries"));
+                self.status_message =
+                    Some(self.ts("status.temp_cleaned", &[("removed", &removed.to_string())]));
                 CommandResult::Ok
             }
             HostCommand::SettingsClearVersionCache => {
                 let removed = remove_dir_contents(&self.paths.versions_root);
-                self.status_message = Some(format!("cleared {removed} cached versions"));
+                self.status_message = Some(self.ts(
+                    "status.version_cache_cleared",
+                    &[("removed", &removed.to_string())],
+                ));
                 CommandResult::Ok
             }
             HostCommand::SettingsRefreshIconsNow => {
@@ -3522,18 +3642,18 @@ impl AppState {
                 if let Some(icons) = &self.services.icons {
                     icons.lock().unwrap().clear_cache();
                 }
-                self.status_message = Some("icon cache refreshed".to_string());
+                self.status_message = Some(self.t("status.icons_refreshed"));
                 CommandResult::Ok
             }
             HostCommand::SettingsTestNotification => {
                 let title = self.t("notification.title");
                 if post_toast(&title, "Test notification") {
-                    self.status_message = Some("test notification sent".to_string());
+                    self.status_message = Some(self.t("status.test_notification_sent"));
                     CommandResult::Ok
                 } else {
-                    self.status_message = Some("notification unavailable".to_string());
+                    self.status_message = Some(self.t("status.notifications_unavailable"));
                     CommandResult::Error {
-                        message: "notifications unavailable".to_string(),
+                        message: self.t("status.notifications_unavailable"),
                     }
                 }
             }
@@ -3548,14 +3668,14 @@ impl AppState {
                 #[cfg(not(windows))]
                 let played = false;
                 self.status_message = Some(if played {
-                    "test sound played".to_string()
+                    self.t("status.test_sound_played")
                 } else {
-                    "sound unavailable".to_string()
+                    self.t("status.sound_unavailable")
                 });
                 CommandResult::Ok
             }
             HostCommand::SettingsSelfUpdateCheck => {
-                self.status_message = Some("checking for self-update...".to_string());
+                self.status_message = Some(self.t("status.self_update_checking"));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let current = env!("CARGO_PKG_VERSION").to_string();
@@ -3574,18 +3694,32 @@ impl AppState {
                         },
                         |s, outcome| {
                             s.is_busy = false;
-                            s.status_message = Some(match outcome {
-                                Ok(Some(v)) => format!("self-update available: {v}"),
-                                Ok(None) => "AppWatch is up to date".to_string(),
-                                Err(e) => format!("self-update check failed: {e}"),
-                            });
+                            match outcome {
+                                Ok(Some(v)) => {
+                                    s.self_update_available = Some(v.clone());
+                                    s.status_message = Some(s.ts(
+                                        "status.self_update_available",
+                                        &[("version", &v)],
+                                    ));
+                                }
+                                Ok(None) => {
+                                    s.self_update_available = None;
+                                    s.status_message = Some(s.t("status.self_update_uptodate"));
+                                }
+                                Err(e) => {
+                                    s.status_message = Some(s.ts(
+                                        "status.self_update_check_failed",
+                                        &[("error", &e)],
+                                    ));
+                                }
+                            }
                         },
                     );
                 }
                 CommandResult::Ok
             }
             HostCommand::SettingsSelfUpdateApply => {
-                self.status_message = Some("applying self-update...".to_string());
+                self.status_message = Some(self.t("status.self_update_applying"));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let current = env!("CARGO_PKG_VERSION").to_string();
@@ -3619,12 +3753,18 @@ impl AppState {
                         },
                         |s, outcome| {
                             s.is_busy = false;
-                            s.status_message = Some(match outcome {
-                                Ok(result) => {
-                                    format!("self-update applied: {result:?}")
+                            match outcome {
+                                Ok(_) => {
+                                    s.self_update_available = None;
+                                    s.status_message = Some(s.t("status.self_update_applied"));
                                 }
-                                Err(e) => format!("self-update apply failed: {e}"),
-                            });
+                                Err(e) => {
+                                    s.status_message = Some(s.ts(
+                                        "status.self_update_apply_failed",
+                                        &[("error", &e)],
+                                    ));
+                                }
+                            }
                         },
                     );
                 }
@@ -3637,27 +3777,33 @@ impl AppState {
                     .spawn()
                     .is_ok();
                 self.status_message = Some(if opened {
-                    format!("opened {dir}")
+                    self.ts("status.folder_opened", &[("dir", &dir)])
                 } else {
-                    format!("data folder: {dir}")
+                    self.ts("status.data_folder", &[("dir", &dir)])
                 });
                 CommandResult::Ok
             }
             HostCommand::SettingsCopySystemInfo => {
-                self.status_message = Some(format!(
+                let info = format!(
                     "AppWatch {} / {} / {}",
                     env!("CARGO_PKG_VERSION"),
                     std::env::consts::OS,
                     std::env::consts::ARCH
-                ));
+                );
+                let copied = copy_to_clipboard(&info);
+                self.status_message = Some(if copied {
+                    self.t("status.system_info_copied")
+                } else {
+                    self.t("status.copy_failed")
+                });
                 CommandResult::Ok
             }
 
             // Onboarding
             HostCommand::OnboardingComplete | HostCommand::OnboardingSkip => {
                 self.show_onboarding = false;
-                if self.active_tab == 9 {
-                    self.active_tab = 0;
+                if self.active_tab == Tab::Onboarding {
+                    self.active_tab = Tab::Apps;
                 }
                 match self.save_config() {
                     Ok(()) => CommandResult::Updated,
@@ -3687,31 +3833,6 @@ impl AppState {
                     Err(e) => CommandResult::Error { message: e },
                 }
             }
-            HostCommand::GetUpdateProgress { key } => {
-                let progress = self.update_progress.lock().unwrap();
-                match progress.get(&key) {
-                    Some(p) => CommandResult::Data {
-                        value: format!("{}:{}:{:.2}", p.key, p.stage as u32, p.fraction),
-                    },
-                    None => CommandResult::Error {
-                        message: format!("no progress for {key}"),
-                    },
-                }
-            }
-            HostCommand::SetWingetPackage { key, package_id } => {
-                if let Some(app) = self
-                    .tracked_apps
-                    .iter_mut()
-                    .find(|a| a.name.eq_ignore_ascii_case(&key))
-                {
-                    app.winget_package_id = Some(package_id);
-                    CommandResult::Updated
-                } else {
-                    CommandResult::Error {
-                        message: format!("app not found: {key}"),
-                    }
-                }
-            }
             HostCommand::CatalogAddToCatalog {
                 name,
                 repo_owner,
@@ -3737,8 +3858,10 @@ impl AppState {
                 });
                 drop(svc);
                 self.reload_catalog();
-                self.status_message =
-                    Some(format!("added catalog entry {name} from source {source}"));
+                self.status_message = Some(self.ts(
+                    "status.catalog_entry_added",
+                    &[("name", &name), ("source", &source)],
+                ));
                 CommandResult::Updated
             }
             HostCommand::CatalogRemoveFromCatalog { entry_id } => {
@@ -3749,17 +3872,16 @@ impl AppState {
                 match result {
                     Ok(()) => {
                         self.reload_catalog();
-                        self.status_message = Some(format!("removed catalog entry {entry_id}"));
+                        self.status_message = Some(self.ts(
+                            "status.catalog_entry_removed",
+                            &[("id", &entry_id)],
+                        ));
                         CommandResult::Updated
                     }
                     Err(_) => CommandResult::Error {
-                        message: format!("catalog entry not found: {entry_id}"),
+                        message: self.ts("status.catalog_entry_not_found", &[("error", &entry_id)]),
                     },
                 }
-            }
-            HostCommand::UninstallExternal { registry_key } => {
-                self.status_message = Some(format!("uninstalling external app at {registry_key}"));
-                CommandResult::Ok
             }
             HostCommand::RefreshIcon { key } => {
                 if self
@@ -3769,11 +3891,12 @@ impl AppState {
                 {
                     let lower = key.to_lowercase();
                     self.refresh_icons_for(|name| name.to_lowercase() == lower);
-                    self.status_message = Some(format!("refreshed icon for {key}"));
+                    self.status_message =
+                        Some(self.ts("status.icon_refreshed", &[("app", key.as_str())]));
                     CommandResult::Ok
                 } else {
                     CommandResult::Error {
-                        message: format!("app not found: {key}"),
+                        message: self.ts("status.app_not_found", &[("app", key.as_str())]),
                     }
                 }
             }
@@ -3789,7 +3912,7 @@ impl AppState {
                         tray::create_tray(handle, Arc::clone(&self.tray_slot), shared);
                     }
                 }
-                self.status_message = Some("tray icon shown".to_string());
+                self.status_message = Some(self.t("status.tray_shown"));
                 CommandResult::Ok
             }
             HostCommand::TrayHide => {
@@ -3802,23 +3925,15 @@ impl AppState {
                     let previous = self.tray_slot.lock().ok().and_then(|mut g| g.take());
                     drop(previous);
                 }
-                self.status_message = Some("tray icon hidden".to_string());
+                self.status_message = Some(self.t("status.tray_hidden"));
                 CommandResult::Ok
             }
             HostCommand::NotificationShow { title, body } => {
                 post_toast(&title, &body);
-                self.status_message = Some(format!("notification: {title} — {body}"));
-                CommandResult::Ok
-            }
-            HostCommand::NotificationSummary { count } => {
-                // C# ToastService.ShowSummary parity: localized summary title
-                // + body (was hardcoded English).
-                let title = self.t("notification.summary_title");
-                let body = self
-                    .t("notification.summary_body")
-                    .replace("{count}", &count.to_string());
-                post_toast(&title, &body);
-                self.status_message = Some(format!("{count} update(s) available"));
+                self.status_message = Some(self.ts(
+                    "status.notification_posted",
+                    &[("title", &title), ("body", &body)],
+                ));
                 CommandResult::Ok
             }
         };
@@ -3978,14 +4093,12 @@ impl AppState {
             HostCommand::AddTrackedApp { .. }
                 | HostCommand::EditTrackedApp { .. }
                 | HostCommand::RemoveTrackedApp { .. }
-                | HostCommand::SkipVersion { .. }
-                | HostCommand::PinCurrent { .. }
+                | HostCommand::TogglePinVersion { .. }
+                | HostCommand::ToggleSkipVersion { .. }
                 | HostCommand::ResetRules { .. }
                 | HostCommand::SetViewModeCards
                 | HostCommand::SetViewModeCompact
                 | HostCommand::SetFilterAll
-                | HostCommand::ResetFilters
-                | HostCommand::SearchApps { .. }
                 | HostCommand::SortByName
                 | HostCommand::SortByCategory
                 | HostCommand::SortBySource
@@ -3999,15 +4112,12 @@ impl AppState {
                 | HostCommand::OnboardingSkip
                 | HostCommand::SetLanguage { .. }
                 | HostCommand::SetTheme { .. }
-                | HostCommand::SetWingetPackage { .. }
                 | HostCommand::CatalogAddToCatalog { .. }
                 | HostCommand::CatalogRemoveFromCatalog { .. }
-                | HostCommand::UninstallExternal { .. }
                 | HostCommand::RefreshIcon { .. }
                 | HostCommand::TrayShow
                 | HostCommand::TrayHide
                 | HostCommand::NotificationShow { .. }
-                | HostCommand::NotificationSummary { .. }
         )
     }
 }
@@ -4032,6 +4142,9 @@ mod tests {
     #[test]
     fn auto_apply_fires_with_full_consent() {
         let mut s = AppState::new();
+        // Status messages are localized (default config language is Russian);
+        // pin English so the assertion below is stable.
+        s.localization.set_language(Language::English);
         // The global flag lives on the live UI field (effective_config reads
         // it from there, not from s.config).
         s.auto_apply_updates = true;
@@ -4041,7 +4154,10 @@ mod tests {
 
         assert!(s.is_busy, "apply should be in flight");
         let msg = s.status_message.unwrap_or_default();
-        assert!(msg.contains("auto-applying"), "status: {msg}");
+        assert!(
+            msg.contains("Auto-applying ConsentedApp"),
+            "status: {msg}"
+        );
         assert!(
             s.update_progress
                 .lock()

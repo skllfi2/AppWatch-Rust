@@ -183,9 +183,10 @@ fn t069_en_ru_key_parity() {
         en, ru,
         "en.json and ru.json must contain exactly the same key set"
     );
+    // The dictionary was purged of 249 unused keys (P2 audit pass); 464 remain.
     assert!(
-        en.len() >= 516,
-        "expected 516+ keys per language, en has {}",
+        en.len() >= 440,
+        "expected 440+ keys per language, en has {}",
         en.len()
     );
 }

@@ -63,11 +63,4 @@ fn notification_show_command() {
     assert!(s.status_message.is_some());
 }
 
-#[test]
-fn notification_summary_command() {
-    let mut s = AppState::new();
 
-    let r = s.dispatch(HostCommand::NotificationSummary { count: 3 });
-    assert!(matches!(r, appwatch_ui::CommandResult::Ok));
-    assert!(s.status_message.is_some());
-}

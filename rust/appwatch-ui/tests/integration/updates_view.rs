@@ -95,11 +95,13 @@ fn dispatch_update_all() {
 }
 
 #[test]
-fn dispatch_stop_update_all() {
+fn cancel_check_stops_update_all() {
     let mut s = empty_state();
     s.dispatch(HostCommand::UpdateAll);
-    let result = s.dispatch(HostCommand::StopUpdateAll);
+    // StopUpdateAll was unified into CancelCheck (one cancel command).
+    let result = s.dispatch(HostCommand::CancelCheck);
     assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+    assert!(!s.is_busy);
 }
 
 #[test]

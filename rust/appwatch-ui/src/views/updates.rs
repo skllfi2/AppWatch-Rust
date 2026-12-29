@@ -65,7 +65,9 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .variant(ButtonVariant::Danger)
                 .disabled(!s.is_busy)
                 .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::StopUpdateAll);
+                    // One cancel command for the whole app (was a duplicate
+                    // `StopUpdateAll` next to Tracked Apps' `CancelCheck`).
+                    s.dispatch(HostCommand::CancelCheck);
                 })
                 .build(&k),
         );
@@ -124,21 +126,13 @@ pub fn updates_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
 
     if updates.is_empty() {
-        container = container.child(
-            col()
-                .w_full()
-                .padding(24.0)
-                .gap(8.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(12.0)
-                .child(
-                    text(s.t("updates.empty"))
-                        .font(ui::CARD_TITLE)
-                        .color(t.text),
-                )
-                .child(text(s.t("updates.empty_hint")).color(t.text_secondary)),
-        );
+        container = container.child(ui::empty_state_rich(
+            &t,
+            &k,
+            &s.t("updates.empty"),
+            Some(&s.t("updates.empty_hint")),
+            None,
+        ));
     } else {
         for app in &updates {
             container = container.child(update_card(s, &t, &k, is_dark, app));
@@ -191,7 +185,7 @@ fn update_card(
                 .child(
                     text(s.t("tracked.latest_version").replace("{version}", &latest))
                         .font(ui::CAPTION)
-                        .color(rune::tok::accent(3, is_dark)),
+                        .color(k.c.text_accent),
                 )
                 .child(ui::badge(
                     k,

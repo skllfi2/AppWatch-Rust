@@ -7,7 +7,7 @@ use crate::{
     AppState, CatalogEntry, DialogKind, DialogState, HostCommand, category_from_key, category_key,
 };
 use appwatch_core::models::AppCategory;
-use rune::{Cx, El, col, row, text, text_input};
+use rune::{Cx, El, col, row, text};
 use rune_kit::{Button, ButtonVariant};
 
 /// Catalog view — browse and install applications from seed, user, and remote sources.
@@ -30,18 +30,14 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .items_center()
         .flex_wrap()
         .child(
-            text_input(&s.catalog_search, rune::tok::type_::BODY)
-                .key("catalog-search")
+            rune_kit::TextInput::new(&s.catalog_search)
                 .label(s.t("catalog.search_placeholder"))
-                .placeholder(s.t("catalog.search_placeholder"), t.text_secondary)
-                .color(t.text)
-                .fill(t.control_track)
-                .border(1.0, t.card_border)
-                .radius(8.0)
-                .px(10.0)
-                .h(36.0)
-                .grow(1.0)
-                .on_edit(|s: &mut AppState| &mut s.catalog_search),
+                .placeholder(s.t("catalog.search_placeholder"))
+                .width(None)
+                .on_edit(|s: &mut AppState| &mut s.catalog_search)
+                .build(&k)
+                .key("catalog-search")
+                .grow(1.0),
         )
         .child(
             Button::new(s.t("tracked.add"))
@@ -67,7 +63,8 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             Button::new(s.t("catalog.clear_user"))
                 .variant(ButtonVariant::Ghost)
                 .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::CatalogClearMy);
+                    // Destructive: confirm before removing user entries.
+                    dialogs::open_confirm_dialog(s, DialogKind::ConfirmClearCatalog, "");
                 })
                 .build(&k),
         )
@@ -101,38 +98,29 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     cats.sort_by_key(|a| ui::category_label(s, a.1));
 
-    let mut pills = row().w_full().gap(6.0).flex_wrap().items_center();
-    pills = pills.child(
-        Button::new(s.t("catalog.category_all"))
-            .variant(if s.catalog_category.is_none() {
-                ButtonVariant::Submit
-            } else {
-                ButtonVariant::Outline
-            })
-            .pressed(s.catalog_category.is_none())
-            .on_press(|s: &mut AppState| {
-                s.catalog_category = None;
-            })
-            .build(&k),
-    );
+    // Category filter — one standard segmented control (same pattern as the
+    // Tracked Apps filters), not a row of pressed-state buttons.
+    let mut pill_labels: Vec<String> = vec![s.t("catalog.category_all")];
     for (_key, cat) in &cats {
-        let active = s.catalog_category == Some(*cat);
-        let cat = *cat;
-        pills = pills.child(
-            Button::new(ui::category_label(s, cat))
-                .variant(if active {
-                    ButtonVariant::Submit
-                } else {
-                    ButtonVariant::Outline
-                })
-                .pressed(active)
-                .on_press(move |s: &mut AppState| {
-                    s.catalog_category = Some(cat);
-                })
-                .build(&k),
-        );
+        pill_labels.push(ui::category_label(s, *cat));
     }
-    container = container.child(pills);
+    let pill_labels: Vec<&str> = pill_labels.iter().map(String::as_str).collect();
+    let selected_idx = match s.catalog_category {
+        None => 0,
+        Some(cat) => cats.iter().position(|(_, c)| *c == cat).map_or(0, |p| p + 1),
+    };
+    let cats_for_pick = cats.clone();
+    let category_control = rune_kit::SegmentedControl::new(&pill_labels, Some(selected_idx))
+        .on_pick(move |s: &mut AppState, i, _| {
+            s.catalog_category = if i == 0 {
+                None
+            } else {
+                cats_for_pick.get(i - 1).map(|(_, c)| *c)
+            };
+        })
+        .fit()
+        .build(&k);
+    container = container.child(category_control);
 
     // Filter entries by category + search text using fuzzy search.
     let query = s.catalog_search.text.trim();
@@ -221,22 +209,12 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     // Entries.
     if entries.is_empty() {
-        container = container.child(
-            col()
-                .w_full()
-                .padding(24.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(12.0)
-                .child(
-                    text(if s.catalog_entries.is_empty() {
-                        s.t("catalog.empty_long")
-                    } else {
-                        s.t("catalog.empty")
-                    })
-                    .color(t.text_secondary),
-                ),
-        );
+        let msg = if s.catalog_entries.is_empty() {
+            s.t("catalog.empty_long")
+        } else {
+            s.t("catalog.empty")
+        };
+        container = container.child(ui::empty_state(&t, &k, &msg, None));
     }
     for entry in entries {
         container = container.child(catalog_entry(s, &t, &k, is_dark, entry));
@@ -334,42 +312,27 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
         row()
             .w_full()
             .gap(8.0)
+            // Kit TextField: the visible label is part of the component.
             .child(
                 col()
                     .grow(1.0)
-                    .gap(4.0)
-                    .child(ui::caption(t, s.t("catalog.source_name")))
                     .child(
-                        text_input(&s.new_source_name, rune::tok::type_::BODY)
-                            .key("new-source-name")
-                            .label(s.t("catalog.source_name"))
-                            .placeholder(s.t("catalog.source_name_placeholder"), t.text_secondary)
-                            .color(t.text)
-                            .fill(t.control_track)
-                            .border(1.0, t.card_border)
-                            .radius(8.0)
-                            .px(10.0)
-                            .h(36.0)
-                            .on_edit(|s: &mut AppState| &mut s.new_source_name),
+                        rune_kit::TextField::new(s.t("catalog.source_name"), &s.new_source_name)
+                            .placeholder(s.t("catalog.source_name_placeholder"))
+                            .on_edit(|s: &mut AppState| &mut s.new_source_name)
+                            .build(&k)
+                            .key("new-source-name"),
                     ),
             )
             .child(
                 col()
                     .grow(1.0)
-                    .gap(4.0)
-                    .child(ui::caption(t, s.t("catalog.source_url")))
                     .child(
-                        text_input(&s.new_source_url, rune::tok::type_::BODY)
-                            .key("new-source-url")
-                            .label(s.t("catalog.source_url"))
-                            .placeholder(s.t("catalog.source_url_placeholder"), t.text_secondary)
-                            .color(t.text)
-                            .fill(t.control_track)
-                            .border(1.0, t.card_border)
-                            .radius(8.0)
-                            .px(10.0)
-                            .h(36.0)
-                            .on_edit(|s: &mut AppState| &mut s.new_source_url),
+                        rune_kit::TextField::new(s.t("catalog.source_url"), &s.new_source_url)
+                            .placeholder(s.t("catalog.source_url_placeholder"))
+                            .on_edit(|s: &mut AppState| &mut s.new_source_url)
+                            .build(&k)
+                            .key("new-source-url"),
                     ),
             )
             .child(

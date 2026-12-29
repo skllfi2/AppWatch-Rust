@@ -15,35 +15,6 @@ fn tracked_app(name: &str) -> TrackedApp {
 }
 
 #[test]
-fn set_winget_package_binds_package_id() {
-    let mut s = AppState::new();
-    s.tracked_apps.push(tracked_app("TestApp"));
-
-    let result = s.dispatch(HostCommand::SetWingetPackage {
-        key: "TestApp".to_string(),
-        package_id: "MyApp.TestApp".to_string(),
-    });
-
-    assert!(matches!(result, appwatch_ui::CommandResult::Updated));
-    let app = s
-        .tracked_apps
-        .iter()
-        .find(|a| a.name.eq_ignore_ascii_case("TestApp"))
-        .unwrap();
-    assert_eq!(app.winget_package_id.as_deref(), Some("MyApp.TestApp"));
-}
-
-#[test]
-fn set_winget_package_unknown_app_returns_error() {
-    let mut s = AppState::new();
-    let result = s.dispatch(HostCommand::SetWingetPackage {
-        key: "UnknownApp".to_string(),
-        package_id: "MyApp.TestApp".to_string(),
-    });
-    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
-}
-
-#[test]
 fn catalog_add_to_catalog_adds_entry() {
     let mut s = AppState::new();
 
@@ -96,16 +67,6 @@ fn catalog_remove_from_catalog_unknown_returns_error() {
 }
 
 #[test]
-fn uninstall_external_sets_status() {
-    let mut s = AppState::new();
-    let result = s.dispatch(HostCommand::UninstallExternal {
-        registry_key: "HKEY_LOCAL_MACHINE\\SOFTWARE\\TestApp".to_string(),
-    });
-    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
-    assert!(s.status_message.is_some());
-}
-
-#[test]
 fn refresh_icon_sets_status() {
     let mut s = AppState::new();
     s.tracked_apps.push(tracked_app("TestApp"));
@@ -153,8 +114,8 @@ fn toggle_pin_version_sets_and_clears() {
     app.current_version = Some("1.0.0".to_string());
     s.tracked_apps.push(app);
 
-    // Pin current version.
-    let result = s.dispatch(HostCommand::PinCurrent {
+    // Toggle pin on — should pin the current version.
+    let result = s.dispatch(HostCommand::TogglePinVersion {
         key: "TestApp".to_string(),
     });
     assert!(matches!(result, appwatch_ui::CommandResult::Updated));
@@ -177,8 +138,8 @@ fn skip_version_sets_and_clears() {
     app.current_version = Some("1.0.0".to_string());
     s.tracked_apps.push(app);
 
-    // Skip current version.
-    let result = s.dispatch(HostCommand::SkipVersion {
+    // Toggle skip on — should skip the current version.
+    let result = s.dispatch(HostCommand::ToggleSkipVersion {
         key: "TestApp".to_string(),
     });
     assert!(matches!(result, appwatch_ui::CommandResult::Updated));
@@ -322,5 +283,6 @@ fn cancel_check_stops_busy() {
     let result = s.dispatch(HostCommand::CancelCheck);
     assert!(matches!(result, appwatch_ui::CommandResult::Ok));
     assert!(!s.is_busy);
-    assert!(s.status_message.is_none());
+    // Cancel now reports a localized "Cancelled" status instead of clearing it.
+    assert!(s.status_message.is_some());
 }

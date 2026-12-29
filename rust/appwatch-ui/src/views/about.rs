@@ -38,18 +38,23 @@ pub fn about_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             text(s.t("about.platform")).color(t.text_secondary),
             text(config_path).font(ui::CAPTION).color(t.text_secondary),
             text(data_path).font(ui::CAPTION).color(t.text_secondary),
-            text(format!(
-                "{}: {} / {}",
-                s.t("tracked.title"),
-                s.tracked_apps.len(),
-                s.t("catalog.title")
+            text(s.ts(
+                "about.counts",
+                &[
+                    ("tracked", &s.tracked_apps.len().to_string()),
+                    ("catalog", &s.catalog_entries.len().to_string()),
+                ],
             ))
             .font(ui::CAPTION)
             .color(t.text_secondary),
         ],
     ));
 
-    // Quick actions.
+    // Quick actions — diagnostics entry points only. Update checks, the data
+    // folder, sound/notification tests and icon refresh live on their own
+    // pages (Tracked Apps / Settings); duplicating them here was the audit's
+    // "About overload" finding. The status message stays on the sidebar
+    // footer (single channel), so no inline status card here either.
     let actions = row()
         .w_full()
         .gap(8.0)
@@ -64,75 +69,14 @@ pub fn about_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .build(&k),
         )
         .child(
-            Button::new(s.t("about.btn_check_updates"))
-                .variant(ButtonVariant::Submit)
-                .disabled(s.is_busy)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::CheckAllUpdates);
-                })
-                .build(&k),
-        )
-        .child(
-            Button::new(s.t("settings.open_data_folder"))
-                .variant(ButtonVariant::Outline)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::SettingsOpenDataFolder);
-                })
-                .build(&k),
-        )
-        .child(
-            Button::new(s.t("settings.self_update.check"))
-                .variant(ButtonVariant::Outline)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::SettingsSelfUpdateCheck);
-                })
-                .build(&k),
-        )
-        .child(
             Button::new(s.t("settings.self_update_title"))
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::Outline)
                 .on_press(|s: &mut AppState| {
                     dialogs::open_self_update_dialog(s);
                 })
                 .build(&k),
-        )
-        .child(
-            Button::new(s.t("settings.test_sound"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::SettingsTestSound);
-                })
-                .build(&k),
-        )
-        .child(
-            Button::new(s.t("settings.notification.test"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::SettingsTestNotification);
-                })
-                .build(&k),
-        )
-        .child(
-            Button::new(s.t("settings.refresh_icons_now"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::SettingsRefreshIconsNow);
-                })
-                .build(&k),
         );
     container = container.child(actions);
-
-    if let Some(msg) = &s.status_message {
-        container = container.child(
-            col()
-                .w_full()
-                .padding(12.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(10.0)
-                .child(text(msg.clone()).font(ui::CAPTION).color(t.text_secondary)),
-        );
-    }
 
     // License + links.
     let license_card = ui::modern_card(

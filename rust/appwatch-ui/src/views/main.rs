@@ -1,7 +1,7 @@
 //! Main view - shell navigation (9 sections + App Details + Onboarding) and modal layer.
 //! Ported from C# AppWatch.App.Views.MainWindow, MainViewModel.
 
-use crate::AppState;
+use crate::{AppState, Tab};
 use crate::components::ui;
 use crate::views::{
     about, app_details, catalog, dialogs, history, onboarding, package_tools, settings,
@@ -20,17 +20,16 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let mut overlays: Vec<El> = Vec::new();
 
     let content = match s.active_tab {
-        0 => tracked_apps::tracked_apps_view(s, cx, &mut overlays),
-        1 => updates::updates_view(s, cx),
-        2 => catalog::catalog_view(s, cx),
-        3 => winget::winget_view(s, cx),
-        4 => settings::settings_view(s, cx),
-        5 => package_tools::package_tools_view(s, cx),
-        6 => history::history_view(s, cx),
-        7 => about::about_view(s, cx),
-        8 => app_details::app_details_view(s, cx),
-        9 => onboarding::onboarding_view(s, cx),
-        _ => about::about_view(s, cx),
+        Tab::Apps => tracked_apps::tracked_apps_view(s, cx, &mut overlays),
+        Tab::Updates => updates::updates_view(s, cx),
+        Tab::Catalog => catalog::catalog_view(s, cx),
+        Tab::Winget => winget::winget_view(s, cx),
+        Tab::Settings => settings::settings_view(s, cx),
+        Tab::PackageTools => package_tools::package_tools_view(s, cx),
+        Tab::History => history::history_view(s, cx),
+        Tab::About => about::about_view(s, cx),
+        Tab::AppDetails => app_details::app_details_view(s, cx),
+        Tab::Onboarding => onboarding::onboarding_view(s, cx),
     };
 
     // Titlebar band — declared in main.rs via `App::titlebar(Titlebar::new(36.0))`.
@@ -46,49 +45,47 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // Compact sidebar — the standard rune-kit source list (`shell::Sidebar`):
     // one Tab stop, Up/Down/Home/End navigation, selection highlight and scroll
     // fade, instead of a hand-rolled column of pressed-state buttons.
-    // Full navigation: 8 main items (App Details and Onboarding are accessed
-    // contextually, not from the sidebar).
-    // NOTE: tab indices must match the `content` match above and the scenes
-    // in main.rs — Package Tools is tab 5, History is tab 6, About is tab 7
-    // (a previous miswire pointed History at tab 5, opening Package Tools).
-    let nav_icons: [(&str, &str, &'static rune::Icon, usize); 8] = [
-        ("nav.apps", "nav-apps", &rune_theme_opencode::icons::CUBE, 0),
+    // Full navigation: the 8 `Tab::SIDEBAR` items (App Details and Onboarding
+    // are accessed contextually, not from the sidebar). Tab wiring is typed —
+    // the old numeric miswire ("History → tab 5") is a compile error now.
+    let nav_icons: [(&str, &str, &'static rune::Icon, Tab); 8] = [
+        ("nav.apps", "nav-apps", &rune_theme_opencode::icons::CUBE, Tab::Apps),
         (
             "nav.updates",
             "nav-updates",
             &rune_theme_opencode::icons::OUTLINE_LIST_CHANGELOG,
-            1,
+            Tab::Updates,
         ),
         (
             "nav.catalog",
             "nav-catalog",
             &rune_theme_opencode::icons::ARCHIVE,
-            2,
+            Tab::Catalog,
         ),
         (
             "nav.winget",
             "nav-winget",
             &rune_theme_opencode::icons::TERMINAL,
-            3,
+            Tab::Winget,
         ),
         (
             "nav.settings",
             "nav-settings",
             &rune_theme_opencode::icons::SETTINGS_GEAR,
-            4,
+            Tab::Settings,
         ),
         (
             "nav.package_tools",
             "nav-package-tools",
             &rune_theme_opencode::icons::DOWNLOAD,
-            5,
+            Tab::PackageTools,
         ),
-        ("nav.history", "nav-history", &rune_kit::glyphs::CLOCK, 6),
+        ("nav.history", "nav-history", &rune_kit::glyphs::CLOCK, Tab::History),
         (
             "nav.about",
             "nav-about",
             &rune_theme_opencode::icons::HELP,
-            7,
+            Tab::About,
         ),
     ];
     let mut sidebar = rune_kit::shell::Sidebar::new().label(s.t("nav.sidebar_label"));
@@ -119,7 +116,8 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     };
     sidebar = sidebar.footer(text(busy).key("status-message").font(ui::CAPTION).color(
         if s.is_busy {
-            rune::tok::accent(3, is_dark)
+            // Semantic kit color instead of a brittle `tok::accent(index)`.
+            k.c.text_accent
         } else {
             t.text_secondary
         },
@@ -131,18 +129,24 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .border(1.0, t.card_border)
         .child(sidebar.build(&k));
 
-    // Scrollable content area (more compact)
-    let scroll = col()
+    // Content area. Table-backed tabs (Winget, History) own their scrolling:
+    // the table grows into the remaining height and scrolls inside its own
+    // viewport, so the page column must NOT add a second one (the old
+    // fixed-height table inside a scrolling column gave two scrollbars).
+    let table_tab = matches!(s.active_tab, Tab::Winget | Tab::History);
+    let mut content_col = col()
         .key("content-scroll")
         .grow(1.0)
         .h_full()
         .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
         .padding(16.0)
-        .gap(12.0)
-        .child(content);
+        .gap(12.0);
+    if !table_tab {
+        content_col = content_col.scroll(ScrollSpec {
+            stick_bottom: false,
+        });
+    }
+    let scroll = content_col.child(content);
 
     // Main layout: title bar at top, then sidebar + content
     let base = rune::col()

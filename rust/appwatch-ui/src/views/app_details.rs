@@ -4,7 +4,7 @@
 use crate::components::ui;
 use crate::views::dialogs;
 use crate::views::tracked_apps::{effective_status, latest_version};
-use crate::{AppState, HostCommand};
+use crate::{AppState, HostCommand, Tab};
 use appwatch_core::models::{TrackedApp, UpdateHistoryEntry, UpdateStatus};
 use rune::{Cx, El, col, row, text};
 use rune_kit::{Button, ButtonVariant};
@@ -47,38 +47,29 @@ pub fn app_details_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .child(version_history_card(s, &t, &k, is_dark));
         }
         None => {
-            container = container.child(
-                col()
-                    .w_full()
-                    .padding(24.0)
-                    .gap(10.0)
-                    .fill(t.card)
-                    .border(1.0, t.card_border)
-                    .radius(12.0)
-                    .child(
-                        text(s.t("app_details.no_app_selected"))
-                            .font(ui::CARD_TITLE)
-                            .color(t.text),
-                    )
-                    .child(text(s.t("app_details.select_from_tracked")).color(t.text_secondary))
-                    .child(
-                        row()
-                            .gap(8.0)
-                            .flex_wrap()
-                            .child(
-                                Button::new(s.t("nav.apps"))
-                                    .variant(ButtonVariant::Submit)
-                                    .on_press(|s: &mut AppState| s.active_tab = 0)
-                                    .build(&k),
-                            )
-                            .child(
-                                Button::new(s.t("nav.catalog"))
-                                    .variant(ButtonVariant::Neutral)
-                                    .on_press(|s: &mut AppState| s.active_tab = 2)
-                                    .build(&k),
-                            ),
-                    ),
-            );
+            container = container.child(ui::empty_state_rich(
+                &t,
+                &k,
+                &s.t("app_details.no_app_selected"),
+                Some(&s.t("app_details.select_from_tracked")),
+                Some(
+                    row()
+                        .gap(8.0)
+                        .flex_wrap()
+                        .child(
+                            Button::new(s.t("nav.apps"))
+                                .variant(ButtonVariant::Submit)
+                                .on_press(|s: &mut AppState| s.active_tab = Tab::Apps)
+                                .build(&k),
+                        )
+                        .child(
+                            Button::new(s.t("nav.catalog"))
+                                .variant(ButtonVariant::Neutral)
+                                .on_press(|s: &mut AppState| s.active_tab = Tab::Catalog)
+                                .build(&k),
+                        ),
+                ),
+            ));
         }
     }
 
@@ -304,14 +295,7 @@ fn app_detail_card(
         body = body.child(text(info).font(ui::CAPTION).color(t.text_secondary));
     }
 
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
-        .child(body)
+    ui::modern_card(t, None, vec![body])
 }
 
 /// Release notes card (latest release body, toggleable).
@@ -332,37 +316,30 @@ fn release_notes_card(
         .and_then(|e| e.release_notes.clone());
     let notes = result_notes.or(history_notes);
 
-    let mut card = col()
-        .w_full()
-        .padding(16.0)
-        .gap(8.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
-        .child(
-            row()
-                .w_full()
-                .gap(8.0)
-                .items_center()
-                .flex_wrap()
-                .child(
-                    text(s.t("app_details.latest_release_notes"))
-                        .font(ui::CARD_TITLE)
-                        .color(t.text)
-                        .grow(1.0),
-                )
-                .child(
-                    Button::new(s.t("app_details.view_release_notes"))
-                        .variant(ButtonVariant::Outline)
-                        .on_press(|s: &mut AppState| {
-                            s.details_show_notes = !s.details_show_notes;
-                        })
-                        .build(k),
-                ),
-        );
+    let mut children = vec![
+        row()
+            .w_full()
+            .gap(8.0)
+            .items_center()
+            .flex_wrap()
+            .child(
+                text(s.t("app_details.latest_release_notes"))
+                    .font(ui::CARD_TITLE)
+                    .color(t.text)
+                    .grow(1.0),
+            )
+            .child(
+                Button::new(s.t("app_details.view_release_notes"))
+                    .variant(ButtonVariant::Outline)
+                    .on_press(|s: &mut AppState| {
+                        s.details_show_notes = !s.details_show_notes;
+                    })
+                    .build(k),
+            ),
+    ];
 
     if s.details_show_notes {
-        card = card.child(match notes {
+        children.push(match notes {
             Some(notes) if !notes.is_empty() => {
                 let readable = appwatch_core::markdown_cleaner::to_readable_text(Some(&notes));
                 let readable = if readable.is_empty() { notes } else { readable };
@@ -372,7 +349,7 @@ fn release_notes_card(
         });
     }
 
-    card
+    ui::modern_card(t, None, children)
 }
 
 /// Pin / skip controls card.
@@ -382,19 +359,10 @@ fn pin_skip_card(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit, app: &Tr
     let n_pin = app.name.clone();
     let n_skip = app.name.clone();
 
-    col()
-        .w_full()
-        .padding(16.0)
-        .gap(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
-        .child(
-            text(s.t("app_details.version_controls"))
-                .font(ui::CARD_TITLE)
-                .color(t.text),
-        )
-        .child(
+    ui::modern_card(
+        t,
+        Some(&s.t("app_details.version_controls")),
+        vec![
             row()
                 .w_full()
                 .gap(8.0)
@@ -411,18 +379,9 @@ fn pin_skip_card(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit, app: &Tr
                         ButtonVariant::Outline
                     })
                     .on_press(move |s: &mut AppState| {
-                        if let Some(tracked) = s
-                            .tracked_apps
-                            .iter_mut()
-                            .find(|a| a.name.eq_ignore_ascii_case(&n_pin))
-                        {
-                            if tracked.pinned_version.is_some() {
-                                tracked.pinned_version = None;
-                            } else {
-                                tracked.pinned_version = tracked.current_version.clone();
-                            }
-                        }
-                        let _ = s.save_config();
+                        // Single code path: the same toggle command the card
+                        // overflow menu dispatches (persists via dispatch).
+                        s.dispatch(HostCommand::TogglePinVersion { key: n_pin.clone() });
                     })
                     .build(k),
                 )
@@ -438,22 +397,12 @@ fn pin_skip_card(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit, app: &Tr
                         ButtonVariant::Outline
                     })
                     .on_press(move |s: &mut AppState| {
-                        if let Some(tracked) = s
-                            .tracked_apps
-                            .iter_mut()
-                            .find(|a| a.name.eq_ignore_ascii_case(&n_skip))
-                        {
-                            if tracked.skipped_version.is_some() {
-                                tracked.skipped_version = None;
-                            } else {
-                                tracked.skipped_version = tracked.current_version.clone();
-                            }
-                        }
-                        let _ = s.save_config();
+                        s.dispatch(HostCommand::ToggleSkipVersion { key: n_skip.clone() });
                     })
                     .build(k),
                 ),
-        )
+        ],
+    )
 }
 
 /// Version history card from real `update_history` for the selected app (newest first).
@@ -471,21 +420,10 @@ fn version_history_card(
         .collect();
     entries.sort_by_key(|a| std::cmp::Reverse(a.timestamp));
 
-    let mut card = col()
-        .w_full()
-        .padding(16.0)
-        .gap(8.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .radius(12.0)
-        .child(
-            text(s.t("app_details.version_history"))
-                .font(ui::CARD_TITLE)
-                .color(t.text),
-        );
+    let mut children: Vec<El> = Vec::new();
 
     if entries.is_empty() {
-        card = card.child(text(s.t("app_details.history_empty")).color(t.text_secondary));
+        children.push(text(s.t("app_details.history_empty")).color(t.text_secondary));
     } else {
         for entry in entries.iter().take(10) {
             let delta = appwatch_core::models::now_utc()
@@ -509,7 +447,7 @@ fn version_history_card(
             } else {
                 ui::BadgeVariant::Danger
             };
-            card = card.child(
+            children.push(
                 row()
                     .w_full()
                     .gap(8.0)
@@ -533,5 +471,5 @@ fn version_history_card(
         }
     }
 
-    card
+    ui::modern_card(t, Some(&s.t("app_details.version_history")), children)
 }

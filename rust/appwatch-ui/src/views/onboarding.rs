@@ -34,7 +34,7 @@ pub fn onboarding_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .items_center()
                 .fill(t.card)
                 .border(1.0, t.card_border)
-                .radius(10.0)
+                .radius(k.radius.xl)
                 .child(
                     col()
                         .w(32.0)
@@ -72,7 +72,7 @@ pub fn onboarding_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .build(&k),
             )
             .child(
-                Button::new(s.t("app.cancel"))
+                Button::new(s.t("onboarding.btn_skip"))
                     .variant(ButtonVariant::Ghost)
                     .on_press(|s: &mut AppState| {
                         s.dispatch(HostCommand::OnboardingSkip);

@@ -6,7 +6,7 @@
 
 use crate::components::ui;
 use crate::{AppState, HostCommand, WingetUpgrade};
-use rune::{Cx, El, col, row, text, text_input};
+use rune::{Cx, El, col, row};
 use rune_kit::{Button, ButtonVariant, Cell, SortDir, Table, TableColumn};
 use std::borrow::Cow;
 
@@ -18,7 +18,9 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let selected_count = s.winget_upgrades.iter().filter(|u| u.selected).count();
     let has_upgrades = !s.winget_upgrades.is_empty();
 
-    let mut container = col().w_full().gap(16.0);
+    // Grow into the (non-scrolling) page column so the table can take the
+    // remaining height; min_h(0) keeps the flex chain bounded.
+    let mut container = col().w_full().grow(1.0).min_h(0.0).gap(16.0);
 
     container = container.child(ui::page_header(
         &t,
@@ -70,7 +72,7 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     container = container.child(actions);
 
-    // Status + counts.
+    // Counts — the status message lives on the sidebar footer (single channel).
     container = container.child(
         row()
             .w_full()
@@ -88,20 +90,7 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 &s.t("winget.col_select"),
                 &selected_count.to_string(),
                 Some(&rune_kit::glyphs::CHECK),
-            ))
-            .child(
-                text(
-                    s.status_message
-                        .clone()
-                        .unwrap_or_else(|| s.t("winget.subtitle")),
-                )
-                .font(ui::CAPTION)
-                .color(if s.is_busy {
-                    rune::tok::accent(3, is_dark)
-                } else {
-                    t.text_secondary
-                }),
-            ),
+            )),
     );
 
     container = container.child(ui::divider(&k));
@@ -114,32 +103,24 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .items_center()
             .flex_wrap()
             .child(
-                text_input(&s.winget_search, rune::tok::type_::BODY)
-                    .key("winget-search")
+                rune_kit::TextInput::new(&s.winget_search)
                     .label(s.t("winget.search_placeholder"))
-                    .placeholder(s.t("winget.search_placeholder"), t.text_secondary)
-                    .color(t.text)
-                    .fill(t.control_track)
-                    .border(1.0, t.card_border)
-                    .radius(8.0)
-                    .px(10.0)
-                    .h(36.0)
-                    .grow(1.0)
-                    .on_edit(|s: &mut AppState| &mut s.winget_search),
+                    .placeholder(s.t("winget.search_placeholder"))
+                    .width(None)
+                    .on_edit(|s: &mut AppState| &mut s.winget_search)
+                    .build(&k)
+                    .key("winget-search")
+                    .grow(1.0),
             )
             .child(
-                text_input(&s.package_input, rune::tok::type_::BODY)
-                    .key("winget-install-id")
+                rune_kit::TextInput::new(&s.package_input)
                     .label(s.t("winget.btn_install"))
-                    .placeholder(s.t("winget.col_id"), t.text_secondary)
-                    .color(t.text)
-                    .fill(t.control_track)
-                    .border(1.0, t.card_border)
-                    .radius(8.0)
-                    .px(10.0)
-                    .h(36.0)
-                    .grow(1.0)
-                    .on_edit(|s: &mut AppState| &mut s.package_input),
+                    .placeholder(s.t("winget.col_id"))
+                    .width(None)
+                    .on_edit(|s: &mut AppState| &mut s.package_input)
+                    .build(&k)
+                    .key("winget-install-id")
+                    .grow(1.0),
             )
             .child(
                 Button::new(s.t("winget.btn_install"))
@@ -173,25 +154,10 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .collect();
 
     if s.winget_upgrades.is_empty() {
-        container = container.child(
-            col()
-                .w_full()
-                .padding(24.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(12.0)
-                .child(text(s.t("winget.empty_long")).color(t.text_secondary)),
-        );
+        container = container.child(ui::empty_state(&t, &k, &s.t("winget.empty_long"), None));
     } else if visible.is_empty() {
-        container = container.child(
-            col()
-                .w_full()
-                .padding(24.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(12.0)
-                .child(text(s.t("tracked.no_matching")).color(t.text_secondary)),
-        );
+        container =
+            container.child(ui::empty_state(&t, &k, &s.t("tracked.no_matching"), None));
     } else {
         container = container.child(winget_table(s, &k, visible));
     }
@@ -353,7 +319,9 @@ fn winget_table(s: &AppState, k: &rune_kit::Kit, visible: Vec<usize>) -> El {
         }
     })
     .build(s, k)
-    // The table brings its own scroll viewport; bound it so it does not collapse
-    // inside the page-level scroll column.
-    .h(520.0)
+    // The table brings its own scroll viewport and now owns the page scroll:
+    // it grows into the remaining height of the bounded page column; the min
+    // floor keeps it from collapsing if the parent chain is ever unbounded.
+    .grow(1.0)
+    .min_h(240.0)
 }

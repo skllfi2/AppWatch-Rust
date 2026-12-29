@@ -5,9 +5,10 @@
 //! keyboard-navigable) instead of a stack of hand-rolled cards.
 
 use crate::components::ui;
-use crate::{AppState, HistoryFilter, HostCommand};
+use crate::views::dialogs;
+use crate::{AppState, DialogKind, HistoryFilter, HostCommand};
 use appwatch_core::models::UpdateHistoryEntry;
-use rune::{Cx, El, col, row, text, text_input};
+use rune::{Cx, El, col, row};
 use rune_kit::{Button, ButtonVariant, Cell, SortDir, Table, TableColumn};
 use std::borrow::Cow;
 
@@ -16,7 +17,9 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
     let k = ui::kit(is_dark);
 
-    let mut container = col().w_full().gap(16.0);
+    // Grow into the (non-scrolling) page column so the table can take the
+    // remaining height; min_h(0) keeps the flex chain bounded.
+    let mut container = col().w_full().grow(1.0).min_h(0.0).gap(16.0);
 
     container = container.child(ui::page_header(
         &t,
@@ -32,18 +35,14 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .items_center()
             .flex_wrap()
             .child(
-                text_input(&s.history_search, rune::tok::type_::BODY)
-                    .key("history-search")
+                rune_kit::TextInput::new(&s.history_search)
                     .label(s.t("history.search_placeholder"))
-                    .placeholder(s.t("history.search_placeholder"), t.text_secondary)
-                    .color(t.text)
-                    .fill(t.control_track)
-                    .border(1.0, t.card_border)
-                    .radius(8.0)
-                    .px(10.0)
-                    .h(36.0)
-                    .grow(1.0)
-                    .on_edit(|s: &mut AppState| &mut s.history_search),
+                    .placeholder(s.t("history.search_placeholder"))
+                    .width(None)
+                    .on_edit(|s: &mut AppState| &mut s.history_search)
+                    .build(&k)
+                    .key("history-search")
+                    .grow(1.0),
             )
             .child(
                 // Segmented control with sliding indicator (rune-kit) instead of
@@ -75,7 +74,8 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .variant(ButtonVariant::Danger)
                     .disabled(s.update_history.is_empty())
                     .on_press(|s: &mut AppState| {
-                        s.dispatch(HostCommand::HistoryClear);
+                        // Destructive: confirm before clearing the journal.
+                        dialogs::open_confirm_dialog(s, DialogKind::ConfirmClearHistory, "");
                     })
                     .build(&k),
             ),
@@ -126,31 +126,16 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     container = container.child(ui::divider(&k));
 
     if s.update_history.is_empty() {
-        container = container.child(
-            col()
-                .w_full()
-                .padding(24.0)
-                .gap(8.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(12.0)
-                .child(
-                    text(s.t("history.empty"))
-                        .font(ui::CARD_TITLE)
-                        .color(t.text),
-                )
-                .child(text(s.t("history.empty_hint")).color(t.text_secondary)),
-        );
+        container = container.child(ui::empty_state_rich(
+            &t,
+            &k,
+            &s.t("history.empty"),
+            Some(&s.t("history.empty_hint")),
+            None,
+        ));
     } else if visible.is_empty() {
-        container = container.child(
-            col()
-                .w_full()
-                .padding(24.0)
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(12.0)
-                .child(text(s.t("tracked.no_matching")).color(t.text_secondary)),
-        );
+        container =
+            container.child(ui::empty_state(&t, &k, &s.t("tracked.no_matching"), None));
     } else {
         container = container.child(history_table(s, &k, visible));
     }
@@ -252,7 +237,9 @@ fn history_table(s: &AppState, k: &rune_kit::Kit, visible: Vec<usize>) -> El {
         }
     })
     .build(s, k)
-    // The table brings its own scroll viewport; bound it so it does not collapse
-    // inside the page-level scroll column.
-    .h(560.0)
+    // The table brings its own scroll viewport and now owns the page scroll:
+    // it grows into the remaining height of the bounded page column; the min
+    // floor keeps it from collapsing if the parent chain is ever unbounded.
+    .grow(1.0)
+    .min_h(240.0)
 }
