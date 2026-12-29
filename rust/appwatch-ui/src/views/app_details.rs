@@ -43,8 +43,26 @@ pub fn app_details_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             container = container
                 .child(app_detail_card(s, &t, &k, is_dark, a))
                 .child(release_notes_card(s, &t, &k, a))
-                .child(pin_skip_card(s, &t, &k, a))
-                .child(version_history_card(s, &t, &k, is_dark));
+                // Pin/skip and version history share one row (two columns;
+                // they wrap to stacked cards on narrow windows).
+                .child(
+                    row()
+                        .w_full()
+                        .gap(12.0)
+                        .flex_wrap()
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(280.0)
+                                .child(pin_skip_card(s, &t, &k, a)),
+                        )
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(280.0)
+                                .child(version_history_card(s, &t, &k, is_dark)),
+                        ),
+                );
         }
         None => {
             container = container.child(ui::empty_state_rich(

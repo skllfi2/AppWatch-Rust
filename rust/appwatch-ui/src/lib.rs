@@ -1192,6 +1192,9 @@ pub struct AppState {
     /// Whether the navigation sidebar is expanded. Session-only state flipped
     /// by the titlebar toggle (persisting it would need an AppConfig field).
     pub sidebar_open: bool,
+    /// Whether the Settings "Advanced" disclosure is expanded. Session-only
+    /// state, like `sidebar_open`.
+    pub advanced_open: bool,
     /// Command palette (Ctrl+K) open/closed state + query — anomaly-rune-ui
     /// `PaletteState`, owned by the UI and mounted from `views::main`.
     pub palette: PaletteState,
@@ -1319,6 +1322,7 @@ impl AppState {
             self_update_available: None,
             self_update_info: None,
             sidebar_open: true,
+            advanced_open: false,
             palette: PaletteState::default(),
         };
         state.init_catalog();

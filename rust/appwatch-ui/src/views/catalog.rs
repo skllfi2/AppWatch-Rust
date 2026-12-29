@@ -469,5 +469,14 @@ fn catalog_entry(
     .font(rune::tok::type_::BODY)
     .color(t.text_secondary);
 
-    ui::modern_card(t, None, vec![header, description_text, badges, actions])
+    // Badges left, actions right: one footer row instead of two stacked ones.
+    let footer = row()
+        .w_full()
+        .gap(8.0)
+        .flex_wrap()
+        .items_center()
+        .child(badges)
+        .child(row().grow(1.0).justify_end().child(actions));
+
+    ui::modern_card(t, None, vec![header, description_text, footer])
 }

@@ -413,66 +413,66 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El
         TrackedFilter::UpToDate => 3,
         TrackedFilter::Disabled => 4,
     };
-    let filter_row = row().w_full().gap(8.0).items_center().flex_wrap().child(
-        rune_kit::SegmentedControl::new(
-            &[
-                s.t("tracked.filter_all"),
-                s.t("tracked.filter_updates"),
-                s.t("tracked.filter_errors"),
-                s.t("tracked.filter_up_to_date"),
-                s.t("tracked.filter_disabled"),
-            ],
-            Some(filter_idx),
-        )
-        .on_pick(|s: &mut AppState, i, _| {
-            match i {
-                1 => s.dispatch(HostCommand::SetFilterUpdates),
-                2 => s.dispatch(HostCommand::SetFilterErrors),
-                3 => s.dispatch(HostCommand::SetFilterUpToDate),
-                4 => s.dispatch(HostCommand::SetFilterDisabled),
-                _ => s.dispatch(HostCommand::SetFilterAll),
-            };
-        })
-        .fit()
-        .build(&k),
-    );
-    container = container.child(filter_row);
+    let filter_control = rune_kit::SegmentedControl::new(
+        &[
+            s.t("tracked.filter_all"),
+            s.t("tracked.filter_updates"),
+            s.t("tracked.filter_errors"),
+            s.t("tracked.filter_up_to_date"),
+            s.t("tracked.filter_disabled"),
+        ],
+        Some(filter_idx),
+    )
+    .on_pick(|s: &mut AppState, i, _| {
+        match i {
+            1 => s.dispatch(HostCommand::SetFilterUpdates),
+            2 => s.dispatch(HostCommand::SetFilterErrors),
+            3 => s.dispatch(HostCommand::SetFilterUpToDate),
+            4 => s.dispatch(HostCommand::SetFilterDisabled),
+            _ => s.dispatch(HostCommand::SetFilterAll),
+        };
+    })
+    .fit()
+    .build(&k);
 
-    // Sort presets → one standard segmented control with a proper "Sort" caption.
     let sort_idx = match s.tracked_sort {
         SortMode::Name => 0,
         SortMode::Category => 1,
         SortMode::Source => 2,
         SortMode::Status => 3,
     };
-    let sort_row = row()
-        .w_full()
-        .gap(8.0)
-        .items_center()
-        .flex_wrap()
-        .child(ui::caption(&t, s.t("tracked.sort")))
-        .child(
-            rune_kit::SegmentedControl::new(
-                &[
-                    s.t("tracked.sort_name"),
-                    s.t("tracked.sort_category"),
-                    s.t("tracked.sort_source"),
-                    s.t("tracked.sort_status"),
-                ],
-                Some(sort_idx),
-            )
-            .on_pick(|s: &mut AppState, i, _| {
-                match i {
-                    1 => s.dispatch(HostCommand::SortByCategory),
-                    2 => s.dispatch(HostCommand::SortBySource),
-                    3 => s.dispatch(HostCommand::SortByStatus),
-                    _ => s.dispatch(HostCommand::SortByName),
-                };
-            })
-            .fit()
-            .build(&k),
-        );
-    container = container.child(sort_row);
+    let sort_control = rune_kit::SegmentedControl::new(
+        &[
+            s.t("tracked.sort_name"),
+            s.t("tracked.sort_category"),
+            s.t("tracked.sort_source"),
+            s.t("tracked.sort_status"),
+        ],
+        Some(sort_idx),
+    )
+    .on_pick(|s: &mut AppState, i, _| {
+        match i {
+            1 => s.dispatch(HostCommand::SortByCategory),
+            2 => s.dispatch(HostCommand::SortBySource),
+            3 => s.dispatch(HostCommand::SortByStatus),
+            _ => s.dispatch(HostCommand::SortByName),
+        };
+    })
+    .fit()
+    .build(&k);
+
+    // Filter and sort share one row (three control rows became two); the wrap
+    // drops each control onto its own line on narrow windows.
+    container = container.child(
+        row()
+            .w_full()
+            .gap(12.0)
+            .items_center()
+            .flex_wrap()
+            .child(filter_control)
+            .child(ui::caption(&t, s.t("tracked.sort")))
+            .child(sort_control),
+    );
 
     // Filter + search + sort.
     let needle = search_text.to_lowercase();
@@ -602,7 +602,13 @@ fn app_card(
             .font(ui::CAPTION)
             .color(t.text_secondary),
         )
-        .child(status_badge(s, k, status));
+        // The status badge hugs the right edge; the grow spacer soaks the row.
+        .child(
+            row()
+                .grow(1.0)
+                .justify_end()
+                .child(status_badge(s, k, status)),
+        );
 
     let mut body = col().grow(1.0).gap(6.0);
     body = body.child(

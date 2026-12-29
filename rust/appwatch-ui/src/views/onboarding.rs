@@ -25,37 +25,45 @@ pub fn onboarding_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         "onboarding.feature3",
         "onboarding.feature4",
     ];
-    for (i, key) in features.iter().enumerate() {
-        container = container.child(
-            row()
-                .w_full()
-                .padding(14.0)
-                .gap(12.0)
-                .items_center()
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(k.radius.xl)
-                .child(
-                    col()
-                        .w(32.0)
-                        .h(32.0)
-                        .center()
-                        .radius(16.0)
-                        .fill(t.control_track)
-                        .shrink()
-                        .child(
-                            text(format!("{}", i + 1))
-                                .font(ui::CARD_TITLE)
-                                .color(rune::tok::accent(0, is_dark)),
-                        ),
-                )
-                .child(
-                    text(s.t(key))
-                        .font(rune::tok::type_::BODY)
-                        .color(t.text)
-                        .grow(1.0),
-                ),
-        );
+    // 2×2 feature grid: each feature grows into its half of the row, and the
+    // row wraps to one-per-line on narrow windows.
+    let indexed: Vec<(usize, &str)> = features.iter().copied().enumerate().collect();
+    for pair in indexed.chunks(2) {
+        let mut grid_row = row().w_full().gap(12.0).items_center().flex_wrap();
+        for &(i, key) in pair {
+            grid_row = grid_row.child(
+                row()
+                    .grow(1.0)
+                    .min_w(260.0)
+                    .padding(14.0)
+                    .gap(12.0)
+                    .items_center()
+                    .fill(t.card)
+                    .border(1.0, t.card_border)
+                    .radius(k.radius.xl)
+                    .child(
+                        col()
+                            .w(32.0)
+                            .h(32.0)
+                            .center()
+                            .radius(16.0)
+                            .fill(t.control_track)
+                            .shrink()
+                            .child(
+                                text(format!("{}", i + 1))
+                                    .font(ui::CARD_TITLE)
+                                    .color(rune::tok::accent(0, is_dark)),
+                            ),
+                    )
+                    .child(
+                        text(s.t(key))
+                            .font(rune::tok::type_::BODY)
+                            .color(t.text)
+                            .grow(1.0),
+                    ),
+            );
+        }
+        container = container.child(grid_row);
     }
 
     container = container.child(

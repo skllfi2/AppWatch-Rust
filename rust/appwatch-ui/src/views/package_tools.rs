@@ -86,24 +86,21 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     container = container.child(install_card);
     container = container.child(ui::divider(&k));
 
-    // Package managers themselves.
-    container = container.child(ui::section_title(&t, s.t("package_tools.global")));
+    // Package managers + bulk update: one card with three rows. The old layout
+    // spent a full-width bordered row (mostly empty space) on each lone button.
+    let mut maintenance_rows: Vec<El> = Vec::new();
     let managers = [
         ("scoop", "package_tools.scoop"),
         ("choco", "package_tools.choco"),
     ];
     for (tool, key) in managers {
         let tool_clone = tool.to_string();
-        container = container.child(
+        maintenance_rows.push(
             row()
                 .w_full()
-                .padding(14.0)
                 .gap(10.0)
                 .items_center()
                 .flex_wrap()
-                .fill(t.card)
-                .border(1.0, t.card_border)
-                .radius(k.radius.xl)
                 .child(
                     col()
                         .grow(1.0)
@@ -129,18 +126,12 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 ),
         );
     }
-
-    // Update everything WinGet knows about.
-    container = container.child(
+    maintenance_rows.push(
         row()
             .w_full()
-            .padding(14.0)
             .gap(10.0)
             .items_center()
             .flex_wrap()
-            .fill(t.card)
-            .border(1.0, t.card_border)
-            .radius(10.0)
             .child(
                 col()
                     .grow(1.0)
@@ -166,6 +157,11 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .build(&k),
             ),
     );
+    container = container.child(ui::modern_card(
+        &t,
+        Some(&s.t("package_tools.global")),
+        maintenance_rows,
+    ));
 
     // The status message lives on the sidebar footer (single channel).
     container

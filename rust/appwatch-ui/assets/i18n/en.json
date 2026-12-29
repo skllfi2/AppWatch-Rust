@@ -184,6 +184,7 @@
   "package_tools.subtitle": "Manage packages from scoop, choco and other global package tools.",
   "package_tools.title": "Package Tools",
   "self_update.desc": "Check for AppWatch updates and apply them.",
+  "settings.advanced_title": "Advanced",
   "settings.auto_apply": "Auto-apply updates",
   "settings.auto_apply.hint": "Automatically apply updates when found (requires consent per app).",
   "settings.auto_check": "Auto-check for updates",

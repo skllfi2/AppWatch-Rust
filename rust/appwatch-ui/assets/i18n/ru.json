@@ -184,6 +184,7 @@
   "package_tools.subtitle": "Управляйте пакетами из scoop, choco и других глобальных инструментов пакетов.",
   "package_tools.title": "Пакетные инструменты",
   "self_update.desc": "Проверка обновлений AppWatch и их применение.",
+  "settings.advanced_title": "Дополнительно",
   "settings.auto_apply": "Автоустановка обновлений",
   "settings.auto_apply.hint": "Автоматически применять обновления при обнаружении (требуется согласие для каждого приложения).",
   "settings.auto_check": "Автопроверка обновлений",

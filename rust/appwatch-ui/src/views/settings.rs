@@ -508,13 +508,13 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .build(&k),
             ),
     ];
-    container = container.child(card(
+    let tray_card = card(
         s,
         &t,
         "settings.tray.title",
         &s.t("settings.tray.desc"),
         tray_children,
-    ));
+    );
 
     // ---- Portable install ----
     let portable_dir: String = s
@@ -560,13 +560,13 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .build(&k),
             ),
     ];
-    container = container.child(card(
+    let portable_card = card(
         s,
         &t,
         "settings.portable",
         &s.t("settings.install_root_desc"),
         portable_children,
-    ));
+    );
 
     // ---- Self-update ----
     let self_update_children = vec![
@@ -725,14 +725,35 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             onboarding_cmd,
         ),
     )];
-    container = container.child(settings_card(
+    let onboarding_card = settings_card(
         s,
         &t,
         &k,
         "settings.onboarding",
         &s.t("settings.onboarding_desc"),
         onboarding_rows,
-    ));
+    );
+
+    // ---- Advanced (collapsed by default) ----
+    // Rarely-touched controls (tray, portable install, onboarding) move out of
+    // the main scroll into one disclosure — the page drops from nine stacked
+    // cards to six plus a header.
+    let advanced = rune_kit::Collapsible::new(s.t("settings.advanced_title"), s.advanced_open)
+        .key("settings-advanced")
+        .on_toggle(|s: &mut AppState| {
+            s.advanced_open = !s.advanced_open;
+        })
+        .child(
+            col()
+                .w_full()
+                .gap(12.0)
+                .pt(8.0)
+                .child(tray_card)
+                .child(portable_card)
+                .child(onboarding_card),
+        )
+        .build(&k);
+    container = container.child(advanced);
 
     container
 }
