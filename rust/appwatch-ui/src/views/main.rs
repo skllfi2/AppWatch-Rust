@@ -32,15 +32,53 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         Tab::Onboarding => onboarding::onboarding_view(s, cx),
     };
 
+    // Status line — computed once, shown in the sidebar footer, and mirrored
+    // into the titlebar center when the sidebar is collapsed.
+    let status_text = s
+        .status_message
+        .clone()
+        .unwrap_or_else(|| s.t("app.subtitle"));
+    let busy = if s.is_busy {
+        format!("… {status_text}")
+    } else {
+        status_text
+    };
+    let status_color = if s.is_busy { k.c.text_accent } else { t.text_secondary };
+
     // Titlebar band — declared in main.rs via `App::titlebar(Titlebar::new(36.0))`.
     // Rune draws the caption buttons (minimize/maximize/close) and keeps window
     // drag, Aero Snap, snap layouts and Alt+Space; `chrome_insets` reserves the
     // space the buttons take, so the title clears them automatically.
-    let title_bar = rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())
+    // The leading slot carries the sidebar collapse toggle (OpenCode style,
+    // borrowed from Zapret GUI); the chevron points where the sidebar goes.
+    let sidebar_toggle = rune_kit::IconButton::new(if s.sidebar_open {
+        &rune_theme_opencode::icons::CHEVRON_LEFT
+    } else {
+        &rune_theme_opencode::icons::CHEVRON_RIGHT
+    })
+    .variant(rune_kit::IconButtonVariant::Ghost)
+    .label(s.t("nav.sidebar_toggle"))
+    .help(s.t("nav.sidebar_toggle"))
+    .on_press(|s: &mut AppState| {
+        s.sidebar_open = !s.sidebar_open;
+    })
+    .build(&k);
+    let mut title_bar = rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())
         .key("appwatch-titlebar")
         .title(format!("{} • {}", s.t("app.title"), s.t("app.subtitle")))
         .fill(t.card)
-        .build(&k);
+        .leading(sidebar_toggle);
+    if !s.sidebar_open {
+        // The sidebar footer is hidden while collapsed — keep the status
+        // visible by mirroring it into the titlebar center.
+        title_bar = title_bar.center(
+            text(busy.clone())
+                .key("titlebar-status")
+                .font(ui::CAPTION)
+                .color(status_color),
+        );
+    }
+    let title_bar = title_bar.build(&k);
 
     // Compact sidebar — the standard rune-kit source list (`shell::Sidebar`):
     // one Tab stop, Up/Down/Home/End navigation, selection highlight and scroll
@@ -104,30 +142,28 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     }
 
-    // Status bar in the sidebar footer slot.
-    let status_text = s
-        .status_message
-        .clone()
-        .unwrap_or_else(|| s.t("app.subtitle"));
-    let busy = if s.is_busy {
-        format!("… {status_text}")
+    // Status bar in the sidebar footer slot (mirrored into the titlebar when
+    // the sidebar is collapsed).
+    sidebar = sidebar.footer(
+        text(busy)
+            .key("status-message")
+            .font(ui::CAPTION)
+            .color(status_color),
+    );
+    // Collapsible sidebar — session-only state flipped by the titlebar
+    // toggle (persisting it would need an AppConfig field).
+    let sidebar_col = if s.sidebar_open {
+        Some(
+            col()
+                .w(160.0)
+                .h_full()
+                .fill(t.card)
+                .border(1.0, t.card_border)
+                .child(sidebar.build(&k)),
+        )
     } else {
-        status_text
+        None
     };
-    sidebar = sidebar.footer(text(busy).key("status-message").font(ui::CAPTION).color(
-        if s.is_busy {
-            // Semantic kit color instead of a brittle `tok::accent(index)`.
-            k.c.text_accent
-        } else {
-            t.text_secondary
-        },
-    ));
-    let sidebar = col()
-        .w(160.0)
-        .h_full()
-        .fill(t.card)
-        .border(1.0, t.card_border)
-        .child(sidebar.build(&k));
 
     // Content area. Table-backed tabs (Winget, History) own their scrolling:
     // the table grows into the remaining height and scrolls inside its own
@@ -149,20 +185,17 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let scroll = content_col.child(content);
 
     // Main layout: title bar at top, then sidebar + content
+    let mut body_row = rune::row().w_full().grow(1.0).gap(0.0);
+    if let Some(sb) = sidebar_col {
+        body_row = body_row.child(sb);
+    }
     let base = rune::col()
         .w_full()
         .h_full()
         .fill(t.bg)
         .gap(0.0)
         .child(title_bar)
-        .child(
-            rune::row()
-                .w_full()
-                .grow(1.0)
-                .gap(0.0)
-                .child(sidebar)
-                .child(scroll),
-        );
+        .child(body_row.child(scroll));
 
     // Modal dialogs join the same overlay layer above the whole shell.
     dialogs::dialog_layer(s, &k, is_dark, &t, &mut overlays);

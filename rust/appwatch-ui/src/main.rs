@@ -6,9 +6,71 @@
 
 use std::sync::Arc;
 
+use appwatch_core::models::AppTheme;
 use appwatch_ui::tray::{self, TrayShared, TraySlot};
-use appwatch_ui::{AppState, Tab, views::main_view};
+use appwatch_ui::{AppState, HostCommand, Tab, views::main_view};
 use rune::AppSpec;
+
+/// Ctrl+1..8 jump to the sidebar tabs, Ctrl+9 opens App Details, Ctrl+R
+/// re-checks every tracked app, Escape closes the topmost dialog or menu.
+/// (Shortcut pattern from Zapret GUI — same rune stack.)
+fn on_key(s: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    use rune::Key;
+    const DIGIT_TABS: [Tab; 8] = [
+        Tab::Apps,
+        Tab::Updates,
+        Tab::Catalog,
+        Tab::Winget,
+        Tab::Settings,
+        Tab::PackageTools,
+        Tab::History,
+        Tab::About,
+    ];
+    for (i, tab) in DIGIT_TABS.iter().enumerate() {
+        if ev.is_command(char::from(b'1' + i as u8)) {
+            s.active_tab = *tab;
+            s.dialog = None;
+            tx.instant();
+            return true;
+        }
+    }
+    if ev.is_command('9') {
+        s.active_tab = Tab::AppDetails;
+        tx.instant();
+        return true;
+    }
+    if ev.is_command('r') {
+        s.dispatch(HostCommand::CheckAllUpdates);
+        tx.instant();
+        return true;
+    }
+    if ev.key == Key::Escape {
+        // Close the topmost transient layer first.
+        if s.dialog.is_some() {
+            s.dialog = None;
+        } else if s.card_menu_open.is_some() {
+            s.card_menu_open = None;
+        } else if s.header_menu_open {
+            s.header_menu_open = false;
+        } else {
+            return false;
+        }
+        tx.instant();
+        return true;
+    }
+    false
+}
+
+/// Ctrl+Alt+T: cycle the appearance (System → Light → Dark → System),
+/// persisted exactly like the Settings segmented control.
+fn global_toggle_theme(s: &mut AppState, _tx: &mut rune::Tx) {
+    let next = match s.theme {
+        AppTheme::System => AppTheme::Light,
+        AppTheme::Light => AppTheme::Dark,
+        AppTheme::Dark => AppTheme::System,
+    };
+    s.dispatch(HostCommand::SetTheme { theme: next });
+}
 
 fn main() {
     // Windows installer/uninstaller CLI interception for `rune bundle --format
@@ -44,6 +106,17 @@ fn main() {
             )
         },
     );
+
+    // Establish per-monitor DPI awareness BEFORE winit/tao query the monitor
+    // scale (see appwatch_platform::hidpi — tao's V2-context bug opens the
+    // window at physical size on 125–150% displays). Borrowed from Zapret GUI.
+    #[cfg(windows)]
+    appwatch_platform::hidpi::establish_process_dpi_awareness();
+
+    // Structured logging — opt-in via RUST_LOG (e.g. `RUST_LOG=info`);
+    // stderr-only, release builds attach no console.
+    env_logger::init();
+    log::info!("AppWatch {} starting", env!("CARGO_PKG_VERSION"));
 
     // Give the process its toast identity (AppUserModelID) before any window
     // opens, so rune-notify toasts post under "AppWatch" on Windows and are a
@@ -88,6 +161,7 @@ fn main() {
         // OpenCode's embedded fonts: Inter Variable + IBM Plex Mono (rune-theme-opencode).
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
+        on_key: Some(on_key),
         ..AppSpec::new("AppWatch", (1200.0, 800.0), AppState::load, main_view)
     };
 
@@ -97,7 +171,12 @@ fn main() {
     // `rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())`.
     let mut app = rune::App::new(spec)
         .color_scheme(rune::ColorScheme::System)
-        .titlebar(rune::Titlebar::new(36.0));
+        .titlebar(rune::Titlebar::new(36.0))
+        // Ctrl+Alt+T theme cycle works even when the app is in the tray.
+        .global_shortcut("ctrl+alt+t", global_toggle_theme)
+        // Open centered in the work area instead of wherever the window
+        // manager drops a new window.
+        .centered();
     let handle = app.handle();
 
     // Tray state shared with the icon's thread: the live icon slot (Settings →
@@ -138,7 +217,10 @@ fn main() {
             Arc::clone(&tray_slot),
             Arc::clone(&tray_shared),
         ) {
+            log::info!("tray icon live");
             app = app.keep_running();
+        } else {
+            log::warn!("tray icon unavailable — closing the window will exit");
         }
     }
 

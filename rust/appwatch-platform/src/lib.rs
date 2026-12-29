@@ -4,6 +4,7 @@ pub mod autostart;
 mod com;
 pub mod dialog_service;
 pub mod elevation;
+pub mod hidpi;
 pub mod icons;
 pub mod launcher;
 pub mod native_bridge;

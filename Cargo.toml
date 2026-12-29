@@ -67,6 +67,7 @@ windows = { version = "0.101", features = [
     "Win32_Security_Cryptography",
     "Win32_Security",
     "Win32_Security_WinTrust",
+    "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
@@ -100,4 +101,10 @@ panic = "abort"
 
 [profile.dev]
 opt-level = 0
-debug = 2
+# Line tables only: full debug info on the whole dependency graph dominated
+# link time (test builds took ~15 min); the app crate keeps enough for
+# backtraces, dependencies carry no debug info at all (pattern: Zapret GUI).
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

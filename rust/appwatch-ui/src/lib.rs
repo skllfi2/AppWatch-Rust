@@ -21,6 +21,7 @@ use appwatch_infra::{
     catalog::CatalogService,
     file_store::FileStore,
     github_client::GitHubClient,
+    self_update::SelfUpdateCheck,
     update_engine::{ApplyResult, UpdateEngine},
     update_history_store::UpdateHistoryStore,
     version_store::VersionStore,
@@ -1184,6 +1185,9 @@ pub struct AppState {
     /// Set by `SettingsSelfUpdateCheck`, consumed by the self-update dialog to
     /// gate the Apply button — replaces string-matching against `status_message`.
     pub self_update_available: Option<String>,
+    /// Whether the navigation sidebar is expanded. Session-only state flipped
+    /// by the titlebar toggle (persisting it would need an AppConfig field).
+    pub sidebar_open: bool,
 }
 
 impl AppState {
@@ -1306,6 +1310,7 @@ impl AppState {
             card_menu_open: None,
             header_menu_open: false,
             self_update_available: None,
+            sidebar_open: true,
         };
         state.init_catalog();
         state
@@ -2171,6 +2176,16 @@ impl AppState {
                                     s.status_message = Some(s.ts("status.check_all_failed", &[("error", &e)]));
                                 }
                             }
+                            // Async results also land as a toast when the user
+                            // enabled them; the sidebar footer stays the
+                            // always-on channel.
+                            if s.config.toast_notifications_enabled {
+                                let title = s.t("app.title");
+                                let body = s.status_message.clone().unwrap_or_default();
+                                if !body.is_empty() {
+                                    post_toast(&title, &body);
+                                }
+                            }
                         },
                     );
                 }
@@ -2302,6 +2317,16 @@ impl AppState {
                                 Err(e) => {
                                     s.status_message =
                                         Some(s.ts("status.update_all_failed", &[("error", &e)]));
+                                }
+                            }
+                            // Async results also land as a toast when the user
+                            // enabled them; the sidebar footer stays the
+                            // always-on channel.
+                            if s.config.toast_notifications_enabled {
+                                let title = s.t("app.title");
+                                let body = s.status_message.clone().unwrap_or_default();
+                                if !body.is_empty() {
+                                    post_toast(&title, &body);
                                 }
                             }
                         },
@@ -3695,22 +3720,37 @@ impl AppState {
                         |s, outcome| {
                             s.is_busy = false;
                             match outcome {
-                                Ok(Some(v)) => {
+                                Ok(SelfUpdateCheck::Available(v)) => {
                                     s.self_update_available = Some(v.clone());
                                     s.status_message = Some(s.ts(
                                         "status.self_update_available",
                                         &[("version", &v)],
                                     ));
                                 }
-                                Ok(None) => {
+                                Ok(SelfUpdateCheck::UpToDate) => {
                                     s.self_update_available = None;
                                     s.status_message = Some(s.t("status.self_update_uptodate"));
+                                }
+                                Ok(SelfUpdateCheck::NoReleases) => {
+                                    s.self_update_available = None;
+                                    s.status_message =
+                                        Some(s.t("status.self_update_no_releases"));
                                 }
                                 Err(e) => {
                                     s.status_message = Some(s.ts(
                                         "status.self_update_check_failed",
                                         &[("error", &e)],
                                     ));
+                                }
+                            }
+                            // Async results also land as a toast when the user
+                            // enabled them — the dialog may already be closed
+                            // (e.g. the About-page check button).
+                            if s.config.toast_notifications_enabled {
+                                let title = s.t("app.title");
+                                let body = s.status_message.clone().unwrap_or_default();
+                                if !body.is_empty() {
+                                    post_toast(&title, &body);
                                 }
                             }
                         },

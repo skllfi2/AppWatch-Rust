@@ -32,6 +32,43 @@ pub enum SelfUpdateError {
 
 pub type SelfUpdateResult<T> = Result<T, SelfUpdateError>;
 
+/// Outcome of a self-update version check — honest states (pattern: Zapret
+/// GUI's `classify_program_release`): "no releases published yet" is NOT
+/// "up to date".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SelfUpdateCheck {
+    /// The latest release equals the current version.
+    UpToDate,
+    /// The releases repository has no releases published yet.
+    NoReleases,
+    /// A newer version is available (normalized tag, `v` prefix stripped).
+    Available(String),
+}
+
+/// Normalize a release tag for comparison: CI publishes `v*` tags while
+/// `CARGO_PKG_VERSION` carries no prefix — comparing raw tags (`v0.2.0` vs
+/// `0.2.0`) reported a phantom update forever.
+pub fn normalize_tag(tag: &str) -> &str {
+    match tag.strip_prefix('v').or_else(|| tag.strip_prefix('V')) {
+        Some(rest) => rest,
+        None => tag,
+    }
+}
+
+/// Pure classification of the newest release tag against the current version
+/// (testable without network — pattern: Zapret GUI).
+pub fn classify_releases(latest_tags: &[String], current_version: &str) -> SelfUpdateCheck {
+    let Some(latest) = latest_tags.first() else {
+        return SelfUpdateCheck::NoReleases;
+    };
+    let latest = normalize_tag(latest);
+    if latest != normalize_tag(current_version) {
+        SelfUpdateCheck::Available(latest.to_string())
+    } else {
+        SelfUpdateCheck::UpToDate
+    }
+}
+
 /// Self-update service — checks for and applies updates to AppWatch itself.
 pub struct SelfUpdateService {
     app_name: String,
@@ -141,23 +178,15 @@ impl SelfUpdateService {
         &mut self,
         owner: &str,
         repo: &str,
-    ) -> SelfUpdateResult<Option<String>> {
+    ) -> SelfUpdateResult<SelfUpdateCheck> {
         let mut github_client = GitHubClient::new(None);
         let releases = github_client
             .get_releases_async(owner, repo)
             .await
             .map_err(SelfUpdateError::GitHub)?;
 
-        if releases.is_empty() {
-            return Ok(None);
-        }
-
-        let latest = &releases[0];
-        if latest.tag_name != self.current_version {
-            Ok(Some(latest.tag_name.clone()))
-        } else {
-            Ok(None)
-        }
+        let tags: Vec<String> = releases.iter().map(|r| r.tag_name.clone()).collect();
+        Ok(classify_releases(&tags, &self.current_version))
     }
 }
 
@@ -186,13 +215,35 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn check_for_update_lightweight_returns_none_without_network() {
+    async fn check_for_update_lightweight_is_tolerant_offline() {
         let mut svc = SelfUpdateService::new("AppWatch", "1.0.0");
         // No network available — this will fail with a GitHub client error,
         // which is expected behavior.
         let _result = svc
             .check_for_update_lightweight("AppWatch", "AppWatch-Rust")
             .await;
-        // Either Err (network failure) or Ok(None) — both acceptable.
+        // Either Err (network failure) or a valid check state — both acceptable.
+    }
+
+    #[test]
+    fn normalize_tag_strips_v_prefix() {
+        assert_eq!(normalize_tag("v0.2.0"), "0.2.0");
+        assert_eq!(normalize_tag("V0.2.0"), "0.2.0");
+        assert_eq!(normalize_tag("0.2.0"), "0.2.0");
+    }
+
+    #[test]
+    fn classify_releases_honest_states() {
+        // No releases published yet — NOT "up to date".
+        assert_eq!(classify_releases(&[], "0.1.0"), SelfUpdateCheck::NoReleases);
+        // The CI `v` prefix must not create a phantom update.
+        assert_eq!(
+            classify_releases(&["v0.1.0".to_string()], "0.1.0"),
+            SelfUpdateCheck::UpToDate
+        );
+        assert_eq!(
+            classify_releases(&["v0.2.0".to_string()], "0.1.0"),
+            SelfUpdateCheck::Available("0.2.0".to_string())
+        );
     }
 }
