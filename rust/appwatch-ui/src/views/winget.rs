@@ -106,8 +106,8 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 rune_kit::TextInput::new(&s.winget_search)
                     .label(s.t("winget.search_placeholder"))
                     .placeholder(s.t("winget.search_placeholder"))
-                    .width(None)
                     .on_edit(|s: &mut AppState| &mut s.winget_search)
+                    // No .width(None): 100% width would wrap the install row.
                     .build(&k)
                     .key("winget-search")
                     .grow(1.0),
@@ -116,8 +116,8 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 rune_kit::TextInput::new(&s.package_input)
                     .label(s.t("winget.btn_install"))
                     .placeholder(s.t("winget.col_id"))
-                    .width(None)
                     .on_edit(|s: &mut AppState| &mut s.package_input)
+                    // No .width(None): 100% width would wrap the install row.
                     .build(&k)
                     .key("winget-install-id")
                     .grow(1.0),

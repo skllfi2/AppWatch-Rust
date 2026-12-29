@@ -129,8 +129,13 @@ pub fn stat_card(
     if let Some(i) = icon {
         head = head.child(rune::icon(i, 14.0));
     }
+    // grow + min width, NOT w_full: stat cards sit in `flex_wrap` metric rows,
+    // and a width:100% item monopolises its line — the whole row used to stack
+    // one card per line (vertical waste, empty right halves). With grow the
+    // cards share the row and wrap to a grid only when the window is narrow.
     col()
-        .w_full()
+        .grow(1.0)
+        .min_w(140.0)
         .padding(12.0)
         .gap(4.0)
         .fill(t.card)

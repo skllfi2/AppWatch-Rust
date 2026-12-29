@@ -88,8 +88,7 @@ pub fn about_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .font(ui::CAPTION)
                 .color(t.text_secondary),
         ],
-    )
-    .grow(1.0);
+    );
     // Real interactive links (rune_kit::Link), not dead text rows.
     const REPO: &str = "https://github.com/skllfi2/AppWatch-Rust";
     let links_card = ui::modern_card(
@@ -109,15 +108,18 @@ pub fn about_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .href(format!("{REPO}/issues/new/choose"))
                 .build(&k),
         ],
-    )
-    .grow(1.0);
+    );
+    // Grow wrappers (min 300 pt each): the w_full cards fill their wrappers,
+    // so the pair shares the row side by side. Putting grow directly on the
+    // w_full cards wrapped them one-per-line (a 100%-wide item monopolises
+    // its flex line) — the two columns used to stack vertically.
     container = container.child(
         row()
             .w_full()
             .gap(12.0)
             .flex_wrap()
-            .child(license_card)
-            .child(links_card),
+            .child(col().grow(1.0).min_w(300.0).child(license_card))
+            .child(col().grow(1.0).min_w(300.0).child(links_card)),
     );
 
     container

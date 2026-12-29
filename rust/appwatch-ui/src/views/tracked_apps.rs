@@ -380,8 +380,8 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El
             rune_kit::TextInput::new(&s.tracked_search)
                 .label(s.t("tracked.search_placeholder"))
                 .placeholder(s.t("tracked.search_placeholder"))
-                .width(None)
                 .on_edit(|s: &mut AppState| &mut s.tracked_search)
+                // No .width(None): 100% width would wrap the view-mode control.
                 .build(&k)
                 .key("tracked-search")
                 .grow(1.0),

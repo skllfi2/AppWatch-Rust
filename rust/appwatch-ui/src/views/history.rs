@@ -38,8 +38,8 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 rune_kit::TextInput::new(&s.history_search)
                     .label(s.t("history.search_placeholder"))
                     .placeholder(s.t("history.search_placeholder"))
-                    .width(None)
                     .on_edit(|s: &mut AppState| &mut s.history_search)
+                    // No .width(None): 100% width would wrap the filter row.
                     .build(&k)
                     .key("history-search")
                     .grow(1.0),

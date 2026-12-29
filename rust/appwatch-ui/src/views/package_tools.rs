@@ -59,8 +59,8 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     rune_kit::TextInput::new(&s.package_input)
                         .label(s.t("package_tools.btn_install"))
                         .placeholder(s.t("package_tools.placeholder_install_global"))
-                        .width(None)
                         .on_edit(|s: &mut AppState| &mut s.package_input)
+                        // No .width(None): 100% width would wrap the button.
                         .build(&k)
                         .key("package-install-input")
                         .grow(1.0),

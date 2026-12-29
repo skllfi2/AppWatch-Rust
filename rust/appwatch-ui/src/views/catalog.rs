@@ -33,8 +33,8 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             rune_kit::TextInput::new(&s.catalog_search)
                 .label(s.t("catalog.search_placeholder"))
                 .placeholder(s.t("catalog.search_placeholder"))
-                .width(None)
                 .on_edit(|s: &mut AppState| &mut s.catalog_search)
+                // No .width(None): 100% width would wrap the toolbar buttons.
                 .build(&k)
                 .key("catalog-search")
                 .grow(1.0),
