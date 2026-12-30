@@ -583,7 +583,6 @@ pub enum HostCommand {
     CatalogClearMy,
 
     /// Settings
-    SettingsLoad,
     SettingsSave {
         language: Option<String>,
         theme: Option<String>,
@@ -609,11 +608,9 @@ pub enum HostCommand {
     SettingsImportApps,
     SettingsExportFullBackup,
     SettingsRestoreFullBackup,
-    SettingsCopyAppsList,
     SettingsCleanTempFiles,
     SettingsClearVersionCache,
     SettingsRefreshIconsNow,
-    SettingsTestNotification,
     SettingsTestSound,
     SettingsSelfUpdateCheck,
     SettingsSelfUpdateApply,
@@ -3780,7 +3777,7 @@ impl AppState {
                 CommandResult::Updated
             }
             // Settings
-            HostCommand::SettingsLoad => CommandResult::Ok,
+
             HostCommand::SettingsSave {
                 language,
                 theme,
@@ -4063,26 +4060,6 @@ impl AppState {
                     },
                 }
             }
-            HostCommand::SettingsCopyAppsList => {
-                let list: Vec<String> = self
-                    .tracked_apps
-                    .iter()
-                    .map(|a| {
-                        format!(
-                            "{} {}",
-                            a.name,
-                            a.current_version.clone().unwrap_or_default()
-                        )
-                    })
-                    .collect();
-                let copied = copy_to_clipboard(&list.join("\n"));
-                self.notify(if copied {
-                    self.t("status.apps_list_copied")
-                } else {
-                    self.t("status.copy_failed")
-                });
-                CommandResult::Ok
-            }
             HostCommand::SettingsCleanTempFiles => {
                 let staging = self.paths.data_root.join("staging");
                 let removed = remove_dir_contents(&staging);
@@ -4104,18 +4081,6 @@ impl AppState {
                 }
                 self.notify(self.t("status.icons_refreshed"));
                 CommandResult::Ok
-            }
-            HostCommand::SettingsTestNotification => {
-                let title = self.t("notification.title");
-                if post_toast(&title, "Test notification") {
-                    self.notify(self.t("status.test_notification_sent"));
-                    CommandResult::Ok
-                } else {
-                    self.notify(self.t("status.notifications_unavailable"));
-                    CommandResult::Error {
-                        message: self.t("status.notifications_unavailable"),
-                    }
-                }
             }
             HostCommand::SettingsTestSound => {
                 #[cfg(windows)]

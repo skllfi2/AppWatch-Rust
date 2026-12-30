@@ -281,7 +281,7 @@
   "status.updating": "Обновление {app}...",
   "status.apply_failed": "Не удалось применить для {app}: {error}",
   "status.app_not_found": "Приложение не найдено: {app}",
-  "status.apps_list_copied": "Список приложений скопирован в буфер обмена",
+  
   "status.auto_applying": "Автоприменение {app}...",
   "status.autostart_failed": "Не удалось обновить запись автозапуска в реестре",
   "status.backup_invalid": "В резервной копии нет корректной конфигурации",
@@ -330,7 +330,7 @@
   "status.launch_failed": "Не удалось запустить {app}: {path}",
   "status.launched": "Запущено: {app}",
   "status.notification_posted": "Уведомление: {title} — {body}",
-  "status.notifications_unavailable": "Уведомления недоступны",
+  
   "status.pat_cleared": "GitHub PAT очищен",
   "status.pat_empty": "GitHub PAT пуст",
   "status.pat_encrypt_failed": "Не удалось зашифровать PAT: {error}",
@@ -369,7 +369,7 @@
   "status.stars_importing": "Импорт starred GitHub для {username}...",
   "status.system_info_copied": "Системная информация скопирована в буфер обмена",
   "status.temp_cleaned": "Очищено временных записей: {removed}",
-  "status.test_notification_sent": "Тестовое уведомление отправлено",
+  
   "status.test_sound_played": "Тестовый звук воспроизведен",
   "status.tray_hidden": "Значок в трее скрыт",
   "status.tray_shown": "Значок в трее показан",

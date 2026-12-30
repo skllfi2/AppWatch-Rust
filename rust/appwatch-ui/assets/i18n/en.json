@@ -281,7 +281,7 @@
   "status.updating": "Updating {app}...",
   "status.apply_failed": "Failed to apply for {app}: {error}",
   "status.app_not_found": "App not found: {app}",
-  "status.apps_list_copied": "Application list copied to clipboard",
+  
   "status.auto_applying": "Auto-applying {app}...",
   "status.autostart_failed": "Failed to update autostart registry entry",
   "status.backup_invalid": "Backup has no valid config",
@@ -330,7 +330,7 @@
   "status.launch_failed": "Failed to launch {app}: {path}",
   "status.launched": "Launched {app}",
   "status.notification_posted": "Notification: {title} — {body}",
-  "status.notifications_unavailable": "Notifications unavailable",
+  
   "status.pat_cleared": "GitHub PAT cleared",
   "status.pat_empty": "GitHub PAT is empty",
   "status.pat_encrypt_failed": "Failed to encrypt PAT: {error}",
@@ -369,7 +369,7 @@
   "status.stars_importing": "Importing GitHub stars for {username}...",
   "status.system_info_copied": "System info copied to clipboard",
   "status.temp_cleaned": "Cleaned {removed} temp entries",
-  "status.test_notification_sent": "Test notification sent",
+  
   "status.test_sound_played": "Test sound played",
   "status.tray_hidden": "Tray icon hidden",
   "status.tray_shown": "Tray icon shown",

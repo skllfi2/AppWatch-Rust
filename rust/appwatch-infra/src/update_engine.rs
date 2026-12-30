@@ -49,23 +49,6 @@ pub enum ApplyResult {
     Uninstalled,
 }
 
-/// Stage of an update operation (for progress callbacks).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UpdateOperation {
-    Check,
-    Download,
-    Verify,
-    Apply,
-    HealthCheck,
-    Done,
-}
-
-/// Progress callback: called with the current operation and fraction (0..=1).
-pub type ProgressCallback = Box<dyn Fn(UpdateOperation, f32) + Send + Sync>;
-
-/// Health check callback: returns true if the updated app is healthy.
-pub type HealthCheckCallback = Box<dyn Fn() -> bool + Send + Sync>;
-
 /// A downloaded release payload plus whether its integrity was verified.
 #[derive(Debug, Clone)]
 pub struct VerifiedDownload {
@@ -1694,13 +1677,4 @@ mod tests {
         assert_ne!(installed, uninstalled);
     }
 
-    #[test]
-    fn update_operation_variants() {
-        assert_eq!(UpdateOperation::Check as u32, 0);
-        assert_eq!(UpdateOperation::Download as u32, 1);
-        assert_eq!(UpdateOperation::Verify as u32, 2);
-        assert_eq!(UpdateOperation::Apply as u32, 3);
-        assert_eq!(UpdateOperation::HealthCheck as u32, 4);
-        assert_eq!(UpdateOperation::Done as u32, 5);
-    }
 }

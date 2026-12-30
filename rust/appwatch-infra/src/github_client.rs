@@ -239,31 +239,6 @@ impl GitHubClient {
         )
     }
 
-    /// Try to find the repository icon/avatar URL.
-    pub async fn try_find_repo_icon_url_async(
-        &mut self,
-        owner: &str,
-        repo: &str,
-    ) -> GitHubResult<Option<String>> {
-        let url = format!("{}/repos/{}/{}/", self.base_url, owner, repo);
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(GitHubClientError::Http)?;
-        self.update_rate_limit(response.headers());
-
-        if !response.status().is_success() {
-            return Ok(None);
-        }
-
-        let body = response.text().await.map_err(GitHubClientError::Http)?;
-        let repo_data: GitHubRepo = serde_json::from_str(&body).map_err(GitHubClientError::Json)?;
-
-        Ok(Some(repo_data.owner.avatar_url))
-    }
-
     /// Fetch repositories starred by `username` (GitHub `GET /users/{username}/starred`).
     pub async fn get_starred_async(&mut self, username: &str) -> GitHubResult<Vec<StarredRepo>> {
         let url = format!("{}/users/{}/starred", self.base_url, username);
@@ -389,16 +364,6 @@ fn normalize_digest(digest: Option<&str>) -> Option<String> {
     } else {
         Some(hex.to_string())
     }
-}
-
-#[derive(Debug, Deserialize)]
-struct GitHubRepo {
-    owner: GitHubOwner,
-}
-
-#[derive(Debug, Deserialize)]
-struct GitHubOwner {
-    avatar_url: String,
 }
 
 /// A starred repository returned by the GitHub starred API.
