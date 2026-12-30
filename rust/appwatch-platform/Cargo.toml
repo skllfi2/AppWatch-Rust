@@ -1,6 +1,6 @@
 [package]
 name = "appwatch-platform"
-description = "AppWatch platform-specific code — Windows registry, tray, notifications, elevation"
+description = "AppWatch platform-specific code - Windows registry, tray, notifications, shortcuts"
 version = "0.1.0"
 edition = "2024"
 

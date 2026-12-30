@@ -200,6 +200,9 @@ pub fn create_tray(handle: AppHandle<AppState>, slot: TraySlot, shared: TrayShar
                         sound_effects_enabled: None,
                         auto_refresh_icons: None,
                         autostart_enabled: Some(!s.autostart_enabled),
+                        strict_verification: None,
+                        vt_check_enabled: None,
+                        vt_api_key: None,
                     });
                 });
             }

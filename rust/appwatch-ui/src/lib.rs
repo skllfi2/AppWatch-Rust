@@ -596,6 +596,9 @@ pub enum HostCommand {
         sound_effects_enabled: Option<bool>,
         auto_refresh_icons: Option<bool>,
         autostart_enabled: Option<bool>,
+        strict_verification: Option<bool>,
+        vt_check_enabled: Option<bool>,
+        vt_api_key: Option<String>,
     },
     SettingsSavePat,
     SettingsClearPat,
@@ -706,13 +709,19 @@ impl AppServices {
     /// Create platform services for the given config and paths.
     #[cfg(windows)]
     pub fn new_windows(config: &AppConfig, paths: &AppPaths) -> Self {
-        let github_client = GitHubClient::new(config.github_token.clone());
+        // The stored token is DPAPI ciphertext (or legacy plaintext) — the
+        // API client must receive the decrypted value. Before this wiring
+        // the ciphertext went out as the Bearer token and every
+        // authenticated call failed with 401.
+        let github_client = GitHubClient::new(AppConfig::effective_github_token(
+            config.github_token.as_deref(),
+        ));
         let file_store = FileStore::new();
         let version_store = VersionStore::new(paths.versions_root.clone());
         let staging_root = paths.data_root.join("staging");
         let _ = std::fs::create_dir_all(&staging_root);
 
-        let update_engine = UpdateEngine::with_platform_services(
+        let mut update_engine = UpdateEngine::with_platform_services(
             github_client,
             file_store,
             version_store,
@@ -721,6 +730,15 @@ impl AppServices {
             AppLauncher::new(),
             InstallerTrustService::new(),
         );
+        // Optional VirusTotal reputation gate (hash lookups only — payloads
+        // are never uploaded).
+        if config.vt_check_enabled && !config.vt_api_key.trim().is_empty() {
+            update_engine = update_engine.with_virus_total(
+                appwatch_infra::virus_total_client::VirusTotalClient::new(Some(
+                    config.vt_api_key.trim().to_string(),
+                )),
+            );
+        }
 
         let mut catalog = CatalogService::new();
         catalog.add_seed_source("seed");
@@ -962,6 +980,21 @@ async fn update_one(
         .as_ref()
         .map(PathBuf::from)
         .unwrap_or_else(|| paths.apps_root.join(&app.name));
+    // Boundary-check the install directory before anything destructive
+    // touches it: the engine rewrites it on apply and removes it on
+    // rollback/uninstall — a misconfigured path must never reach those.
+    appwatch_core::path_safety::validate_install_dir(
+        &install_dir,
+        &[
+            paths.data_root.clone(),
+            paths
+                .config_file
+                .parent()
+                .map(PathBuf::from)
+                .unwrap_or_default(),
+        ],
+    )
+    .map_err(|e| e.to_string())?;
     if let Some(parent) = install_dir.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -981,10 +1014,37 @@ async fn update_one(
             .await;
     }
 
+    // Real health check for the strategies with a known exe location
+    // (portable replace): launch the updated executable and observe it
+    // stays alive for the configured window — failure triggers the
+    // engine's rollback. Installer-driven strategies choose their own
+    // location; nothing reliable to probe there.
+    let health_exe = if matches!(app.strategy, UpdateStrategy::PortableReplace) {
+        app.executable_name
+            .as_ref()
+            .map(|n| install_dir.join(n))
+    } else {
+        None
+    };
+    let health_proc = app
+        .process_name
+        .clone()
+        .or_else(|| app.executable_name.clone());
+    let health = build_health_check(
+        &services,
+        health_exe,
+        health_proc,
+        config.health_check_seconds.max(1) as u32,
+        Arc::clone(&services.cancel_requested),
+    );
     let result = engine
-        .apply_update(&mut app, &download, &install_dir, &release.tag_name, || {
-            true
-        })
+        .apply_update(
+            &mut app,
+            &download.path,
+            &install_dir,
+            &release.tag_name,
+            health,
+        )
         .await
         .map_err(|e| e.to_string())?;
 
@@ -1008,6 +1068,68 @@ async fn update_one(
     let _ = store.append(&entry).await;
 
     Ok((app, result, release.tag_name, notes))
+}
+
+/// Build the health-check callback for [`update_one`].
+///
+/// Portable-replace updates know the exe location: launch the updated
+/// executable and observe it stays alive for the configured window (the
+/// `update_health_check` domain logic, finally wired — the call site used
+/// to pass `|| true`, so the engine's rollback could never fire). A false
+/// outcome triggers rollback. Installer-driven strategies choose their own
+/// location — nothing reliable to probe, trivially healthy.
+#[cfg(windows)]
+fn build_health_check(
+    services: &AppServices,
+    health_exe: Option<PathBuf>,
+    health_proc: Option<String>,
+    window: u32,
+    cancel: Arc<AtomicBool>,
+) -> impl Fn() -> bool + Send + Sync + 'static {
+    let ps = services.process_service.clone();
+    let launcher = services.launcher.clone();
+    move || {
+        let (Some(exe), Some(ps)) = (health_exe.as_ref(), ps.as_ref()) else {
+            return true;
+        };
+        let exe_str = exe.to_string_lossy().to_string();
+        let outcome = appwatch_core::update_health_check::verify_startup(
+            Some(&exe_str),
+            health_proc.as_deref(),
+            {
+                let ps = Arc::clone(ps);
+                move |name: &str| ps.lock().map(|s| s.is_running(name)).unwrap_or(true)
+            },
+            {
+                // Clone per call: the inner closure owns its capture, and
+                // the outer closure stays `Fn`.
+                let launcher = launcher.clone();
+                move |exe: &str| {
+                    if let Some(l) = &launcher
+                        && let Ok(g) = l.lock()
+                    {
+                        let _ = g.launch_detached(exe, &[]);
+                    }
+                }
+            },
+            |ms| std::thread::sleep(std::time::Duration::from_millis(ms)),
+            Some(window),
+            &cancel,
+        );
+        outcome.healthy
+    }
+}
+
+/// Non-Windows: no process service to probe with — trivially healthy.
+#[cfg(not(windows))]
+fn build_health_check(
+    _services: &AppServices,
+    _health_exe: Option<PathBuf>,
+    _health_proc: Option<String>,
+    _window: u32,
+    _cancel: Arc<AtomicBool>,
+) -> impl Fn() -> bool + Send + Sync + 'static {
+    || true
 }
 
 /// Uninstall one app via the update engine.
@@ -1045,6 +1167,14 @@ fn remove_dir_contents(dir: &std::path::Path) -> usize {
 
 /// Download a remote catalog JSON document (blocking, used from a worker thread).
 fn fetch_remote_catalog(url: &str) -> Result<String, String> {
+    // Scheme gate: catalog documents arrive over https only (loopback http
+    // allowed for local testing) — a cleartext source can be MITM'd into
+    // injecting fake app entries.
+    if !appwatch_infra::github_client::is_safe_url(url) {
+        return Err(
+            "Catalog source URL must be https (plain http only on loopback)".to_string(),
+        );
+    }
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .user_agent("AppWatch")
@@ -1134,6 +1264,9 @@ pub struct AppState {
     pub details_show_notes: bool,
     /// Editable GitHub PAT input on the Settings page (secret text field).
     pub pat_input: TextEdit,
+    /// Editable VirusTotal API key input on the Settings page (secret text
+    /// field); mirrored into `config.vt_api_key` when saved (Enter).
+    pub vt_key_input: TextEdit,
     /// System dark-mode preference detected by `ThemeService` at startup.
     pub system_dark: Option<bool>,
     /// Extracted app icons keyed by app name: `(width, height, RGBA pixels)`.
@@ -1300,6 +1433,7 @@ impl AppState {
             selected_app: None,
             details_show_notes: false,
             pat_input: TextEdit::default(),
+            vt_key_input: TextEdit::new(config.vt_api_key.clone()),
             system_dark: None,
             app_icon_pixels: HashMap::new(),
             winget_table: TableState::new(),
@@ -1415,7 +1549,16 @@ impl AppState {
         config.theme = self.theme;
         config.auto_check_enabled = self.auto_check_enabled;
         config.auto_apply_updates = self.auto_apply_updates;
-        config.github_token = self.github_token_encrypted.clone();
+        // Migrate a legacy plaintext PAT to DPAPI at write time: what lands
+        // on disk is ciphertext; the in-memory field stays legacy until the
+        // next load (every consumer runs it through effective_github_token,
+        // which decrypts or passes plaintext through).
+        config.github_token = match &self.github_token_encrypted {
+            Some(s) if AppConfig::decrypt_github_token(s).is_err() => {
+                Some(AppConfig::encrypt_github_token(s).unwrap_or_else(|_| s.clone()))
+            }
+            other => other.clone(),
+        };
         config.show_onboarding = self.show_onboarding;
 
         let json = serde_json::to_string_pretty(&config)
@@ -2878,7 +3021,11 @@ impl AppState {
                 self.status_message = Some(self.ts("status.stars_importing", &[("username", username.as_str())]));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
-                    let token = self.github_token_encrypted.clone();
+                    // Decrypt the stored token (DPAPI ciphertext or legacy
+                    // plaintext) — the client must never see the ciphertext.
+                    let token = AppConfig::effective_github_token(
+                        self.github_token_encrypted.as_deref(),
+                    );
                     let username_clone = username.clone();
                     spawn_async(
                         handle,
@@ -3359,6 +3506,13 @@ impl AppState {
                         message: self.t("status.catalog_source_required"),
                     };
                 }
+                // Scheme gate at add time — a cleartext source can be MITM'd
+                // into injecting fake app entries.
+                if !appwatch_infra::github_client::is_safe_url(&url) {
+                    return CommandResult::Error {
+                        message: self.t("catalog.source_invalid_url"),
+                    };
+                }
                 if self
                     .config
                     .catalog_sources
@@ -3524,6 +3678,9 @@ impl AppState {
                 sound_effects_enabled,
                 auto_refresh_icons,
                 autostart_enabled,
+                strict_verification,
+                vt_check_enabled,
+                vt_api_key,
             } => {
                 if let Some(lang) = language {
                     self.language = match lang.as_str() {
@@ -3593,6 +3750,21 @@ impl AppState {
                     {
                         self.autostart_enabled = v;
                     }
+                }
+                // Download hardening: strict verification reads from the
+                // per-call config snapshot (effective immediately); the
+                // VirusTotal client is attached at engine construction —
+                // its hint says a restart is needed.
+                if let Some(v) = strict_verification {
+                    self.config.strict_verification = v;
+                }
+                if let Some(v) = vt_check_enabled {
+                    self.config.vt_check_enabled = v;
+                }
+                if let Some(v) = vt_api_key {
+                    self.config.vt_api_key = v.trim().to_string();
+                    // Keep the masked input in sync with what was stored.
+                    self.vt_key_input = TextEdit::new(self.config.vt_api_key.clone());
                 }
                 // Keep the tray menu's autostart check in sync with the registry.
                 if let Some(shared) = &self.tray_shared {

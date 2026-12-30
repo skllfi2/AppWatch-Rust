@@ -175,6 +175,9 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     sound_effects_enabled: None,
                     auto_refresh_icons: None,
                     autostart_enabled: Some(!s.autostart_enabled),
+                    strict_verification: None,
+                    vt_check_enabled: None,
+                    vt_api_key: None,
                 },
             ),
         ),
@@ -226,10 +229,39 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 sound_effects_enabled: None,
                 auto_refresh_icons: None,
                 autostart_enabled: None,
+                strict_verification: None,
+                vt_check_enabled: None,
+                vt_api_key: None,
             });
         })
         .fit()
         .build(&k);
+    // VirusTotal API key — edited in place (masked like the PAT field),
+    // persisted on Enter via on_action.
+    let vt_key_input = rune_kit::TextInput::new(&s.vt_key_input)
+        .secure()
+        .on_edit(|s: &mut AppState| &mut s.vt_key_input)
+        .on_action(|s: &mut AppState, _tx| {
+            s.dispatch(HostCommand::SettingsSave {
+                language: None,
+                theme: None,
+                auto_check_enabled: None,
+                auto_apply_updates: None,
+                check_interval_hours: None,
+                install_root: None,
+                github_token: None,
+                show_onboarding: None,
+                toast_notifications_enabled: None,
+                sound_effects_enabled: None,
+                auto_refresh_icons: None,
+                autostart_enabled: None,
+                strict_verification: None,
+                vt_check_enabled: None,
+                vt_api_key: Some(s.vt_key_input.text.clone()),
+            });
+        })
+        .build(&k)
+        .key("vt-api-key-input");
     let updates_rows = vec![
         setting_row(
             &t,
@@ -253,6 +285,9 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     sound_effects_enabled: None,
                     auto_refresh_icons: None,
                     autostart_enabled: None,
+                    strict_verification: None,
+                    vt_check_enabled: None,
+                    vt_api_key: None,
                 },
             ),
         ),
@@ -278,6 +313,9 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     sound_effects_enabled: None,
                     auto_refresh_icons: None,
                     autostart_enabled: None,
+                    strict_verification: None,
+                    vt_check_enabled: None,
+                    vt_api_key: None,
                 },
             ),
         ),
@@ -286,6 +324,69 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             &s.t("settings.check_interval"),
             &s.t("settings.check_interval.hint"),
             interval_control,
+        ),
+        // ---- Download integrity hardening ----
+        setting_row(
+            &t,
+            &s.t("settings.strict_verification"),
+            &s.t("settings.strict_verification.hint"),
+            settings_switch(
+                &k,
+                "strict-verification-switch",
+                &s.t("settings.strict_verification"),
+                s.config.strict_verification,
+                HostCommand::SettingsSave {
+                    language: None,
+                    theme: None,
+                    auto_check_enabled: None,
+                    auto_apply_updates: None,
+                    check_interval_hours: None,
+                    install_root: None,
+                    github_token: None,
+                    show_onboarding: None,
+                    toast_notifications_enabled: None,
+                    sound_effects_enabled: None,
+                    auto_refresh_icons: None,
+                    autostart_enabled: None,
+                    strict_verification: Some(!s.config.strict_verification),
+                    vt_check_enabled: None,
+                    vt_api_key: None,
+                },
+            ),
+        ),
+        setting_row(
+            &t,
+            &s.t("settings.vt_check"),
+            &s.t("settings.vt_check.hint"),
+            settings_switch(
+                &k,
+                "vt-check-switch",
+                &s.t("settings.vt_check"),
+                s.config.vt_check_enabled,
+                HostCommand::SettingsSave {
+                    language: None,
+                    theme: None,
+                    auto_check_enabled: None,
+                    auto_apply_updates: None,
+                    check_interval_hours: None,
+                    install_root: None,
+                    github_token: None,
+                    show_onboarding: None,
+                    toast_notifications_enabled: None,
+                    sound_effects_enabled: None,
+                    auto_refresh_icons: None,
+                    autostart_enabled: None,
+                    strict_verification: None,
+                    vt_check_enabled: Some(!s.config.vt_check_enabled),
+                    vt_api_key: None,
+                },
+            ),
+        ),
+        setting_row(
+            &t,
+            &s.t("settings.vt_api_key"),
+            &s.t("settings.vt_api_key.hint"),
+            vt_key_input,
         ),
     ];
     container = container.child(settings_card(
@@ -356,6 +457,9 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     sound_effects_enabled: None,
                     auto_refresh_icons: None,
                     autostart_enabled: None,
+                    strict_verification: None,
+                    vt_check_enabled: None,
+                    vt_api_key: None,
                 },
             ),
         ),
@@ -381,6 +485,9 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     sound_effects_enabled: Some(!s.config.sound_effects_enabled),
                     auto_refresh_icons: None,
                     autostart_enabled: None,
+                    strict_verification: None,
+                    vt_check_enabled: None,
+                    vt_api_key: None,
                 },
             ),
         ),
@@ -406,6 +513,9 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     sound_effects_enabled: None,
                     auto_refresh_icons: Some(!s.config.auto_refresh_icons),
                     autostart_enabled: None,
+                    strict_verification: None,
+                    vt_check_enabled: None,
+                    vt_api_key: None,
                 },
             ),
         ),
@@ -711,6 +821,9 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             sound_effects_enabled: None,
             auto_refresh_icons: None,
             autostart_enabled: None,
+            strict_verification: None,
+            vt_check_enabled: None,
+            vt_api_key: None,
         }
     };
     let onboarding_rows = vec![setting_row(

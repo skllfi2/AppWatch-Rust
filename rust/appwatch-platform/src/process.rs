@@ -12,7 +12,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess,
+    GetExitCodeProcess, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
 };
 
 /// Process service — enumerate, check, and kill processes by name.
@@ -59,6 +60,92 @@ impl ProcessService {
             let _ = CloseHandle(handle);
         }
         Ok(())
+    }
+
+    /// Stop every process whose executable image is exactly `exe_path`.
+    ///
+    /// Safety: unlike [`Self::kill`] (which matches bare process names and
+    /// can collide with an unrelated application), candidates are verified
+    /// by their full image path. Graceful first (`taskkill /PID`, which
+    /// posts WM_CLOSE so the app can save state), then `TerminateProcess`
+    /// for anything still alive after a 3-second wait. Returns `true` when
+    /// nothing is running or everything matched was stopped.
+    pub fn stop_by_exe_path(&self, exe_path: &Path) -> bool {
+        // Candidate targets: the path as given, plus a ".exe"-suffixed
+        // variant when the caller passed a bare process name.
+        let mut targets = vec![path_key(exe_path)];
+        if exe_path.extension().is_none() {
+            targets.push(path_key(&exe_path.with_extension("exe")));
+        }
+        let Some(file_name) = exe_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+        else {
+            return true;
+        };
+
+        let mut matched: Vec<u32> = Vec::new();
+        for pid in self.find_pids_by_name(&file_name) {
+            if let Some(image) = self.image_path(pid)
+                && targets.iter().any(|t| path_key(Path::new(&image)) == *t)
+            {
+                matched.push(pid);
+            }
+        }
+        if matched.is_empty() {
+            return true; // not running
+        }
+
+        // Graceful first: taskkill /PID posts WM_CLOSE and lets the app
+        // save state; force only what ignores it.
+        for pid in &matched {
+            let _ = appwatch_core::process_utils::hidden_command("taskkill")
+                .args(["/PID", &pid.to_string()])
+                .status();
+        }
+        for _ in 0..12 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            if !matched.iter().any(|pid| self.is_pid_alive(*pid)) {
+                return true;
+            }
+        }
+        let mut ok = true;
+        for pid in matched.into_iter().filter(|pid| self.is_pid_alive(*pid)) {
+            ok &= self.kill_pid(pid).is_ok();
+        }
+        ok
+    }
+
+    /// Full executable image path of a PID, or `None` when the process is
+    /// gone or the query is denied.
+    fn image_path(&self, pid: u32) -> Option<String> {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(buf.as_mut_ptr()),
+                &mut len,
+            )
+            .is_ok();
+            let _ = CloseHandle(handle);
+            ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
+        }
+    }
+
+    /// Whether a PID is still alive (exit code STILL_ACTIVE).
+    fn is_pid_alive(&self, pid: u32) -> bool {
+        unsafe {
+            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                return false;
+            };
+            let mut code: u32 = 0;
+            let alive = GetExitCodeProcess(handle, &mut code).is_ok() && code == 259;
+            let _ = CloseHandle(handle);
+            alive
+        }
     }
 
     // ── private helpers ──────────────────────────────────────────────
@@ -149,9 +236,39 @@ fn extract_exe_name(buf: &[u16]) -> String {
     String::from_utf16_lossy(&buf[..len])
 }
 
+/// Normalized comparison key for image paths: canonical when resolvable,
+/// else the path as-is — lowercased and trailing-separator-trimmed so
+/// case and separator differences never split a match.
+fn path_key(p: &Path) -> String {
+    let canon = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let s = canon.to_string_lossy().trim_end_matches(['\\', '/']).to_string();
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_by_exe_path_missing_target_returns_true() {
+        // Nothing can match a path that was never an executable; the call
+        // must not fail the update over a non-running app.
+        let svc = ProcessService::new();
+        assert!(svc.stop_by_exe_path(Path::new(
+            r"C:\definitely\not\installed\app-xyz123.exe"
+        )));
+    }
+
+    #[test]
+    fn path_key_normalizes_case_and_separators() {
+        let a = path_key(Path::new(r"C:\Tools\App.EXE"));
+        let b = path_key(Path::new(r"c:\tools\app.exe"));
+        assert_eq!(a, b);
+    }
 
     #[test]
     fn is_running_current_process() {

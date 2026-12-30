@@ -48,6 +48,7 @@ pub mod markdown_cleaner;
 pub mod models;
 pub mod package_tool_update;
 pub mod path_macro_resolver;
+pub mod path_safety;
 pub mod policy;
 pub mod preflight;
 pub mod process_utils;

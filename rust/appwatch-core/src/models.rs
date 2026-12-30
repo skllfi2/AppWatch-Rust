@@ -278,6 +278,19 @@ pub struct AppConfig {
     /// User-added remote catalog sources.
     #[serde(default)]
     pub catalog_sources: Vec<CatalogSourceConfig>,
+    /// Reject downloads whose integrity cannot be verified (no API digest
+    /// and no companion `.sha256` asset). Hardening switch: with it on, an
+    /// unverifiable release fails the update instead of being applied.
+    #[serde(default)]
+    pub strict_verification: bool,
+    /// VirusTotal API key (optional). Used only when `vt_check_enabled`.
+    #[serde(default)]
+    pub vt_api_key: String,
+    /// Look up downloaded release payloads on VirusTotal by hash (never
+    /// uploads the file) before applying; blocks on a multi-engine malicious
+    /// consensus.
+    #[serde(default)]
+    pub vt_check_enabled: bool,
 }
 
 impl Default for AppConfig {
@@ -309,6 +322,9 @@ impl Default for AppConfig {
             release_quarantine_hours: 2,
             autostart_enabled: false,
             catalog_sources: Vec::new(),
+            strict_verification: false,
+            vt_api_key: String::new(),
+            vt_check_enabled: false,
         }
     }
 }
@@ -444,6 +460,23 @@ impl AppConfig {
         {
             let _ = ciphertext;
             Err("DPAPI is Windows-only".into())
+        }
+    }
+
+    /// The usable GitHub token for a stored value.
+    ///
+    /// DPAPI ciphertext is decrypted; a legacy plaintext PAT (stored before
+    /// the DPAPI migration, or copied from an older config) is passed
+    /// through unchanged — `decrypt_github_token` failing on a non-DPAPI
+    /// blob is the discriminator. `None` when absent or empty.
+    pub fn effective_github_token(stored: Option<&str>) -> Option<String> {
+        let stored = stored?.trim();
+        if stored.is_empty() {
+            return None;
+        }
+        match Self::decrypt_github_token(stored) {
+            Ok(plain) if !plain.is_empty() => Some(plain),
+            _ => Some(stored.to_string()),
         }
     }
 }

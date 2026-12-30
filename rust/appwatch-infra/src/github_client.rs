@@ -36,6 +36,27 @@ pub enum GitHubClientError {
 
     #[error("File not found: {path}")]
     NotFound { path: String },
+
+    #[error("Unsafe URL (https required; plain http only on loopback): {url}")]
+    UnsafeUrl { url: String },
+}
+
+/// True when `url` is safe to fetch: https only, plus plain http on
+/// loopback hosts (explicit local mirrors and test fixtures). Applied to
+/// every download and to each redirect hop, so a malicious or compromised
+/// feed cannot downgrade a payload fetch to cleartext.
+pub fn is_safe_url(url: &str) -> bool {
+    match reqwest::Url::parse(url) {
+        Ok(u) => match u.scheme() {
+            "https" => true,
+            "http" => matches!(
+                u.host_str(),
+                Some("localhost") | Some("127.0.0.1") | Some("::1") | Some("[::1]")
+            ),
+            _ => false,
+        },
+        Err(_) => false,
+    }
 }
 
 pub type GitHubResult<T> = Result<T, GitHubClientError>;
@@ -71,6 +92,18 @@ impl GitHubClient {
         Self {
             client: reqwest::Client::builder()
                 .default_headers(headers)
+                // Redirects are re-checked: a https API response must not be
+                // able to bounce the download to cleartext http. Custom
+                // policies carry no built-in loop protection — cap the chain.
+                .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                    if attempt.previous().len() > 10 {
+                        attempt.error("too many redirects")
+                    } else if is_safe_url(attempt.url().as_str()) {
+                        attempt.follow()
+                    } else {
+                        attempt.stop()
+                    }
+                }))
                 .build()
                 .expect("reqwest client build failed"),
             etag_cache: HashMap::new(),
@@ -263,6 +296,11 @@ impl GitHubClient {
     // ── private helpers ──────────────────────────────────────────────
 
     async fn download_single(&self, url: &str, dest: &Path) -> GitHubResult<()> {
+        if !is_safe_url(url) {
+            return Err(GitHubClientError::UnsafeUrl {
+                url: url.to_string(),
+            });
+        }
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent)
                 .await
@@ -408,6 +446,23 @@ mod tests {
         assert_eq!(normalize_digest(Some("  sha256:ff  ")).as_deref(), Some("ff"));
         assert_eq!(normalize_digest(None), None);
         assert_eq!(normalize_digest(Some("")), None);
+    }
+
+    #[test]
+    fn safe_url_scheme_policy() {
+        // https anywhere is fine.
+        assert!(is_safe_url("https://github.com/o/r/releases/download/v1/app.zip"));
+        assert!(is_safe_url("https://objects.githubusercontent.com/x"));
+        // Plain http only on loopback.
+        assert!(is_safe_url("http://localhost:8080/app.zip"));
+        assert!(is_safe_url("http://127.0.0.1:8080/app.zip"));
+        assert!(!is_safe_url("http://example.com/app.zip"));
+        // Other schemes and garbage are refused.
+        assert!(!is_safe_url("ftp://example.com/app.zip"));
+        assert!(!is_safe_url("file:///C:/Windows/app.zip"));
+        assert!(!is_safe_url("javascript:alert(1)"));
+        assert!(!is_safe_url("not a url"));
+        assert!(!is_safe_url(""));
     }
 
     #[test]

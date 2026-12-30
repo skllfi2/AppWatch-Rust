@@ -10,11 +10,16 @@ use thiserror::Error;
 use crate::file_store::{FileStore, FileStoreError};
 use crate::github_client::{GitHubClient, GitHubClientError};
 use crate::version_store::VersionStore;
+use crate::virus_total_client::VirusTotalClient;
+use appwatch_core::checksum_parser::{
+    find_checksum_in_release_body, find_companion_checksum_asset, parse_checksum_file,
+};
 use appwatch_core::decision_engine::evaluate;
 use appwatch_core::models::{
-    AppConfig, ReleaseAsset, SystemArchitecture, TrackedApp, UpdateCheckResult, UpdateStatus,
-    UpdateStrategy,
+    AppConfig, ReleaseAsset, ReleaseInfo, SystemArchitecture, TrackedApp, UpdateCheckResult,
+    UpdateStatus, UpdateStrategy,
 };
+use appwatch_core::path_safety::validate_install_dir;
 use appwatch_core::policy::should_auto_apply;
 use appwatch_core::trust_policy::can_run;
 
@@ -59,6 +64,16 @@ pub type ProgressCallback = Box<dyn Fn(UpdateOperation, f32) + Send + Sync>;
 
 /// Health check callback: returns true if the updated app is healthy.
 pub type HealthCheckCallback = Box<dyn Fn() -> bool + Send + Sync>;
+
+/// A downloaded release payload plus whether its integrity was verified.
+#[derive(Debug, Clone)]
+pub struct VerifiedDownload {
+    /// Path to the downloaded file.
+    pub path: PathBuf,
+    /// True when a SHA-256 digest (API-provided, release body, or companion
+    /// checksum asset) was available and matched the file.
+    pub verified: bool,
+}
 
 // ── errors ─────────────────────────────────────────────────────────────
 
@@ -109,6 +124,15 @@ pub enum UpdateEngineError {
 
     #[error("Installer not found: {path}")]
     InstallerNotFound { path: String },
+
+    #[error("download of {asset} has no verifiable checksum and strict verification is enabled")]
+    VerificationRequired { asset: String },
+
+    #[error("VirusTotal reports {count} engine(s) detecting the file as malicious — apply blocked")]
+    ReputationBlocked { count: u32, asset: String },
+
+    #[error("install path rejected: {0}")]
+    UnsafeInstallPath(String),
 }
 
 pub type UpdateEngineResult<T> = Result<T, UpdateEngineError>;
@@ -131,6 +155,10 @@ pub struct UpdateEngine {
 
     #[cfg(windows)]
     trust_service: Option<InstallerTrustService>,
+
+    /// Optional VirusTotal reputation gate (hash lookups only — payloads are
+    /// never uploaded).
+    vt: Option<VirusTotalClient>,
 }
 
 impl UpdateEngine {
@@ -155,6 +183,7 @@ impl UpdateEngine {
             launcher: None,
             #[cfg(windows)]
             trust_service: None,
+            vt: None,
         }
     }
 
@@ -178,7 +207,16 @@ impl UpdateEngine {
             process_service: Some(process_service),
             launcher: Some(launcher),
             trust_service: Some(trust_service),
+            vt: None,
         }
+    }
+
+    /// Attach a VirusTotal reputation client (hash lookups only — files are
+    /// never uploaded). When set, [`Self::apply_update`] blocks payloads a
+    /// multi-engine consensus flags as malicious.
+    pub fn with_virus_total(mut self, client: VirusTotalClient) -> Self {
+        self.vt = Some(client);
+        self
     }
 
     /// Last observed GitHub rate-limit headroom (`None` before the first API
@@ -282,17 +320,28 @@ impl UpdateEngine {
 
     /// Download the chosen asset and verify its SHA-256 digest.
     ///
-    /// If the release asset has a `digest_sha256`, it is used for verification.
-    /// Otherwise, the digest is looked up from the release body or a companion
-    /// checksum asset.
+    /// Expected-digest resolution order: the API-provided asset digest, then
+    /// a hash mentioned in the release body, then a companion checksum asset
+    /// (`<name>.sha256`, `SHA256SUMS.txt`, ... — via
+    /// [`appwatch_core::checksum_parser`], which was ported but never wired
+    /// here). When no digest resolves, the download is flagged unverified —
+    /// and refused outright when `AppConfig::strict_verification` is on.
+    /// Unattended callers (auto-apply) must additionally refuse unverified
+    /// payloads themselves.
     pub async fn download_and_verify(
         &mut self,
-        _release: &appwatch_core::models::ReleaseInfo,
+        release: &ReleaseInfo,
         asset: &ReleaseAsset,
         config: Option<&AppConfig>,
-    ) -> UpdateEngineResult<PathBuf> {
+    ) -> UpdateEngineResult<VerifiedDownload> {
         let download_url = &asset.download_url;
-        let expected_digest = asset.digest_sha256.as_deref();
+        let mut expected_digest = asset
+            .digest_sha256
+            .clone()
+            .or_else(|| find_checksum_in_release_body(release.body.as_deref(), &asset.name));
+        if expected_digest.is_none() {
+            expected_digest = self.companion_checksum(release, asset).await;
+        }
 
         let staging_dir = self.staging_root.join(format!("download_{}", asset.name));
         std::fs::create_dir_all(&staging_dir).map_err(UpdateEngineError::Io)?;
@@ -300,11 +349,16 @@ impl UpdateEngine {
         let download_path = staging_dir.join(&asset.name);
 
         self.github_client
-            .download_file_async(download_url, &download_path, expected_digest, config)
+            .download_file_async(
+                download_url,
+                &download_path,
+                expected_digest.as_deref(),
+                config,
+            )
             .await
             .map_err(|e| UpdateEngineError::DownloadFailed(e.to_string()))?;
 
-        if let Some(expected) = expected_digest {
+        let verified = if let Some(expected) = &expected_digest {
             self.file_store
                 .verify_digest(&download_path, expected)
                 .await
@@ -314,9 +368,55 @@ impl UpdateEngine {
                     }
                     e => UpdateEngineError::FileStore(e),
                 })?;
+            true
+        } else {
+            false
+        };
+
+        if !verified && config.map(|c| c.strict_verification).unwrap_or(false) {
+            let _ = std::fs::remove_file(&download_path);
+            return Err(UpdateEngineError::VerificationRequired {
+                asset: asset.name.clone(),
+            });
         }
 
-        Ok(download_path)
+        Ok(VerifiedDownload {
+            path: download_path,
+            verified,
+        })
+    }
+
+    /// Look up a companion checksum asset for `asset` and return its digest:
+    /// download the small checksum file, parse it, and pick the entry for
+    /// this asset (or the single-hash form).
+    async fn companion_checksum(
+        &self,
+        release: &ReleaseInfo,
+        asset: &ReleaseAsset,
+    ) -> Option<String> {
+        let companion = find_companion_checksum_asset(&release.assets, &asset.name)?;
+        let tmp = self
+            .staging_root
+            .join(format!("checksum_{}", companion.name));
+        if let Some(parent) = tmp.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        self.github_client
+            .download_file_async(&companion.download_url, &tmp, None, None)
+            .await
+            .ok()?;
+        let text = std::fs::read_to_string(&tmp).ok()?;
+        let _ = std::fs::remove_file(&tmp);
+
+        let map = parse_checksum_file(&text);
+        let target = Path::new(&asset.name)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| asset.name.clone());
+        map.get("*")
+            .cloned()
+            .or_else(|| map.get(&asset.name).cloned())
+            .or_else(|| map.get(&target).cloned())
     }
 
     /// Apply a downloaded update to the app's install directory using the
@@ -341,8 +441,25 @@ impl UpdateEngine {
         let from_version = app.current_version.clone().unwrap_or_default();
         let strategy = app.strategy;
 
+        // Optional VirusTotal reputation gate — hash lookup only, the file
+        // is never uploaded. Fail-open on API errors: a VT outage or rate
+        // limit must not block legitimate updates.
+        if let Some(vt) = &self.vt
+            && let Ok(hash) = sha256_file_hex(download_path).await
+            && let Ok(Some(report)) = vt.check_file_hash(&hash).await
+            && reputation_blocks(report.malicious_count)
+        {
+            return Err(UpdateEngineError::ReputationBlocked {
+                count: report.malicious_count,
+                asset: download_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+            });
+        }
+
         // Step 1: Stop the app process if running.
-        self.stop_process_if_running(app)?;
+        self.stop_process_if_running(app, install_dir)?;
 
         // Step 2: Archive current version for rollback.
         if install_dir.exists() {
@@ -400,12 +517,21 @@ impl UpdateEngine {
             return Err(UpdateEngineError::HealthCheckFailed { app_name });
         }
 
-        // Step 6: Restart process if launch_after_update.
+        // Step 6: Restart process if launch_after_update — skipped when a
+        // health check already launched it and it is still running.
         if app.launch_after_update
             && let Some(exe) = &app.executable_name
         {
             let exe_path = install_dir.join(exe);
-            if exe_path.exists() {
+            #[cfg(windows)]
+            let already_running = self
+                .process_service
+                .as_ref()
+                .map(|ps| ps.is_running(exe))
+                .unwrap_or(false);
+            #[cfg(not(windows))]
+            let already_running = false;
+            if exe_path.exists() && !already_running {
                 let _ = self.launch_process(&exe_path, &[]);
             }
         }
@@ -478,21 +604,28 @@ impl UpdateEngine {
             });
         }
 
-        let download_path = self
+        let download = self
             .download_and_verify(&release, &asset, Some(config))
             .await?;
+        // Unattended automation never applies an unverified payload, even
+        // when the global strict flag is off.
+        if !download.verified {
+            return Err(UpdateEngineError::VerificationRequired {
+                asset: asset.name.clone(),
+            });
+        }
 
         let apply_result = self
             .apply_update(
                 app,
-                &download_path,
+                &download.path,
                 install_dir,
                 &release.tag_name,
                 health_check,
             )
             .await?;
 
-        let _ = std::fs::remove_file(&download_path);
+        let _ = std::fs::remove_file(&download.path);
 
         Ok(apply_result)
     }
@@ -543,9 +676,17 @@ impl UpdateEngine {
             });
         }
 
-        let download_path = self
+        let download = self
             .download_and_verify(&release, &asset, Some(config))
             .await?;
+        // Same unattended rule as the auto-apply path: no unverified
+        // payloads without explicit strict-verification consent.
+        if !download.verified {
+            return Err(UpdateEngineError::VerificationRequired {
+                asset: asset.name.clone(),
+            });
+        }
+        let download_path = download.path;
 
         // First install — no previous version to archive.
         let apply_result = match app.strategy {
@@ -603,8 +744,25 @@ impl UpdateEngine {
         app: &TrackedApp,
         _config: &AppConfig,
     ) -> UpdateEngineResult<ApplyResult> {
+        // Step 0: Boundary-check the configured install directory before
+        // anything destructive touches it (the engine removes it wholesale).
+        if let Some(dir) = &app.install_directory {
+            let protected = vec![self
+                .staging_root
+                .parent()
+                .map(PathBuf::from)
+                .unwrap_or_default()];
+            validate_install_dir(Path::new(dir), &protected)
+                .map_err(|e| UpdateEngineError::UnsafeInstallPath(e.to_string()))?;
+        }
+
         // Step 1: Stop the app process if running.
-        self.stop_process_if_running(app)?;
+        let install_dir = app
+            .install_directory
+            .as_deref()
+            .map(PathBuf::from)
+            .unwrap_or_default();
+        self.stop_process_if_running(app, &install_dir)?;
 
         // Step 2: Run uninstaller based on strategy.
         match app.strategy {
@@ -694,6 +852,14 @@ impl UpdateEngine {
             .extract_to_staging(download_path, &extract_staging)
             .await
             .map_err(UpdateEngineError::FileStore)?;
+
+        // Authenticode gate on the payload itself: portable replace overwrites
+        // files and later launches the exe with no installer in between, so
+        // the signature check that guards silent installers guards this path
+        // too (per-app consent via `allow_unsigned_installer`).
+        if let Some(exe) = pick_payload_exe(&extract_staging, app.executable_name.as_deref()) {
+            self.verify_installer_trust(&exe, app.allow_unsigned_installer)?;
+        }
 
         // Replace install directory with rollback support.
         let backup_dir = self
@@ -785,6 +951,9 @@ impl UpdateEngine {
         });
 
         if let Some(updater) = updater_path {
+            // The built-in updater is an executable too — same trust gate as
+            // silent installers.
+            self.verify_installer_trust(&updater, app.allow_unsigned_installer)?;
             #[cfg(windows)]
             {
                 if let Some(launcher) = &self.launcher {
@@ -909,23 +1078,55 @@ impl UpdateEngine {
 
     /// Stop the app process if it is running. Returns `Ok` if stopped or
     /// not running; `Err` if stop failed.
-    fn stop_process_if_running(&self, app: &TrackedApp) -> UpdateEngineResult<()> {
-        if let Some(process_name) = &app.process_name {
-            #[cfg(windows)]
-            {
-                if let Some(ps) = &self.process_service
-                    && ps.is_running(process_name)
-                    && !ps.kill(process_name)
-                {
+    ///
+    /// Prefers the full image path under `install_dir`: name-only matching
+    /// can collide with an unrelated process that happens to share the exe
+    /// name. A configured `process_name` with no local exe (the app lives
+    /// elsewhere) still falls back to the name-scoped stop — an explicit
+    /// user opt-in via the `process_name` field.
+    fn stop_process_if_running(
+        &self,
+        app: &TrackedApp,
+        install_dir: &Path,
+    ) -> UpdateEngineResult<()> {
+        #[cfg(windows)]
+        if let Some(ps) = &self.process_service {
+            let mut exe_names: Vec<String> = Vec::new();
+            if let Some(n) = &app.executable_name {
+                exe_names.push(n.clone());
+            }
+            if let Some(pn) = &app.process_name {
+                let with_ext = if Path::new(pn).extension().is_some() {
+                    pn.clone()
+                } else {
+                    format!("{pn}.exe")
+                };
+                if !exe_names.iter().any(|n| n.eq_ignore_ascii_case(&with_ext)) {
+                    exe_names.push(with_ext);
+                }
+            }
+            for name in &exe_names {
+                if !ps.stop_by_exe_path(&install_dir.join(name)) {
                     return Err(UpdateEngineError::ProcessStopFailed {
-                        name: process_name.clone(),
+                        name: name.clone(),
                     });
                 }
             }
-            #[cfg(not(windows))]
+            // Configured process name with no matching local exe: legacy
+            // name-scoped stop.
+            if app.executable_name.is_none()
+                && let Some(process_name) = &app.process_name
+                && ps.is_running(process_name)
+                && !ps.kill(process_name)
             {
-                let _ = process_name; // process stop only on Windows
+                return Err(UpdateEngineError::ProcessStopFailed {
+                    name: process_name.clone(),
+                });
             }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (app, install_dir); // process stop only on Windows
         }
         Ok(())
     }
@@ -966,6 +1167,140 @@ impl UpdateEngine {
             let _ = (path, allow_unsigned);
         }
         Ok(())
+    }
+}
+
+// ── free helpers ────────────────────────────────────────────────────────
+
+/// SHA-256 hex digest of a file, streamed (payloads can be large).
+async fn sha256_file_hex(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt;
+
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = file.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// VirusTotal consensus threshold: a single detection is often a false
+/// positive on fresh or niche tools; three or more agreeing engines block
+/// the apply.
+pub fn reputation_blocks(malicious_count: u32) -> bool {
+    malicious_count >= 3
+}
+
+/// The payload executable inside a freshly extracted staging directory: the
+/// app's configured exe name when it exists (at the root or anywhere in the
+/// tree), else the shallowest `.exe` (lexicographically smallest on ties,
+/// for determinism).
+fn pick_payload_exe(staging: &Path, configured_name: Option<&str>) -> Option<PathBuf> {
+    let mut candidates: Vec<(usize, PathBuf)> = Vec::new();
+    let mut stack = vec![(staging.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                if depth < 6 {
+                    stack.push((path, depth + 1));
+                }
+            } else if path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+            {
+                candidates.push((depth, path));
+            }
+        }
+    }
+    if let Some(name) = configured_name {
+        let direct = staging.join(name);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if let Some((_, p)) = candidates.iter().find(|(_, p)| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name))
+        }) {
+            return Some(p.clone());
+        }
+    }
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    candidates.into_iter().next().map(|(_, p)| p)
+}
+
+#[cfg(test)]
+mod hardening_tests {
+    use super::*;
+
+    #[test]
+    fn reputation_threshold() {
+        assert!(!reputation_blocks(0));
+        assert!(!reputation_blocks(1));
+        assert!(!reputation_blocks(2));
+        assert!(reputation_blocks(3));
+        assert!(reputation_blocks(57));
+    }
+
+    #[tokio::test]
+    async fn sha256_file_hex_matches_known_digest() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("abc.bin");
+        std::fs::write(&path, b"abc").unwrap();
+        assert_eq!(
+            sha256_file_hex(&path).await.unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn pick_payload_exe_finds_configured_and_shallowest() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+
+        // No exes at all.
+        assert_eq!(pick_payload_exe(root, None), None);
+
+        // Nested exe, no configured name → the only candidate.
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        let nested = root.join("bin").join("tool.exe");
+        std::fs::write(&nested, b"MZ").unwrap();
+        assert_eq!(pick_payload_exe(root, None), Some(nested.clone()));
+
+        // Configured name wins over the shallowest exe.
+        let configured = root.join("app.exe");
+        std::fs::write(&configured, b"MZ").unwrap();
+        assert_eq!(
+            pick_payload_exe(root, Some("app.exe")),
+            Some(configured.clone())
+        );
+
+        // Configured name found only deeper in the tree.
+        std::fs::remove_file(&configured).unwrap();
+        assert_eq!(pick_payload_exe(root, Some("TOOL.EXE")), Some(nested));
+    }
+
+    #[test]
+    fn pick_payload_exe_prefers_shallowest_on_ties() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("z.exe"), b"MZ").unwrap();
+        std::fs::create_dir_all(root.join("deep")).unwrap();
+        std::fs::write(root.join("deep").join("a.exe"), b"MZ").unwrap();
+        // Shallowest wins over the lexicographically smaller deep one.
+        assert_eq!(
+            pick_payload_exe(root, None),
+            Some(root.join("z.exe"))
+        );
     }
 }
 
