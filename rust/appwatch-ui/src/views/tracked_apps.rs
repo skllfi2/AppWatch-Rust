@@ -105,7 +105,7 @@ fn header_menu(s: &AppState, k: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
         .item(
             MenuItem::new(s.t("tracked.refresh")).on_select(|s: &mut AppState| {
                 s.header_menu_open = false;
-                s.refresh_icons();
+                s.refresh_icons_async();
             }),
         );
     let trigger = overflow_trigger(s, k, s.header_menu_open, |s: &mut AppState| {
@@ -650,7 +650,7 @@ fn app_card(
     let actions = card_actions(s, k, app, layer);
 
     // Use modern_card for consistent styling
-    ui::modern_card(t, None, vec![body, actions])
+    ui::modern_card(t, None, vec![body, actions]).key(format!("tracked-card-{}", app.name))
 }
 
 /// Render a compact single-line-ish app row.
@@ -694,4 +694,5 @@ fn app_compact_row(
         card = card.child(pb);
     }
     card.child(card_actions(s, k, app, layer))
+        .key(format!("tracked-compact-{}", app.name))
 }

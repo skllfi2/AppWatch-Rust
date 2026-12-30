@@ -320,7 +320,10 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
                             });
                         })
                         .build(k),
-                ),
+                )
+                // Stable identity for the dynamic source list (rune
+                // reassigns identity of unkeyed siblings otherwise).
+                .key(format!("catalog-source-{}", src.name)),
         );
     }
 
@@ -498,6 +501,7 @@ fn catalog_entry(
         .child(row().grow(1.0).justify_end().child(actions));
 
     ui::modern_card(t, None, vec![header, description_text, footer])
+        .key(format!("catalog-entry-{}", entry.name))
 }
 
 /// Compact one-line catalog entry — the Catalog twin of the Tracked page's
@@ -575,4 +579,5 @@ fn catalog_entry_compact(
                 .child(info)
                 .child(row().grow(1.0).justify_end().child(action)),
         )
+        .key(format!("catalog-compact-{}", entry.name))
 }

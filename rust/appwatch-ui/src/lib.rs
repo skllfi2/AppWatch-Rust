@@ -849,6 +849,20 @@ fn spawn_async<T, F, Fut>(
     });
 }
 
+/// Write `json` to `path` atomically: temp file in the same directory, then
+/// rename over the target — a crash mid-write can no longer truncate the
+/// config (the old plain `fs::write` contradicted the "atomic" doc).
+fn write_config_atomic(path: &std::path::Path, json: &str) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "config path has no parent directory".to_string())?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("failed to create config dir: {e}"))?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json).map_err(|e| format!("failed to write config: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("failed to replace config: {e}"))?;
+    Ok(())
+}
+
 /// Post a Windows toast notification (rune-notify, under the process's
 /// registered AppUserModelID). Returns `false` when toasts are unavailable —
 /// e.g. in tests, where `main` never registered the notification identity.
@@ -1324,6 +1338,10 @@ pub struct AppState {
     /// Handle to the running Rune app, used by background tasks to push
     /// result updates back onto the UI thread. `None` in headless/test state.
     pub app_handle: Option<AppHandle<AppState>>,
+    /// Latest-wins config writer channel — spawned by `start_config_writer`
+    /// in `main` next to the UI handle. `None` headless: saves stay
+    /// synchronous there so test persistence assertions are deterministic.
+    pub config_tx: Option<std::sync::mpsc::Sender<String>>,
     /// Key (app name) of the app currently shown on the App Details page.
     pub selected_app: Option<String>,
     /// Whether release notes are expanded on the App Details page.
@@ -1501,6 +1519,7 @@ impl AppState {
             services: Arc::new(services),
             update_results: Arc::new(Mutex::new(HashMap::new())),
             app_handle: None,
+            config_tx: None,
             selected_app: None,
             details_show_notes: false,
             pat_input: TextEdit::default(),
@@ -1610,7 +1629,13 @@ impl AppState {
         }
     }
 
-    /// Persist the current config to disk atomically (sync).
+    /// Persist the current config to disk.
+    ///
+    /// Real app: `main` starts a latest-wins writer thread next to the UI
+    /// handle — the serialized JSON is posted there and the UI thread never
+    /// blocks on config disk IO (the "update closure blocked 17-20 ms"
+    /// warnings). Headless/tests: the synchronous path writes atomically
+    /// (temp + rename) so persistence assertions stay deterministic.
     pub fn save_config(&self) -> Result<(), String> {
         // Sync tracked_apps and UI state back into config before saving.
         let mut config = self.config.clone();
@@ -1637,20 +1662,84 @@ impl AppState {
         let json = serde_json::to_string_pretty(&config)
             .map_err(|e| format!("failed to serialize config: {e}"))?;
 
-        let parent = self
-            .paths
-            .config_file
-            .parent()
-            .ok_or_else(|| "config path has no parent directory".to_string())?;
-        std::fs::create_dir_all(parent).map_err(|e| format!("failed to create config dir: {e}"))?;
-
-        std::fs::write(&self.paths.config_file, json)
-            .map_err(|e| format!("failed to write config: {e}"))?;
-
-        // Keep the background monitor's view of apps/config in sync.
+        // Keep the background monitor's view of apps/config in sync
+        // (in-memory — independent of the write below).
         self.sync_monitor_state();
 
+        if let Some(tx) = &self.config_tx {
+            let _ = tx.send(json);
+            return Ok(());
+        }
+        write_config_atomic(&self.paths.config_file, &json)?;
+
         Ok(())
+    }
+
+    /// Spawn the latest-wins config writer thread. Called from `main` next
+    /// to the UI handle; headless runs keep the synchronous save path.
+    pub fn start_config_writer(&mut self) {
+        use std::sync::mpsc;
+        let (tx, rx) = mpsc::channel::<String>();
+        let path = self.paths.config_file.clone();
+        let spawned = std::thread::Builder::new()
+            .name("appwatch config-writer".to_string())
+            .spawn(move || {
+                while let Ok(json) = rx.recv() {
+                    // Latest wins: collapse a burst of saves into one write.
+                    let mut latest = json;
+                    while let Ok(next) = rx.try_recv() {
+                        latest = next;
+                    }
+                    if let Err(e) = write_config_atomic(&path, &latest) {
+                        log::error!("config save failed: {e}");
+                    }
+                }
+            });
+        if spawned.is_ok() {
+            self.config_tx = Some(tx);
+        }
+    }
+
+    /// Re-extract all app icons on a worker thread and post the pixels back
+    /// — the synchronous [`Self::refresh_icons`] used to run every exe's
+    /// icon extraction on the UI thread at startup and on menu clicks.
+    pub fn refresh_icons_async(&mut self) {
+        let apps: Vec<(String, String)> = self
+            .tracked_apps
+            .iter()
+            .map(|a| (a.name.clone(), self.tracked_app_exe(a).to_string_lossy().to_string()))
+            .collect();
+        let Some(handle) = self.app_handle.clone() else {
+            self.refresh_icons(); // headless fallback
+            return;
+        };
+        let icons = self.services.icons.clone();
+        let spawned = std::thread::Builder::new()
+            .name("appwatch icons".to_string())
+            .spawn(move || {
+                let mut found: Vec<(String, u32, u32, Vec<u8>)> = Vec::new();
+                if let Some(icons) = &icons {
+                    let guard = icons.lock().unwrap();
+                    // Clear once per batch — the per-app clear inside
+                    // refresh_icons_for defeated the icon cache entirely.
+                    guard.clear_cache();
+                    for (name, path) in &apps {
+                        if let Some((w, h, rgba)) = guard.extract_icon_rgba(path, ICON_TILE_PT) {
+                            found.push((name.clone(), w, h, rgba));
+                        }
+                    }
+                }
+                let _ = handle.update(move |s, _| {
+                    s.app_icon_pixels.clear();
+                    for (name, w, h, rgba) in found {
+                        s.app_icon_pixels
+                            .insert(name, (w, h, Pixels::from_rgba(w, h, rgba)));
+                    }
+                });
+            });
+        if spawned.is_err() {
+            self.refresh_icons();
+        }
     }
 
     /// Push the current apps and effective config into the shared monitor
@@ -1770,7 +1859,7 @@ impl AppState {
         if let Some(shared) = &self.tray_shared {
             shared.set(self.autostart_enabled, self.language);
         }
-        self.refresh_icons();
+        self.refresh_icons_async();
         self.start_background_monitor();
     }
 

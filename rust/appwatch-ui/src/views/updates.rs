@@ -234,5 +234,5 @@ fn update_card(
         );
 
     // Use modern_card for consistent styling
-    ui::modern_card(t, None, vec![body, actions])
+    ui::modern_card(t, None, vec![body, actions]).key(format!("update-card-{}", app.name))
 }

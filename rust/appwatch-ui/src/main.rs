@@ -202,6 +202,10 @@ fn main() {
     app = app.init(move || {
         let mut state = AppState::load();
         state.app_handle = Some(handle);
+        // Config saves go through a latest-wins writer thread from here on —
+        // the UI thread never touches the disk for config persistence
+        // (headless/tests keep the synchronous path).
+        state.start_config_writer();
         state.tray_slot = tray_slot_for_init;
         state.tray_shared = Some(tray_shared_for_init);
         // Apply persisted settings at startup: autostart registry entry, system
