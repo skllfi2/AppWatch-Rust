@@ -1992,15 +1992,19 @@ impl AppState {
         CommandResult::Ok
     }
 
-    /// Kick off background WinGet upgrades for the given (package_id, name)
-    /// pairs. The display name enables the `--location` retry for packages
-    /// that demand an explicit install location (winget 0x8A15005F).
-    fn start_winget_upgrades(&mut self, ids: Vec<(String, String)>) -> CommandResult {
+    /// Kick off background WinGet upgrades for the given
+    /// (package_id, name, installed_version) triples. The display name
+    /// enables the `--location` retry for packages that demand an explicit
+    /// install location (winget 0x8A15005F); the third element is the
+    /// version registered before the upgrade — it feeds the post-upgrade
+    /// verification below.
+    fn start_winget_upgrades(&mut self, ids: Vec<(String, String, String)>) -> CommandResult {
         if ids.is_empty() {
             self.notify(self.t("status.winget_none_selected"));
             return CommandResult::Ok;
         }
-        self.status_message = Some(self.ts("status.winget_upgrading", &[("n", &ids.len().to_string())]));
+        self.status_message =
+            Some(self.ts("status.winget_upgrading", &[("n", &ids.len().to_string())]));
         self.is_busy = true;
         if let Some(handle) = self.app_handle.clone() {
             let services = Arc::clone(&self.services);
@@ -2008,7 +2012,10 @@ impl AppState {
                 let mut ok = 0usize;
                 let mut fail = 0usize;
                 let mut last_err: Option<String> = None;
-                for (id, name) in ids {
+                // First "winget said success but the version never moved"
+                // package — surfaced in the summary instead of a phantom win.
+                let mut noop_first: Option<(String, String)> = None;
+                for (id, name, before) in ids {
                     // Row-level feedback while winget.exe runs: the table's
                     // status column shows "Upgrading..." for this package, so
                     // the page proves the batch is alive instead of freezing
@@ -2034,18 +2041,42 @@ impl AppState {
                         .map(|_| ())
                         .map_err(|e| e.to_string())
                     };
-                    let succeeded = res.is_ok();
-                    if succeeded {
+                    // Verify the upgrade actually landed: winget can exit 0
+                    // without completing an MSIX deployment (the App
+                    // Installer half-update), and trusting the exit code
+                    // alone produced phantom "updated" rows whose upgrade
+                    // reappeared on every rescan. Re-query the registered
+                    // version; when the query itself fails (None), winget's
+                    // exit code is trusted.
+                    let verified = if res.is_ok() {
+                        let svc = services.winget_service.lock().unwrap();
+                        svc.installed_version(&id).ok().flatten()
+                    } else {
+                        None
+                    };
+                    let noop = verified
+                        .as_deref()
+                        .is_some_and(|v| v == before.as_str());
+                    let succeeded = res.is_ok() && !noop;
+                    if noop {
+                        fail += 1;
+                        if noop_first.is_none() {
+                            noop_first = Some((id.clone(), before.clone()));
+                        }
+                    } else if succeeded {
                         ok += 1;
                     } else if let Err(e) = res {
                         fail += 1;
                         last_err = Some(format!("{id}: {e}"));
                     }
-                    // Unmark the row and apply its outcome per package: a
-                    // successful row bumps its version immediately, failures
-                    // roll into the final summary.
+                    // Unmark the row and apply its outcome per package: a row
+                    // that really moved takes the verified version (falling
+                    // back to the scan's "available" when verification was
+                    // impossible); noop/failed rows stay untouched so the
+                    // list remains truthful.
                     {
                         let done = id;
+                        let new_version = verified;
                         handle.update(move |s, _| {
                             s.winget_upgrading.retain(|x| x != &done);
                             if succeeded {
@@ -2055,7 +2086,8 @@ impl AppState {
                                     .find(|u| u.package_id == done)
                                 {
                                     u.selected = false;
-                                    u.current_version = u.available_version.clone();
+                                    u.current_version = new_version
+                                        .unwrap_or_else(|| u.available_version.clone());
                                 }
                             }
                         });
@@ -2063,7 +2095,17 @@ impl AppState {
                 }
                 handle.update(move |s, _| {
                     s.is_busy = false;
-                    s.notify(match last_err {
+                    // The noop message rides in the error slot so the summary
+                    // reports an honest fail count.
+                    let noop_msg = noop_first.map(|(id, v)| {
+                        s.ts("status.winget_noop", &[("package", &id), ("version", &v)])
+                    });
+                    let error_text = match (noop_msg, last_err) {
+                        (Some(n), Some(e)) => Some(format!("{n}; {e}")),
+                        (Some(n), None) => Some(n),
+                        (None, e) => e,
+                    };
+                    s.notify(match error_text {
                         Some(e) if fail > 0 => s.ts(
                             "status.winget_upgraded_with_error",
                             &[
@@ -2974,11 +3016,17 @@ impl AppState {
                 CommandResult::Updated
             }
             HostCommand::WingetUpdateSelected => {
-                let ids: Vec<(String, String)> = self
+                let ids: Vec<(String, String, String)> = self
                     .winget_upgrades
                     .iter()
                     .filter(|u| u.selected)
-                    .map(|u| (u.package_id.clone(), u.name.clone()))
+                    .map(|u| {
+                        (
+                            u.package_id.clone(),
+                            u.name.clone(),
+                            u.current_version.clone(),
+                        )
+                    })
                     .collect();
                 self.start_winget_upgrades(ids)
             }
@@ -3021,8 +3069,16 @@ impl AppState {
             }
             HostCommand::WingetUpgradeOne { package_id } => {
                 // No display name available on this command path — the
-                // --location retry is skipped for it (name is empty).
-                self.start_winget_upgrades(vec![(package_id, String::new())])
+                // --location retry is skipped for it (name is empty). The
+                // pre-upgrade version rides along for the batch's
+                // post-upgrade verification.
+                let before = self
+                    .winget_upgrades
+                    .iter()
+                    .find(|u| u.package_id == package_id)
+                    .map(|u| u.current_version.clone())
+                    .unwrap_or_default();
+                self.start_winget_upgrades(vec![(package_id, String::new(), before)])
             }
 
             // Package tools
@@ -3138,24 +3194,45 @@ impl AppState {
                 if let Some(handle) = self.app_handle.clone() {
                     let services = Arc::clone(&self.services);
                     let _ = rune::task::spawn("appwatch package tools update", move || {
-                        let outcome: Result<usize, String> = (|| {
+                        let outcome: Result<(usize, usize), String> = (|| {
                             let svc = services.winget_service.lock().unwrap();
                             let pkgs = svc.get_upgrades_async().map_err(|e| e.to_string())?;
                             let mut ok = 0usize;
+                            let mut not_applied = 0usize;
                             for p in pkgs {
+                                let before = p.current_version.clone().unwrap_or_default();
                                 if svc
                                     .upgrade_package_async(&p.package_id, Some(&p.name))
                                     .is_ok()
                                 {
-                                    ok += 1;
+                                    // Same verification as the WinGet page:
+                                    // exit code 0 alone does not prove the
+                                    // registered version moved.
+                                    match svc.installed_version(&p.package_id).ok().flatten() {
+                                        Some(v) if v != before => ok += 1,
+                                        Some(_) => not_applied += 1,
+                                        // Unverifiable — trust winget.
+                                        None => ok += 1,
+                                    }
+                                } else {
+                                    not_applied += 1;
                                 }
                             }
-                            Ok(ok)
+                            Ok((ok, not_applied))
                         })();
                         handle.update(move |s, _| {
                             s.is_busy = false;
                             s.notify(match outcome {
-                                Ok(n) => s.ts("status.pkg_updated", &[("n", &n.to_string())]),
+                                Ok((ok, 0)) => {
+                                    s.ts("status.pkg_updated", &[("n", &ok.to_string())])
+                                }
+                                Ok((ok, not_applied)) => s.ts(
+                                    "status.pkg_updated_with_noop",
+                                    &[
+                                        ("ok", &ok.to_string()),
+                                        ("noop", &not_applied.to_string()),
+                                    ],
+                                ),
                                 Err(e) => s.ts("status.pkg_update_failed", &[("error", &e)]),
                             });
                         });

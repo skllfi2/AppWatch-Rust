@@ -143,7 +143,40 @@ impl WingetService {
             return Err(WingetError::CatalogBroken);
         }
 
-        self.parse_upgrades(&stdout)
+        let mut packages = self.parse_upgrades(&stdout)?;
+        // Never offer winget's own engine as an upgrade target (see
+        // `is_winget_self`): upgrading it through winget swaps the MSIX the
+        // running CLI lives in and can leave the tool half-updated.
+        packages.retain(|p| !is_winget_self(&p.package_id));
+        Ok(packages)
+    }
+
+    /// Currently registered version of one package:
+    /// `winget list --id <id> --exact …`.
+    ///
+    /// Used to verify that an upgrade really landed — winget can exit 0
+    /// without completing an MSIX deployment (the App Installer
+    /// half-update), and trusting the exit code alone reported phantom
+    /// successes. `Ok(None)` when the package is absent, the query fails,
+    /// or the row has no version.
+    pub fn installed_version(&self, package_id: &str) -> WingetResult<Option<String>> {
+        let (raw, stdout) = run_winget(&[
+            "list",
+            "--id",
+            package_id,
+            "--exact",
+            "--disable-interactivity",
+            "--accept-source-agreements",
+        ])?;
+
+        if WingetExitCode::from_exit_code(raw) != WingetExitCode::Success {
+            return Ok(None);
+        }
+
+        Ok(appwatch_core::winget_parser::parse_winget_upgrades(&stdout)
+            .into_iter()
+            .next()
+            .and_then(|p| p.current_version))
     }
 
     /// Upgrade a single package: `winget upgrade --id <package_id> --exact …`.
@@ -315,6 +348,22 @@ impl Default for WingetService {
     }
 }
 
+/// True for winget's own engine packages (`Microsoft.AppInstaller` and
+/// `Microsoft.DesktopAppInstaller`).
+///
+/// Upgrading these through winget replaces the MSIX that the running
+/// winget CLI itself lives in: the deployment can stall half-committed
+/// (CLI reporting the new version while the package registration keeps
+/// the old one), the "upgrade available" row never clears, and winget
+/// itself can stop working. They are excluded from upgrade lists — App
+/// Installer updates belong to the Microsoft Store.
+fn is_winget_self(package_id: &str) -> bool {
+    matches!(
+        package_id.to_ascii_lowercase().as_str(),
+        "microsoft.appinstaller" | "microsoft.desktopappinstaller"
+    )
+}
+
 /// Run winget with `&[&str]` args; returns `(exit_code, stdout)`.
 fn run_winget(args: &[&str]) -> WingetResult<(i32, String)> {
     let mut cmd = appwatch_core::process_utils::hidden_command("winget");
@@ -437,6 +486,19 @@ mod tests {
         let d = WingetExitCode::describe(0x8A15005Fu32 as i32);
         assert!(d.contains("0x8A15005F"), "got: {d}");
         assert!(d.contains("location required"), "got: {d}");
+    }
+
+    #[test]
+    fn winget_self_packages_are_recognized() {
+        // winget's own engine — must never be offered as an upgrade target
+        // (self-swap can leave winget half-updated and broken).
+        assert!(is_winget_self("Microsoft.AppInstaller"));
+        assert!(is_winget_self("microsoft.appinstaller"));
+        assert!(is_winget_self("Microsoft.DesktopAppInstaller"));
+        // Lookalikes stay eligible.
+        assert!(!is_winget_self("Microsoft.AppInstaller.X"));
+        assert!(!is_winget_self("NowledgeLabs.Mem"));
+        assert!(!is_winget_self(""));
     }
 
     #[cfg(windows)]
