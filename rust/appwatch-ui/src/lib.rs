@@ -866,13 +866,14 @@ fn write_config_atomic(path: &std::path::Path, json: &str) -> Result<(), String>
 /// Post a Windows toast notification (rune-notify, under the process's
 /// registered AppUserModelID). Returns `false` when toasts are unavailable —
 /// e.g. in tests, where `main` never registered the notification identity.
+///
+/// Toasts are SILENT by design: sound is played explicitly where it carries
+/// meaning (the background-cycle summary, the test-sound button). With
+/// `.sound(true)` here, every notify() beeped — and events that also played
+/// `SystemNotification` (monitor summary, test sound) sounded twice at once.
 fn post_toast(title: &str, body: &str) -> bool {
     rune_notify::available()
-        && rune_notify::post(
-            &rune_notify::Notification::new("appwatch", title)
-                .body(body)
-                .sound(true),
-        )
+        && rune_notify::post(&rune_notify::Notification::new("appwatch", title).body(body))
 }
 
 /// Copy text to the OS clipboard through Rune's shared clipboard worker.
