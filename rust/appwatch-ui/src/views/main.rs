@@ -1,7 +1,7 @@
 //! Main view - shell navigation (9 sections + App Details + Onboarding) and modal layer.
 //! Ported from C# AppWatch.App.Views.MainWindow, MainViewModel.
 
-use crate::{AppState, Tab};
+use crate::{AppState, Tab, UiSound};
 use crate::components::ui;
 use crate::views::{
     about, app_details, catalog, dialogs, history, onboarding, package_tools, palette, settings,
@@ -119,8 +119,14 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .icon(icon)
                 .selected(active)
                 .on_select(move |s: &mut AppState, _| {
+                    // Navigation activation: invoke sound unless the
+                    // selection also closes a dialog (Hide covers it).
+                    let had_dialog = s.dialog.is_some();
                     s.active_tab = tab;
-                    s.dialog = None;
+                    s.close_dialog();
+                    if !had_dialog {
+                        s.ui_sound(UiSound::Invoke);
+                    }
                 })
                 .build(&k)
                 .key(nav_key),
@@ -136,8 +142,14 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .icon(icon)
                 .selected(active)
                 .on_select(move |s: &mut AppState, _| {
+                    // Navigation activation: invoke sound unless the
+                    // selection also closes a dialog (Hide covers it).
+                    let had_dialog = s.dialog.is_some();
                     s.active_tab = tab;
-                    s.dialog = None;
+                    s.close_dialog();
+                    if !had_dialog {
+                        s.ui_sound(UiSound::Invoke);
+                    }
                 })
                 .build(&k)
                 .key(nav_key),

@@ -892,6 +892,25 @@ enum ApplyVerb {
     AutoApply,
 }
 
+/// WinUI3-style UI sound kinds — mapped to the platform's `.raw` assets
+/// (`%SystemRoot%\Media`, the exact sounds XAML's `ElementSoundPlayer`
+/// plays). Platform-neutral so call sites need no `cfg` noise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiSound {
+    /// Control activation: button click, toggle, menu/shortcut invoke.
+    Invoke,
+    /// Flyout/dialog opening.
+    Show,
+    /// Flyout/dialog closing.
+    Hide,
+    /// Navigation to the next view.
+    MoveNext,
+    /// Navigation to the previous view.
+    MovePrevious,
+    /// Back navigation.
+    GoBack,
+}
+
 impl ApplyVerb {
     fn in_progress_key(self) -> &'static str {
         match self {
@@ -2062,6 +2081,48 @@ impl AppState {
         }
     }
 
+    /// Play a WinUI3-style UI sound (best-effort — never blocks or fails an
+    /// action). Gated by the "Sound effects" setting and the real-app
+    /// handle: headless runs (tests) never touch the audio device.
+    pub fn ui_sound(&self, sound: UiSound) {
+        if !self.config.sound_effects_enabled || self.app_handle.is_none() {
+            return;
+        }
+        #[cfg(windows)]
+        {
+            let platform_sound = match sound {
+                UiSound::Invoke => appwatch_platform::sound::UiSound::Invoke,
+                UiSound::Show => appwatch_platform::sound::UiSound::Show,
+                UiSound::Hide => appwatch_platform::sound::UiSound::Hide,
+                UiSound::MoveNext => appwatch_platform::sound::UiSound::MoveNext,
+                UiSound::MovePrevious => appwatch_platform::sound::UiSound::MovePrevious,
+                UiSound::GoBack => appwatch_platform::sound::UiSound::GoBack,
+            };
+            if let Some(snd) = &self.services.sound {
+                let _ = snd.lock().unwrap().play_ui_sound(platform_sound);
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = sound;
+        }
+    }
+
+    /// Open a modal dialog — plays the WinUI3-style "Show" sound.
+    pub fn open_dialog(&mut self, d: DialogState) {
+        self.dialog = Some(d);
+        self.ui_sound(UiSound::Show);
+    }
+
+    /// Close the open modal dialog — plays the "Hide" sound; silent when
+    /// nothing was open.
+    pub fn close_dialog(&mut self) {
+        if self.dialog.is_some() {
+            self.dialog = None;
+            self.ui_sound(UiSound::Hide);
+        }
+    }
+
     /// Translate `key` and substitute `{placeholder}` tokens from `args`.
     ///
     /// Shorthand for status messages: `s.ts("status.checking", &[("app", name)])`.
@@ -2464,6 +2525,9 @@ impl AppState {
     /// Dispatch a host command from the UI. Returns a `CommandResult`.
     /// Any mutation that changes `config` is persisted to disk.
     pub fn dispatch(&mut self, cmd: HostCommand) -> CommandResult {
+        // WinUI3-style activation sound: every dispatched command is a
+        // user element invocation (buttons, shortcuts, palette, tray).
+        self.ui_sound(UiSound::Invoke);
         let needs_save = Self::command_needs_save(&cmd);
         let result = match cmd {
             // ── Tracked apps ──────────────────────────────────────────
@@ -4582,7 +4646,7 @@ impl AppState {
             });
         }
         self.notify(format!("{}: {}", self.t("app.saved"), app.name));
-        self.dialog = None;
+        self.close_dialog();
     }
 
     /// Submit the "Import from Stars" dialog using its username field.
@@ -4599,7 +4663,7 @@ impl AppState {
             return;
         }
         self.stars_username = TextEdit::new(username.clone());
-        self.dialog = None;
+        self.close_dialog();
         let _ = self.dispatch(HostCommand::ImportFromStars { username });
     }
 

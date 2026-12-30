@@ -89,7 +89,7 @@ pub fn mount(s: &AppState, p: Paint, layer: &mut Vec<El>) {
         |s: &mut AppState, id: &str, tx: &mut Tx| {
             if let Some(tab) = id.strip_prefix("page-").and_then(page_tab) {
                 s.active_tab = tab;
-                s.dialog = None;
+                s.close_dialog();
             } else if let Some(app_name) = id.strip_prefix("app-") {
                 s.dispatch(HostCommand::AppDetails {
                     key: app_name.to_string(),

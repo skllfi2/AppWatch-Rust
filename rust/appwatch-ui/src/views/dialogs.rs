@@ -46,7 +46,7 @@ pub fn dialog_layer(
                 if let Some(key) = s.dialog.as_ref().and_then(|d| d.target_key.clone()) {
                     s.dispatch(HostCommand::RemoveTrackedApp { key });
                 }
-                s.dialog = None;
+                s.close_dialog();
             },
         ),
         DialogKind::ConfirmUninstall => confirm_dialog(
@@ -64,7 +64,7 @@ pub fn dialog_layer(
                 if let Some(key) = s.dialog.as_ref().and_then(|d| d.target_key.clone()) {
                     s.dispatch(HostCommand::UninstallApp { key });
                 }
-                s.dialog = None;
+                s.close_dialog();
             },
         ),
         DialogKind::ConfirmClearHistory => confirm_dialog(
@@ -80,7 +80,7 @@ pub fn dialog_layer(
             "history.btn_clear",
             |s: &mut AppState| {
                 s.dispatch(HostCommand::HistoryClear);
-                s.dialog = None;
+                s.close_dialog();
             },
         ),
         DialogKind::ConfirmClearCatalog => confirm_dialog(
@@ -96,7 +96,7 @@ pub fn dialog_layer(
             "catalog.clear_user",
             |s: &mut AppState| {
                 s.dispatch(HostCommand::CatalogClearMy);
-                s.dialog = None;
+                s.close_dialog();
             },
         ),
         DialogKind::ConfirmRestoreBackup => confirm_dialog(
@@ -112,7 +112,7 @@ pub fn dialog_layer(
             "settings.restore_full_backup",
             |s: &mut AppState| {
                 s.dispatch(HostCommand::SettingsRestoreFullBackup);
-                s.dialog = None;
+                s.close_dialog();
             },
         ),
         DialogKind::ConfirmClearVersionCache => confirm_dialog(
@@ -128,7 +128,7 @@ pub fn dialog_layer(
             "settings.clear_version_cache",
             |s: &mut AppState| {
                 s.dispatch(HostCommand::SettingsClearVersionCache);
-                s.dialog = None;
+                s.close_dialog();
             },
         ),
         DialogKind::Rollback => rollback_dialog(s, d, k, t, layer),
@@ -191,7 +191,7 @@ fn confirm_dialog(
         .child(
             Button::new(s.t("app.cancel"))
                 .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| s.dialog = None)
+                .on_press(|s: &mut AppState| s.close_dialog())
                 .build(k),
         )
         .child(
@@ -208,7 +208,7 @@ fn confirm_dialog(
         // Kit default is body_padded=false — without it the body content sits
         // flush against the dialog edges (audit finding: "некорректный UI").
         .body_padded(true)
-        .on_close(|s: &mut AppState| s.dialog = None)
+        .on_close(|s: &mut AppState| s.close_dialog())
         .child(body)
         .footer(footer)
         .build(k, layer);
@@ -249,7 +249,7 @@ fn rollback_dialog(
         .child(
             Button::new(s.t("app.cancel"))
                 .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| s.dialog = None)
+                .on_press(|s: &mut AppState| s.close_dialog())
                 .build(k),
         )
         .child(
@@ -271,7 +271,7 @@ fn rollback_dialog(
                     if !version.is_empty() {
                         s.dispatch(HostCommand::RollbackApp { key, version });
                     }
-                    s.dialog = None;
+                    s.close_dialog();
                 })
                 .build(k),
         );
@@ -283,7 +283,7 @@ fn rollback_dialog(
         // Kit default is body_padded=false — without it the body content sits
         // flush against the dialog edges (audit finding: "некорректный UI").
         .body_padded(true)
-        .on_close(|s: &mut AppState| s.dialog = None)
+        .on_close(|s: &mut AppState| s.close_dialog())
         .child(body)
         .footer(footer)
         .build(k, layer);
@@ -312,7 +312,7 @@ fn action_dialog(
         .child(
             Button::new(s.t("app.close"))
                 .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| s.dialog = None)
+                .on_press(|s: &mut AppState| s.close_dialog())
                 .build(k),
         )
         .child(
@@ -320,7 +320,7 @@ fn action_dialog(
                 .variant(ButtonVariant::Submit)
                 .on_press(move |s: &mut AppState| {
                     on_action(s);
-                    s.dialog = None;
+                    s.close_dialog();
                 })
                 .build(k),
         );
@@ -332,7 +332,7 @@ fn action_dialog(
         // Kit default is body_padded=false — without it the body content sits
         // flush against the dialog edges (audit finding: "некорректный UI").
         .body_padded(true)
-        .on_close(|s: &mut AppState| s.dialog = None)
+        .on_close(|s: &mut AppState| s.close_dialog())
         .child(body)
         .footer(footer)
         .build(k, layer);
@@ -363,7 +363,7 @@ fn self_update_dialog(
         .child(
             Button::new(s.t("app.close"))
                 .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| s.dialog = None)
+                .on_press(|s: &mut AppState| s.close_dialog())
                 .build(k),
         )
         .child(
@@ -391,7 +391,7 @@ fn self_update_dialog(
         .width(480.0)
         .fit()
         .body_padded(true)
-        .on_close(|s: &mut AppState| s.dialog = None)
+        .on_close(|s: &mut AppState| s.close_dialog())
         .child(body)
         .footer(footer)
         .build(k, layer);
@@ -430,7 +430,7 @@ fn import_stars_dialog(
         .child(
             Button::new(s.t("app.cancel"))
                 .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| s.dialog = None)
+                .on_press(|s: &mut AppState| s.close_dialog())
                 .build(k),
         )
         .child(
@@ -445,7 +445,7 @@ fn import_stars_dialog(
         .width(520.0)
         .fit()
         .body_padded(true)
-        .on_close(|s: &mut AppState| s.dialog = None)
+        .on_close(|s: &mut AppState| s.close_dialog())
         .child(body)
         .footer(footer)
         .build(k, layer);
@@ -603,7 +603,7 @@ fn add_edit_dialog(
         .child(
             Button::new(s.t("app.cancel"))
                 .variant(ButtonVariant::Ghost)
-                .on_press(|s: &mut AppState| s.dialog = None)
+                .on_press(|s: &mut AppState| s.close_dialog())
                 .build(k),
         )
         .child(
@@ -623,7 +623,7 @@ fn add_edit_dialog(
         // scroll. Without it the form sat flush against the dialog edges.
         .body_padded(true)
         .body_scrollable(true)
-        .on_close(|s: &mut AppState| s.dialog = None)
+        .on_close(|s: &mut AppState| s.close_dialog())
         .child(body)
         .footer(footer)
         .build(k, layer);
@@ -660,17 +660,17 @@ pub fn parse_repo_reference(raw: &str) -> Option<(String, String)> {
 pub fn open_add_dialog(s: &mut AppState, for_catalog: bool) {
     let mut d = DialogState::add_app();
     d.add_to_catalog = for_catalog;
-    s.dialog = Some(d);
+    s.open_dialog(d);
 }
 
 /// Convenience constructor for edit dialogs.
 pub fn open_edit_dialog(s: &mut AppState, app: &TrackedApp) {
-    s.dialog = Some(DialogState::edit_app(app));
+    s.open_dialog(DialogState::edit_app(app));
 }
 
 /// Convenience constructor for confirmation dialogs.
 pub fn open_confirm_dialog(s: &mut AppState, kind: DialogKind, key: &str) {
-    s.dialog = Some(DialogState::simple(
+    s.open_dialog(DialogState::simple(
         kind,
         Some(key.to_string()),
         String::new(),
@@ -679,7 +679,7 @@ pub fn open_confirm_dialog(s: &mut AppState, kind: DialogKind, key: &str) {
 
 /// Open the rollback confirmation for `key`.
 pub fn open_rollback_dialog(s: &mut AppState, key: &str) {
-    s.dialog = Some(DialogState::simple(
+    s.open_dialog(DialogState::simple(
         DialogKind::Rollback,
         Some(key.to_string()),
         String::new(),
@@ -688,7 +688,7 @@ pub fn open_rollback_dialog(s: &mut AppState, key: &str) {
 
 /// Open the self-update dialog.
 pub fn open_self_update_dialog(s: &mut AppState) {
-    s.dialog = Some(DialogState::simple(
+    s.open_dialog(DialogState::simple(
         DialogKind::SelfUpdate,
         None,
         String::new(),

@@ -28,7 +28,7 @@ fn on_key(s: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     for (i, tab) in DIGIT_TABS.iter().enumerate() {
         if ev.is_command(char::from(b'1' + i as u8)) {
             s.active_tab = *tab;
-            s.dialog = None;
+            s.close_dialog();
             tx.instant();
             return true;
         }
@@ -52,7 +52,7 @@ fn on_key(s: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     if ev.key == Key::Escape {
         // Close the topmost transient layer first.
         if s.dialog.is_some() {
-            s.dialog = None;
+            s.close_dialog();
         } else if s.card_menu_open.is_some() {
             s.card_menu_open = None;
         } else if s.header_menu_open {
@@ -166,7 +166,7 @@ fn main() {
             ("app-details", |s| s.active_tab = Tab::AppDetails),
             ("onboarding", |s| s.active_tab = Tab::Onboarding),
             ("add-app-dialog", |s| {
-                s.dialog = Some(appwatch_ui::DialogState::add_app());
+                s.open_dialog(appwatch_ui::DialogState::add_app());
             }),
         ],
         // OpenCode's embedded fonts: Inter Variable + IBM Plex Mono (rune-theme-opencode).

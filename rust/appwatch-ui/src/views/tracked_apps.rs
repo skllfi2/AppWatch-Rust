@@ -74,7 +74,7 @@ fn header_menu(s: &AppState, k: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
         .item(
             MenuItem::new(s.t("tracked.btn_scan_system")).on_select(|s: &mut AppState| {
                 s.header_menu_open = false;
-                s.dialog = Some(DialogState::simple(
+                s.open_dialog(DialogState::simple(
                     DialogKind::SystemScan,
                     None,
                     String::new(),
@@ -84,7 +84,7 @@ fn header_menu(s: &AppState, k: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
         .item(
             MenuItem::new(s.t("tracked.btn_batch_import")).on_select(|s: &mut AppState| {
                 s.header_menu_open = false;
-                s.dialog = Some(DialogState::simple(
+                s.open_dialog(DialogState::simple(
                     DialogKind::BatchImport,
                     None,
                     String::new(),
@@ -94,7 +94,7 @@ fn header_menu(s: &AppState, k: &rune_kit::Kit, layer: &mut Vec<El>) -> El {
         .item(
             MenuItem::new(s.t("tracked.btn_import_from_stars")).on_select(|s: &mut AppState| {
                 s.header_menu_open = false;
-                s.dialog = Some(DialogState::simple(
+                s.open_dialog(DialogState::simple(
                     DialogKind::ImportFromStars,
                     None,
                     String::new(),

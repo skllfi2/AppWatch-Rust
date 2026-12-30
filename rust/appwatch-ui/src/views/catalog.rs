@@ -64,7 +64,7 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             Button::new(s.t("catalog.import_from_stars"))
                 .variant(ButtonVariant::Neutral)
                 .on_press(|s: &mut AppState| {
-                    s.dialog = Some(DialogState::simple(
+                    s.open_dialog(DialogState::simple(
                         DialogKind::ImportFromStars,
                         None,
                         String::new(),
