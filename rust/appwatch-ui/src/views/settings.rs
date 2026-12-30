@@ -23,6 +23,10 @@ fn card(s: &AppState, t: &rune::tok::Theme, title_key: &str, desc: &str, childre
 /// OpenCode-style settings row (mirrors `features/settings/src/rows.rs::
 /// setting_row` in OpenCode desktop): title + description on the left, the
 /// control right-aligned and centred against the text.
+///
+/// The text column shrinks and the description wraps: without `min_w(0)` +
+/// `shrink` a long hint's max-content width pushes the right-hand control
+/// past the card edge (the VirusTotal row's switch landed off-screen).
 fn setting_row(t: &rune::tok::Theme, title: &str, desc: &str, control: El) -> El {
     row()
         .w_full()
@@ -32,11 +36,18 @@ fn setting_row(t: &rune::tok::Theme, title: &str, desc: &str, control: El) -> El
         .child(
             col()
                 .grow(1.0)
+                .shrink()
+                .min_w(0.0)
                 .gap(4.0)
                 .child(text(title).font(rune::tok::type_::BODY).color(t.text))
-                .child(text(desc).font(ui::CAPTION).color(t.text_secondary)),
+                .child(
+                    text(desc)
+                        .font(ui::CAPTION)
+                        .color(t.text_secondary)
+                        .wrap(),
+                ),
         )
-        .child(control)
+        .child(control.shrink())
 }
 
 /// OpenCode-style settings switch: delegates to the shared `ui::switch`
