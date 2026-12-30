@@ -110,6 +110,23 @@ pub fn badge(k: &Kit, text_content: &str, variant: KitBadgeVariant) -> El {
     KitBadge::new(text_content).variant(variant).build(k)
 }
 
+/// Indeterminate progress banner shown on a page while [`AppState::is_busy`]
+/// — page-level proof that an operation is running. The sidebar footer is
+/// the always-on status channel, but it is easy to miss; pages that kick
+/// off long work (WinGet batches, installs) mount this instead. Returns
+/// `None` when idle so callers can `if let Some(banner) = ...`.
+pub fn busy_banner(s: &AppState, k: &Kit) -> Option<El> {
+    if !s.is_busy {
+        return None;
+    }
+    let label = s.status_message.clone().unwrap_or_default();
+    Some(if label.is_empty() {
+        progress_bar(k, None, None)
+    } else {
+        progress_bar(k, None, Some(&label))
+    })
+}
+
 /// Divider component — delegates to `rune_kit::Divider` (1pt rule,
 /// `k.c.border_base`, role "separator", theme-aware thickness).
 pub fn divider(k: &Kit) -> El {

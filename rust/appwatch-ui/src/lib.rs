@@ -1093,6 +1093,10 @@ pub struct AppState {
     pub catalog_entries: Vec<CatalogEntry>,
     /// WinGet packages with available upgrades.
     pub winget_upgrades: Vec<WingetUpgrade>,
+    /// Package IDs currently being upgraded by a running WinGet batch —
+    /// drives the per-row "Upgrading..." badge on the WinGet table so the
+    /// operation is visible on the page itself, not only the sidebar.
+    pub winget_upgrading: Vec<String>,
     /// Update history (rollback candidates).
     pub update_history: Vec<UpdateHistoryEntry>,
     /// Whether auto-check for updates is enabled.
@@ -1277,6 +1281,7 @@ impl AppState {
             tracked_apps,
             catalog_entries: Vec::new(),
             winget_upgrades: Vec::new(),
+            winget_upgrading: Vec::new(),
             update_history: Vec::new(),
             auto_check_enabled: config.auto_check_enabled,
             auto_apply_updates: config.auto_apply_updates,
@@ -1734,11 +1739,57 @@ impl AppState {
     /// Translate `key` and substitute `{placeholder}` tokens from `args`.
     ///
     /// Shorthand for status messages: `s.ts("status.checking", &[("app", name)])`.
+    ///
+    /// Numeric arguments support plural selection through the token
+    /// `{name:plural:one|few|many}` (2 forms = one/many, 3 forms = Slavic
+    /// one/few/many). The token renders count + form as one unit:
+    /// `{errors:plural:ошибка|ошибки|ошибок}` with `errors=2` → "2 ошибки".
+    /// The form is chosen by [`Language::plural_index`] from the argument's
+    /// numeric value, so Russian renders "1 ошибка / 2 ошибки / 5 ошибок" and
+    /// English "1 error / 5 errors" instead of a fixed plural. Unknown tokens
+    /// are left verbatim, matching the old `String::replace` behaviour.
     pub fn ts(&self, key: &str, args: &[(&str, &str)]) -> String {
-        let mut out = self.t(key);
-        for (name, value) in args {
-            out = out.replace(&format!("{{{name}}}"), value);
+        let template = self.t(key);
+        let lang = self.localization.language();
+        let mut out = String::with_capacity(template.len());
+        let mut rest = template.as_str();
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            rest = &rest[open + 1..];
+            let Some(close) = rest.find('}') else {
+                out.push('{');
+                out.push_str(rest);
+                break;
+            };
+            let (token, tail) = rest.split_at(close);
+            rest = &tail[1..];
+            match token.split_once(":plural:") {
+                Some((name, forms)) => {
+                    let value = args
+                        .iter()
+                        .find(|(n, _)| *n == name)
+                        .map(|(_, v)| *v)
+                        .unwrap_or("0");
+                    let value = value.trim();
+                    let forms: Vec<&str> = forms.split('|').collect();
+                    let n: usize = value.parse().unwrap_or(0);
+                    // Count and form render together — the token replaces the
+                    // whole "{n} noun" phrase, not just the noun.
+                    out.push_str(value);
+                    out.push(' ');
+                    out.push_str(forms[lang.plural_index(n, forms.len())]);
+                }
+                None => match args.iter().find(|(n, _)| *n == token) {
+                    Some((_, v)) => out.push_str(v),
+                    None => {
+                        out.push('{');
+                        out.push_str(token);
+                        out.push('}');
+                    }
+                },
+            }
         }
+        out.push_str(rest);
         out
     }
 
@@ -1942,47 +1993,64 @@ impl AppState {
         if let Some(handle) = self.app_handle.clone() {
             let services = Arc::clone(&self.services);
             let _ = rune::task::spawn("appwatch winget upgrade", move || {
-                let outcomes: Vec<(String, Result<(), String>)> = {
-                    let svc = services.winget_service.lock().unwrap();
-                    ids.into_iter()
-                        .map(|(id, name)| {
-                            let res = svc
-                                .upgrade_package_async(
-                                    &id,
-                                    if name.is_empty() {
-                                        None
-                                    } else {
-                                        Some(name.as_str())
-                                    },
-                                )
-                                .map(|_| ())
-                                .map_err(|e| e.to_string());
-                            (id, res)
-                        })
-                        .collect()
-                };
-                handle.update(move |s, _| {
-                    s.is_busy = false;
-                    let mut ok = 0usize;
-                    let mut fail = 0usize;
-                    let mut last_err = None;
-                    for (id, res) in outcomes {
-                        match res {
-                            Ok(()) => {
-                                ok += 1;
-                                if let Some(u) =
-                                    s.winget_upgrades.iter_mut().find(|u| u.package_id == id)
+                let mut ok = 0usize;
+                let mut fail = 0usize;
+                let mut last_err: Option<String> = None;
+                for (id, name) in ids {
+                    // Row-level feedback while winget.exe runs: the table's
+                    // status column shows "Upgrading..." for this package, so
+                    // the page proves the batch is alive instead of freezing
+                    // until every package finished.
+                    {
+                        let mark = id.clone();
+                        handle.update(move |s, _| {
+                            if !s.winget_upgrading.contains(&mark) {
+                                s.winget_upgrading.push(mark);
+                            }
+                        });
+                    }
+                    let res = {
+                        let svc = services.winget_service.lock().unwrap();
+                        svc.upgrade_package_async(
+                            &id,
+                            if name.is_empty() {
+                                None
+                            } else {
+                                Some(name.as_str())
+                            },
+                        )
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                    };
+                    let succeeded = res.is_ok();
+                    if succeeded {
+                        ok += 1;
+                    } else if let Err(e) = res {
+                        fail += 1;
+                        last_err = Some(format!("{id}: {e}"));
+                    }
+                    // Unmark the row and apply its outcome per package: a
+                    // successful row bumps its version immediately, failures
+                    // roll into the final summary.
+                    {
+                        let done = id;
+                        handle.update(move |s, _| {
+                            s.winget_upgrading.retain(|x| x != &done);
+                            if succeeded {
+                                if let Some(u) = s
+                                    .winget_upgrades
+                                    .iter_mut()
+                                    .find(|u| u.package_id == done)
                                 {
                                     u.selected = false;
                                     u.current_version = u.available_version.clone();
                                 }
                             }
-                            Err(e) => {
-                                fail += 1;
-                                last_err = Some(format!("{id}: {e}"));
-                            }
-                        }
+                        });
                     }
+                }
+                handle.update(move |s, _| {
+                    s.is_busy = false;
                     s.status_message = Some(match last_err {
                         Some(e) if fail > 0 => s.ts(
                             "status.winget_upgraded_with_error",
@@ -1997,6 +2065,16 @@ impl AppState {
                             &[("ok", &ok.to_string()), ("fail", &fail.to_string())],
                         ),
                     });
+                    // The batch result also lands as a toast when the user
+                    // enabled them; the sidebar footer stays the always-on
+                    // channel (same pattern as CheckAllUpdates).
+                    if s.config.toast_notifications_enabled {
+                        let title = s.t("app.title");
+                        let body = s.status_message.clone().unwrap_or_default();
+                        if !body.is_empty() {
+                            post_toast(&title, &body);
+                        }
+                    }
                 });
             });
         }

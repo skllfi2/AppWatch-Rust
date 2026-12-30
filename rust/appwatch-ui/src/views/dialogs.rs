@@ -205,6 +205,9 @@ fn confirm_dialog(
         .open(true)
         .width(460.0)
         .fit()
+        // Kit default is body_padded=false — without it the body content sits
+        // flush against the dialog edges (audit finding: "некорректный UI").
+        .body_padded(true)
         .on_close(|s: &mut AppState| s.dialog = None)
         .child(body)
         .footer(footer)
@@ -277,6 +280,9 @@ fn rollback_dialog(
         .open(true)
         .width(460.0)
         .fit()
+        // Kit default is body_padded=false — without it the body content sits
+        // flush against the dialog edges (audit finding: "некорректный UI").
+        .body_padded(true)
         .on_close(|s: &mut AppState| s.dialog = None)
         .child(body)
         .footer(footer)
@@ -323,6 +329,9 @@ fn action_dialog(
         .open(true)
         .width(460.0)
         .fit()
+        // Kit default is body_padded=false — without it the body content sits
+        // flush against the dialog edges (audit finding: "некорректный UI").
+        .body_padded(true)
         .on_close(|s: &mut AppState| s.dialog = None)
         .child(body)
         .footer(footer)
@@ -381,6 +390,7 @@ fn self_update_dialog(
         .open(true)
         .width(480.0)
         .fit()
+        .body_padded(true)
         .on_close(|s: &mut AppState| s.dialog = None)
         .child(body)
         .footer(footer)
@@ -434,6 +444,7 @@ fn import_stars_dialog(
         .open(true)
         .width(520.0)
         .fit()
+        .body_padded(true)
         .on_close(|s: &mut AppState| s.dialog = None)
         .child(body)
         .footer(footer)
@@ -538,9 +549,6 @@ fn add_edit_dialog(
             }
         })
         .build(k, layer);
-    body = body
-        .child(ui::section_title(t, s.t("dialog.field_category")))
-        .child(cat_select);
 
     // Update source selector — standard rune-kit Select (listbox).
     let kind_opts: Vec<(UpdateKind, String)> = UPDATE_KINDS
@@ -568,9 +576,16 @@ fn add_edit_dialog(
             }
         })
         .build(k, layer);
-    body = body
-        .child(ui::section_title(t, s.t("dialog.field_update_kind")))
-        .child(kind_select);
+    // Category + update kind share one row as two columns; each kit Select
+    // draws its own visible label, so the section titles that used to sit
+    // above them duplicated both labels ("Категория" twice).
+    body = body.child(
+        row()
+            .w_full()
+            .gap(10.0)
+            .child(col().grow(1.0).child(cat_select))
+            .child(col().grow(1.0).child(kind_select)),
+    );
 
     if let Some(err) = &d.error {
         body = body.child(
@@ -603,6 +618,10 @@ fn add_edit_dialog(
         .description(s.t("dialog.add_edit_app.desc"))
         .width(600.0)
         .height(620.0)
+        // body_padded + scrollable: the (true, true) kit branch keeps the
+        // padding on an inner column so the bottom pad stays reachable at max
+        // scroll. Without it the form sat flush against the dialog edges.
+        .body_padded(true)
         .body_scrollable(true)
         .on_close(|s: &mut AppState| s.dialog = None)
         .child(body)

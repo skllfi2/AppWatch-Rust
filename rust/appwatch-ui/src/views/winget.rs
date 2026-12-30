@@ -72,6 +72,13 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     container = container.child(actions);
 
+    // Page-level progress: while any winget operation runs (scan, install,
+    // upgrade), an indeterminate bar with the live status text proves the
+    // work is happening here — the sidebar footer alone was easy to miss.
+    if let Some(banner) = ui::busy_banner(&s, &k) {
+        container = container.child(banner);
+    }
+
     // Counts — the status message lives on the sidebar footer (single channel).
     container = container.child(
         row()
@@ -245,16 +252,26 @@ fn winget_table(s: &AppState, k: &rune_kit::Kit, visible: Vec<usize>) -> El {
             "current" => Cell::text(version_or_dash(&u.current_version)),
             "available" => Cell::text(version_or_dash(&u.available_version)),
             "status" => {
-                let has_update = u.current_version != u.available_version;
-                let (badge_text, variant) = if has_update {
-                    (
-                        s.t("tracked.status_update_available"),
+                // A package inside the running batch shows "Upgrading..." —
+                // per-row proof the operation is in progress.
+                if s.winget_upgrading.iter().any(|id| id == &u.package_id) {
+                    Cell::el(ui::badge(
+                        &kb,
+                        &s.t("status.winget_row_upgrading"),
                         ui::BadgeVariant::Accent,
-                    )
+                    ))
                 } else {
-                    (s.t("tracked.status_up_to_date"), ui::BadgeVariant::Success)
-                };
-                Cell::el(ui::badge(&kb, &badge_text, variant))
+                    let has_update = u.current_version != u.available_version;
+                    let (badge_text, variant) = if has_update {
+                        (
+                            s.t("tracked.status_update_available"),
+                            ui::BadgeVariant::Accent,
+                        )
+                    } else {
+                        (s.t("tracked.status_up_to_date"), ui::BadgeVariant::Success)
+                    };
+                    Cell::el(ui::badge(&kb, &badge_text, variant))
+                }
             }
             _ => {
                 let pid = u.package_id.clone();

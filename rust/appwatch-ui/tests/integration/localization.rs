@@ -285,3 +285,63 @@ fn t070_state_starts_in_configured_language() {
         "key must resolve, not fall back"
     );
 }
+
+// ── T071: plural selection in ts() substitution ─────────────────────
+
+#[test]
+fn t071_ts_plural_forms_render_per_language() {
+    let mut s = AppState::new();
+
+    // Default config language is "ru": Slavic 1 / 2-4 / 5+ rules.
+    // Regression: the sidebar footer used to render "1 ошибок" — a fixed
+    // plural regardless of the count.
+    assert_eq!(
+        s.ts("status.check_complete", &[("updates", "1"), ("errors", "1")]),
+        "Проверено: 1 обновление, 1 ошибка"
+    );
+    assert_eq!(
+        s.ts("status.check_complete", &[("updates", "2"), ("errors", "3")]),
+        "Проверено: 2 обновления, 3 ошибки"
+    );
+    assert_eq!(
+        s.ts("status.check_complete", &[("updates", "5"), ("errors", "11")]),
+        "Проверено: 5 обновлений, 11 ошибок"
+    );
+    assert_eq!(
+        s.ts("status.check_complete", &[("updates", "21"), ("errors", "0")]),
+        "Проверено: 21 обновление, 0 ошибок"
+    );
+    assert_eq!(
+        s.ts("status.check_complete", &[("updates", "0"), ("errors", "0")]),
+        "Проверено: 0 обновлений, 0 ошибок"
+    );
+
+    // English: two forms (one/many).
+    s.dispatch(HostCommand::SetLanguage {
+        lang: Language::English,
+    });
+    assert_eq!(
+        s.ts("status.check_complete", &[("updates", "1"), ("errors", "1")]),
+        "Checked: 1 update, 1 error"
+    );
+    assert_eq!(
+        s.ts("status.check_complete", &[("updates", "5"), ("errors", "5")]),
+        "Checked: 5 updates, 5 errors"
+    );
+
+    // Plain (non-plural) substitution still works alongside plural tokens.
+    assert_eq!(
+        s.ts("status.winget_upgrading", &[("n", "3")]),
+        "Upgrading 3 package(s)..."
+    );
+    // Unknown placeholders are left verbatim (old String::replace behaviour).
+    assert_eq!(
+        s.ts("status.checking", &[("other", "x")]),
+        "Checking {app}..."
+    );
+
+    // Back to the default language.
+    s.dispatch(HostCommand::SetLanguage {
+        lang: Language::Russian,
+    });
+}

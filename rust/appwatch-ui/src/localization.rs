@@ -29,6 +29,38 @@ impl Language {
             Language::Russian => "Русский",
         }
     }
+
+    /// Pick a plural-form index for the count `n` out of `form_count` forms.
+    ///
+    /// Messages supply 2 forms (one/many — English) or 3 forms (one/few/many
+    /// — Slavic). English uses the first form for `n == 1` and the last
+    /// otherwise; Russian follows the standard 1 / 2–4 / 5+ rules. Out-of-range
+    /// indexes clamp to the available forms.
+    pub fn plural_index(&self, n: usize, form_count: usize) -> usize {
+        let last = form_count.saturating_sub(1);
+        match self {
+            // English has no "few" form: with 3 forms supplied, n != 1 must
+            // land on the last (many) form, not the middle one.
+            Language::English => {
+                if n == 1 {
+                    0
+                } else {
+                    last
+                }
+            }
+            Language::Russian => {
+                let n10 = n % 10;
+                let n100 = n % 100;
+                if n10 == 1 && n100 != 11 {
+                    0
+                } else if (2..=4).contains(&n10) && !(12..=14).contains(&n100) && form_count > 2 {
+                    1
+                } else {
+                    last
+                }
+            }
+        }
+    }
 }
 
 /// Localization service — string lookup with hot language switching.
@@ -134,5 +166,44 @@ mod tests {
         assert_eq!(Language::English.name(), "English");
         assert_eq!(Language::Russian.code(), "ru");
         assert_eq!(Language::Russian.name(), "Русский");
+    }
+
+    #[test]
+    fn plural_index_english_two_and_three_forms() {
+        let en = Language::English;
+        // 2 forms (one/many): only n == 1 takes the first form.
+        assert_eq!(en.plural_index(1, 2), 0);
+        assert_eq!(en.plural_index(0, 2), 1);
+        assert_eq!(en.plural_index(2, 2), 1);
+        // 3 forms: English ignores "few", last form for everything but 1.
+        assert_eq!(en.plural_index(1, 3), 0);
+        assert_eq!(en.plural_index(2, 3), 2);
+        assert_eq!(en.plural_index(5, 3), 2);
+    }
+
+    #[test]
+    fn plural_index_russian_slavic_rules() {
+        let ru = Language::Russian;
+        // one: n % 10 == 1 && n % 100 != 11.
+        assert_eq!(ru.plural_index(1, 3), 0);
+        assert_eq!(ru.plural_index(21, 3), 0);
+        assert_eq!(ru.plural_index(101, 3), 0);
+        // few: n % 10 in 2..4 && n % 100 not in 12..14.
+        assert_eq!(ru.plural_index(2, 3), 1);
+        assert_eq!(ru.plural_index(4, 3), 1);
+        assert_eq!(ru.plural_index(24, 3), 1);
+        assert_eq!(ru.plural_index(102, 3), 1);
+        // many: everything else, including teens and 11-14.
+        assert_eq!(ru.plural_index(0, 3), 2);
+        assert_eq!(ru.plural_index(5, 3), 2);
+        assert_eq!(ru.plural_index(11, 3), 2);
+        assert_eq!(ru.plural_index(12, 3), 2);
+        assert_eq!(ru.plural_index(14, 3), 2);
+        assert_eq!(ru.plural_index(111, 3), 2);
+        // 2 forms: "few" collapses onto the last (many) form.
+        assert_eq!(ru.plural_index(2, 2), 1);
+        assert_eq!(ru.plural_index(1, 2), 0);
+        // Single form always resolves to it.
+        assert_eq!(ru.plural_index(7, 1), 0);
     }
 }

@@ -19,6 +19,12 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s.t("package_tools.subtitle"),
     ));
 
+    // Page-level progress: the bulk-update button runs the same WinGet
+    // upgrade pipeline, so a long batch needs visible proof on this page.
+    if let Some(banner) = ui::busy_banner(&s, &k) {
+        container = container.child(banner);
+    }
+
     // Install a package via one of the supported managers — one standard
     // segmented control instead of a row of toggle buttons.
     let tool_idx = match s.package_tool.as_str() {
