@@ -39,6 +39,24 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .key("catalog-search")
                 .grow(1.0),
         )
+        .child(
+            // View-mode toggle shared with the Tracked Apps page (one global
+            // preference): cards vs compact rows.
+            rune_kit::SegmentedControl::new(
+                &[s.t("tracked.view_cards"), s.t("tracked.view_compact")],
+                Some(usize::from(!s.view_mode_cards)),
+            )
+            .on_pick(|s: &mut AppState, i, _| match i {
+                1 => {
+                    s.dispatch(HostCommand::SetViewModeCompact);
+                }
+                _ => {
+                    s.dispatch(HostCommand::SetViewModeCards);
+                }
+            })
+            .fit()
+            .build(&k),
+        )
         // No "add tracked app" button here: manual adding lives on the Apps
         // page only (the catalog is discovery — "Установить" turns an entry
         // into a tracked app, and tracked entries link back to App Details).
@@ -212,7 +230,11 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         container = container.child(ui::empty_state(&t, &k, &msg, None));
     }
     for entry in entries {
-        container = container.child(catalog_entry(s, &t, &k, is_dark, entry));
+        container = container.child(if s.view_mode_cards {
+            catalog_entry(s, &t, &k, is_dark, entry)
+        } else {
+            catalog_entry_compact(s, &t, &k, is_dark, entry)
+        });
     }
 
     // Sources management.
@@ -476,4 +498,81 @@ fn catalog_entry(
         .child(row().grow(1.0).justify_end().child(actions));
 
     ui::modern_card(t, None, vec![header, description_text, footer])
+}
+
+/// Compact one-line catalog entry — the Catalog twin of the Tracked page's
+/// compact rows (shares the global view-mode toggle). Avatar, name, package
+/// id and badges on the left, the single action on the right.
+fn catalog_entry_compact(
+    s: &AppState,
+    t: &rune::tok::Theme,
+    k: &rune_kit::Kit,
+    is_dark: bool,
+    entry: &CatalogEntry,
+) -> El {
+    let is_installed = s
+        .tracked_apps
+        .iter()
+        .any(|a| a.name.eq_ignore_ascii_case(&entry.name));
+    let name_action = entry.name.clone();
+
+    let mut info = row().gap(8.0).items_center().flex_wrap();
+    info = info
+        .child(ui::app_avatar(s, &entry.name, is_dark, t))
+        .child(text(&entry.name).font(ui::CARD_TITLE).color(t.text))
+        .child(
+            text(&entry.package_id)
+                .font(ui::CAPTION)
+                .color(t.text_secondary),
+        )
+        .child(ui::badge(
+            k,
+            &ui::category_label(s, category_from_key(&entry.category)),
+            ui::BadgeVariant::Subtle,
+        ));
+    if is_installed {
+        info = info.child(ui::badge(
+            k,
+            &s.t("catalog.tracked_badge"),
+            ui::BadgeVariant::Success,
+        ));
+    }
+
+    // Tracked entries link to App Details; fresh ones install (start tracking).
+    let action = if is_installed {
+        Button::new(s.t("catalog.details"))
+            .variant(ButtonVariant::Neutral)
+            .on_press(move |s: &mut AppState| {
+                s.dispatch(HostCommand::AppDetails {
+                    key: name_action.clone(),
+                });
+            })
+            .build(k)
+    } else {
+        Button::new(s.t("catalog.install"))
+            .variant(ButtonVariant::Neutral)
+            .disabled(s.is_busy)
+            .on_press(move |s: &mut AppState| {
+                s.dispatch(HostCommand::CatalogInstall {
+                    name: name_action.clone(),
+                });
+            })
+            .build(k)
+    };
+
+    col()
+        .w_full()
+        .padding(12.0)
+        .gap(8.0)
+        .fill(t.card)
+        .border(1.0, t.card_border)
+        .radius(k.radius.xl)
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .items_center()
+                .child(info)
+                .child(row().grow(1.0).justify_end().child(action)),
+        )
 }

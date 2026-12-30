@@ -200,36 +200,39 @@ fn winget_table(s: &AppState, k: &rune_kit::Kit, visible: Vec<usize>) -> El {
     .column(
         TableColumn::new("select", "")
             .label(s.t("winget.col_select"))
-            .width(48.0),
+            .width(40.0),
     )
     .column(
         TableColumn::new("name", s.t("winget.col_name"))
             .flex(2.0)
-            .min(140.0)
+            .min(120.0)
             .sortable(),
     )
     .column(
         TableColumn::new("package", s.t("winget.col_id"))
             .flex(1.5)
-            .min(120.0)
+            .min(110.0)
             .sortable(),
     )
     .column(
         TableColumn::new("current", s.t("winget.col_current"))
-            .width(120.0)
+            .width(100.0)
             .sortable(),
     )
     .column(
         TableColumn::new("available", s.t("winget.col_available"))
-            .width(120.0)
+            .width(100.0)
             .sortable(),
     )
     .column(
         TableColumn::new("status", "")
             .label(s.t("general.status"))
-            .width(160.0),
+            .width(150.0),
     )
-    .column(TableColumn::new("actions", "").width(210.0))
+    // The actions cell holds "Upgrade" + "Details" — with the long
+    // "App Details" label the cell content overflowed the column and painted
+    // past the page edge; the short label + tighter width keep it inside.
+    .column(TableColumn::new("actions", "").width(190.0))
     .cell(move |s: &AppState, i, col| {
         let u: &WingetUpgrade = &s.winget_upgrades[v2[i]];
         match col {
@@ -293,7 +296,9 @@ fn winget_table(s: &AppState, k: &rune_kit::Kit, visible: Vec<usize>) -> El {
                                 .build(&kb),
                         )
                         .child(
-                            Button::new(s.t("tracked.btn_app_details"))
+                            // Short label: the full "Сведения о приложении"
+                            // did not fit the actions column and overflowed.
+                            Button::new(s.t("catalog.details"))
                                 .variant(ButtonVariant::Ghost)
                                 .on_press(move |s: &mut AppState| {
                                     if let Some(app) = s

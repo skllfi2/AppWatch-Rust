@@ -38,10 +38,13 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // space the buttons take, so the title clears them automatically.
     // The leading slot carries the sidebar collapse toggle (OpenCode style,
     // borrowed from Zapret GUI); the chevron points where the sidebar goes.
+    // ZYD's glyphs (borrowed from the Zapret GUI shell): the panel icon
+    // LAYOUT_LEFT_FULL while open ("hide"), the outline LAYOUT_LEFT while
+    // collapsed ("show") — the same pair OpenCode Desktop's Windows row uses.
     let sidebar_toggle = rune_kit::IconButton::new(if s.sidebar_open {
-        &rune_theme_opencode::icons::CHEVRON_LEFT
+        &rune_theme_opencode::icons::LAYOUT_LEFT_FULL
     } else {
-        &rune_theme_opencode::icons::CHEVRON_RIGHT
+        &rune_theme_opencode::icons::LAYOUT_LEFT
     })
     .variant(rune_kit::IconButtonVariant::Ghost)
     .label(s.t("nav.sidebar_toggle"))
@@ -63,7 +66,10 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // Full navigation: the 8 `Tab::SIDEBAR` items (App Details and Onboarding
     // are accessed contextually, not from the sidebar). Tab wiring is typed —
     // the old numeric miswire ("History → tab 5") is a compile error now.
-    let nav_icons: [(&str, &str, &'static rune::Icon, Tab); 8] = [
+    // Main navigation — the working set. Settings / History / About live in
+    // the sidebar footer (a bottom section below the scrolling list), the way
+    // desktop shells park secondary destinations away from daily drivers.
+    let nav_icons: [(&str, &str, &'static rune::Icon, Tab); 5] = [
         ("nav.apps", "nav-apps", &rune_theme_opencode::icons::CUBE, Tab::Apps),
         (
             "nav.updates",
@@ -84,16 +90,18 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             Tab::Winget,
         ),
         (
-            "nav.settings",
-            "nav-settings",
-            &rune_theme_opencode::icons::SETTINGS_GEAR,
-            Tab::Settings,
-        ),
-        (
             "nav.package_tools",
             "nav-package-tools",
             &rune_theme_opencode::icons::DOWNLOAD,
             Tab::PackageTools,
+        ),
+    ];
+    let bottom_nav: [(&str, &str, &'static rune::Icon, Tab); 3] = [
+        (
+            "nav.settings",
+            "nav-settings",
+            &rune_theme_opencode::icons::SETTINGS_GEAR,
+            Tab::Settings,
         ),
         ("nav.history", "nav-history", &rune_kit::glyphs::CLOCK, Tab::History),
         (
@@ -107,6 +115,23 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     for (key, nav_key, icon, tab) in nav_icons {
         let active = s.active_tab == tab;
         sidebar = sidebar.child(
+            rune_kit::shell::SidebarRow::new(s.t(key))
+                .icon(icon)
+                .selected(active)
+                .on_select(move |s: &mut AppState, _| {
+                    s.active_tab = tab;
+                    s.dialog = None;
+                })
+                .build(&k)
+                .key(nav_key),
+        );
+    }
+    // Bottom section: a divider plus the secondary destinations, pinned below
+    // the scrolling list (Sidebar::footer renders under the scroll viewport).
+    sidebar = sidebar.footer(ui::divider(&k));
+    for (key, nav_key, icon, tab) in bottom_nav {
+        let active = s.active_tab == tab;
+        sidebar = sidebar.footer(
             rune_kit::shell::SidebarRow::new(s.t(key))
                 .icon(icon)
                 .selected(active)
