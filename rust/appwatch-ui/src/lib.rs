@@ -17,6 +17,7 @@ use appwatch_core::{
         UpdateHistoryEntry, UpdateKind, UpdateStatus, UpdateStrategy,
     },
 };
+use appwatch_core::gate::{Releaser, UpdateGate};
 use appwatch_infra::{
     background_monitor::BackgroundMonitor,
     catalog::CatalogService,
@@ -955,34 +956,19 @@ async fn update_one(
     app.strategy = check.strategy;
 
     let from_version = app.current_version.clone().unwrap_or_default();
-    let download = engine
-        .download_and_verify(&release, &asset, Some(&config))
-        .await
-        .map_err(|e| e.to_string())?;
 
-    // Journal: verifying stage.
-    {
-        let journal = services.journal_store.lock().await;
-        let _ = journal
-            .upsert_pending(appwatch_infra::update_journal_store::PendingUpdate {
-                app_key: app.name.clone(),
-                stage: appwatch_infra::update_journal_store::UpdateStage::Verifying,
-                from_version: Some(from_version.clone()),
-                to_version: Some(release.tag_name.clone()),
-                started_utc: appwatch_core::models::now_utc(),
-                backup_path: None,
-            })
-            .await;
-    }
-
-    let install_dir = app
-        .install_directory
-        .as_ref()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| paths.apps_root.join(&app.name));
-    // Boundary-check the install directory before anything destructive
-    // touches it: the engine rewrites it on apply and removes it on
-    // rollback/uninstall — a misconfigured path must never reach those.
+    // Resolve the install directory (path macros expanded — %LOCALAPPDATA%
+    // & co. were stored verbatim until this was wired) and boundary-check
+    // it BEFORE anything network-bound or destructive touches it: the
+    // engine rewrites it on apply and removes it on rollback/uninstall.
+    let apps_root_str = paths.apps_root.to_string_lossy().to_string();
+    let install_dir = appwatch_core::path_macro_resolver::PathMacroResolver::expand(
+        app.install_directory.as_deref(),
+        Some(apps_root_str.as_str()),
+    )
+    .map(PathBuf::from)
+    .filter(|p| !p.as_os_str().is_empty())
+    .unwrap_or_else(|| paths.apps_root.join(&app.name));
     appwatch_core::path_safety::validate_install_dir(
         &install_dir,
         &[
@@ -997,6 +983,49 @@ async fn update_one(
     .map_err(|e| e.to_string())?;
     if let Some(parent) = install_dir.parent() {
         let _ = std::fs::create_dir_all(parent);
+    }
+
+    // Preflight: fail fast when the target volume can't hold the payload
+    // (downloaded copy + extracted copy). Assets without a size (GitLab /
+    // GitVerse sources) skip the check — nothing reliable to compare.
+    if asset.size > 0
+        && let Some(free) = appwatch_platform::disk::free_disk_space_bytes(
+            install_dir.parent().unwrap_or(install_dir.as_path()),
+        )
+    {
+        let required = asset.size.saturating_mul(2);
+        let (ok, _) = appwatch_core::preflight::check_disk_space_values(free, required);
+        if !ok {
+            return Err(appwatch_core::update_error_hints::disk_space_hint(free, required));
+        }
+    }
+
+    let download = engine
+        .download_and_verify(&release, &asset, Some(&config))
+        .await
+        .map_err(|e| match &e {
+            appwatch_infra::update_engine::UpdateEngineError::DigestMismatch {
+                expected,
+                actual,
+            } => appwatch_core::update_error_hints::digest_mismatch_hint(expected, actual),
+            other => {
+                appwatch_core::update_error_hints::download_error_hint(&other.to_string())
+            }
+        })?;
+
+    // Journal: verifying stage.
+    {
+        let journal = services.journal_store.lock().await;
+        let _ = journal
+            .upsert_pending(appwatch_infra::update_journal_store::PendingUpdate {
+                app_key: app.name.clone(),
+                stage: appwatch_infra::update_journal_store::UpdateStage::Verifying,
+                from_version: Some(from_version.clone()),
+                to_version: Some(release.tag_name.clone()),
+                started_utc: appwatch_core::models::now_utc(),
+                backup_path: None,
+            })
+            .await;
     }
 
     // Journal: applying stage.
@@ -1046,13 +1075,32 @@ async fn update_one(
             health,
         )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match &e {
+            appwatch_infra::update_engine::UpdateEngineError::TrustCheckFailed { reason } => {
+                appwatch_core::update_error_hints::installer_trust_hint(
+                    reason,
+                    app.allow_unsigned_installer,
+                )
+            }
+            appwatch_infra::update_engine::UpdateEngineError::ProcessStopFailed { name } => {
+                appwatch_core::update_error_hints::process_stop_hint(name)
+            }
+            other => other.to_string(),
+        })?;
 
     // Journal: done — remove pending entry.
     {
         let journal = services.journal_store.lock().await;
         let _ = journal.remove_pending(&app.name).await;
     }
+
+    // Keep the version archive within the configured cache count — the
+    // version_cache_count setting was dead until prune was wired here
+    // (archives grew without bound otherwise). keep=0 would delete every
+    // rollback point, so clamp to 1.
+    let _ = engine
+        .prune_versions(&app.name, config.version_cache_count.max(1) as usize)
+        .await;
 
     let notes = release.body.clone();
     let entry = UpdateHistoryEntry {
@@ -1135,9 +1183,21 @@ fn build_health_check(
 /// Uninstall one app via the update engine.
 async fn uninstall_one(
     services: Arc<AppServices>,
-    app: TrackedApp,
+    mut app: TrackedApp,
     config: AppConfig,
+    paths: AppPaths,
 ) -> Result<ApplyResult, String> {
+    // Expand path macros in the configured install directory before the
+    // engine sees it — the engine's boundary check and recursive remove
+    // work on the raw string otherwise ("%LOCALAPPDATA%\x" is not absolute).
+    if let Some(dir) = app.install_directory.as_deref() {
+        let apps_root = paths.apps_root.to_string_lossy().to_string();
+        if let Some(expanded) =
+            appwatch_core::path_macro_resolver::PathMacroResolver::expand(Some(dir), Some(&apps_root))
+        {
+            app.install_directory = Some(expanded);
+        }
+    }
     let mut engine = services.update_engine.lock().await;
     engine
         .uninstall(&app, &config)
@@ -1187,9 +1247,18 @@ fn fetch_remote_catalog(url: &str) -> Result<String, String> {
     resp.text().map_err(|e| e.to_string())
 }
 
+/// Sentinel error for a missing winget CLI — handlers map it to the
+/// localized `status.winget_unavailable` message.
+const WINGET_UNAVAILABLE: &str = "__winget_unavailable__";
+
 /// Scan WinGet for available upgrades (blocking CLI call).
 fn winget_scan_sync(widget: &Mutex<WingetService>) -> Result<Vec<WingetUpgrade>, String> {
     let svc = widget.lock().unwrap();
+    // Friendly gate: without it a missing winget surfaced as the raw
+    // "The system cannot find the file specified." from the process spawn.
+    if !svc.is_available() {
+        return Err(WINGET_UNAVAILABLE.to_string());
+    }
     let packages = svc.get_upgrades_async().map_err(|e| e.to_string())?;
     Ok(packages
         .into_iter()
@@ -1289,6 +1358,11 @@ pub struct AppState {
     pub monitor_events: u64,
     /// Per-app update progress (Downloading → Verifying → Applying → HealthCheck → Done).
     pub update_progress: Arc<Mutex<HashMap<String, UpdateProgress>>>,
+    /// Per-app update gate — refuses a second concurrent operation on the
+    /// SAME app (background auto-apply racing a manual click). Held
+    /// `Releaser`s keep each app locked until the done callback drops them.
+    pub update_gate: Arc<UpdateGate>,
+    pub gate_holders: HashMap<String, Releaser>,
     /// Currently open modal dialog, if any.
     pub dialog: Option<DialogState>,
     /// Active status filter on the Tracked Apps page.
@@ -1443,6 +1517,8 @@ impl AppState {
             tray_shared: None,
             monitor_events: 0,
             update_progress: Arc::new(Mutex::new(HashMap::new())),
+            update_gate: Arc::new(UpdateGate::new()),
+            gate_holders: HashMap::new(),
             dialog: None,
             tracked_filter: TrackedFilter::All,
             tracked_sort: SortMode::Name,
@@ -1648,18 +1724,23 @@ impl AppState {
     }
 
     /// Resolve the executable path of a tracked app (install dir or default).
+    /// Path macros (%LOCALAPPDATA%, %APPS%, ...) are expanded — they were
+    /// stored verbatim until [`path_macro_resolver`] was wired here.
     pub fn tracked_app_exe(&self, app: &TrackedApp) -> PathBuf {
-        let install_dir = app
-            .install_directory
-            .as_ref()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                if let Some(root) = &self.config.install_root {
-                    PathBuf::from(root).join(&app.name)
-                } else {
-                    self.paths.apps_root.join(&app.name)
-                }
-            });
+        let apps_root_str = self.paths.apps_root.to_string_lossy().to_string();
+        let install_dir = appwatch_core::path_macro_resolver::PathMacroResolver::expand(
+            app.install_directory.as_deref(),
+            Some(apps_root_str.as_str()),
+        )
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| {
+            if let Some(root) = &self.config.install_root {
+                PathBuf::from(root).join(&app.name)
+            } else {
+                self.paths.apps_root.join(&app.name)
+            }
+        });
         install_dir.join(
             app.executable_name
                 .clone()
@@ -1995,6 +2076,22 @@ impl AppState {
     /// to the UI thread. Shared by UpdateApp and InstallApp.
     fn start_apply(&mut self, app: TrackedApp, verb: ApplyVerb) -> CommandResult {
         let key = app.name.clone();
+        // Per-app gate (the ported UpdateGate was dead code): a second
+        // concurrent operation on the SAME app — background auto-apply
+        // racing a manual click — is refused cleanly instead of touching
+        // files, processes and the backup twice. The Releaser lives in
+        // `gate_holders` until the done callback drops it.
+        let gate_key = key.to_lowercase();
+        match self.update_gate.try_acquire(&key) {
+            Some(releaser) => {
+                self.gate_holders.insert(gate_key.clone(), releaser);
+            }
+            None => {
+                let hint = appwatch_core::update_error_hints::update_gate_hint(&key);
+                self.notify(hint.clone());
+                return CommandResult::Error { message: hint };
+            }
+        }
         self.status_message = Some(self.ts(verb.in_progress_key(), &[("app", &key)]));
         self.is_busy = true;
 
@@ -2024,6 +2121,8 @@ impl AppState {
                 "appwatch apply app",
                 move || update_one(services, app, config, paths),
                 move |s, outcome| {
+                    // Release the per-app gate first (Drop → unlock).
+                    s.gate_holders.remove(&gate_key);
                     s.is_busy = false;
                     match outcome {
                         Ok((updated_app, apply_result, version, notes)) => {
@@ -2087,6 +2186,10 @@ impl AppState {
                     }
                 },
             );
+        } else {
+            // No UI handle (headless tests): nothing will ever run —
+            // release the gate now instead of locking the app forever.
+            self.gate_holders.remove(&gate_key);
         }
         CommandResult::Ok
     }
@@ -2124,6 +2227,9 @@ impl AppState {
                             let n = list.len();
                             s.winget_upgrades = list;
                             s.notify(s.ts("status.winget_found", &[("n", &n.to_string())]));
+                        }
+                        Err(e) if e == WINGET_UNAVAILABLE => {
+                            s.notify(s.t("status.winget_unavailable"));
                         }
                         Err(e) => {
                             s.notify(s.ts("status.winget_scan_failed", &[("error", &e)]));
@@ -2746,10 +2852,11 @@ impl AppState {
                     let services = Arc::clone(&self.services);
                     let config = self.effective_config();
                     let key_out = key.clone();
+                    let paths = self.paths.clone();
                     spawn_async(
                         handle,
                         "appwatch uninstall",
-                        move || uninstall_one(services, app, config),
+                        move || uninstall_one(services, app, config, paths),
                         move |s, outcome| {
                             s.is_busy = false;
                             match outcome {
@@ -3189,9 +3296,15 @@ impl AppState {
                     let _ = rune::task::spawn("appwatch winget install", move || {
                         let outcome = {
                             let svc = services.winget_service.lock().unwrap();
-                            svc.install_async(&pid)
-                                .map(|_| ())
-                                .map_err(|e| e.to_string())
+                            // Install-by-ID is reachable without a prior
+                            // scan — gate on winget presence here too.
+                            if !svc.is_available() {
+                                Err(WINGET_UNAVAILABLE.to_string())
+                            } else {
+                                svc.install_async(&pid)
+                                    .map(|_| ())
+                                    .map_err(|e| e.to_string())
+                            }
                         };
                         handle.update(move |s, _| {
                             s.is_busy = false;
@@ -3201,6 +3314,9 @@ impl AppState {
                                         "status.winget_installed",
                                         &[("package", &package_id)],
                                     ));
+                                }
+                                Err(e) if e == WINGET_UNAVAILABLE => {
+                                    s.notify(s.t("status.winget_unavailable"));
                                 }
                                 Err(e) => {
                                     s.notify(s.ts(

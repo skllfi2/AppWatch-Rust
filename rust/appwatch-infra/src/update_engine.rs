@@ -16,12 +16,13 @@ use appwatch_core::checksum_parser::{
 };
 use appwatch_core::decision_engine::evaluate;
 use appwatch_core::models::{
-    AppConfig, ReleaseAsset, ReleaseInfo, SystemArchitecture, TrackedApp, UpdateCheckResult,
-    UpdateStatus, UpdateStrategy,
+    AppConfig, AppSourceOrigin, ReleaseAsset, ReleaseInfo, SystemArchitecture, TrackedApp,
+    UpdateCheckResult, UpdateStatus, UpdateStrategy,
 };
 use appwatch_core::path_safety::validate_install_dir;
 use appwatch_core::policy::should_auto_apply;
 use appwatch_core::trust_policy::can_run;
+use appwatch_core::update_sources::UpdateSourceRegistry;
 
 #[cfg(windows)]
 use appwatch_platform::{
@@ -159,6 +160,20 @@ pub struct UpdateEngine {
     /// Optional VirusTotal reputation gate (hash lookups only — payloads are
     /// never uploaded).
     vt: Option<VirusTotalClient>,
+
+    /// Update-source provider registry (GitLab, GitVerse). The GitHub and
+    /// Feed/Web paths stay direct — their clients need engine-owned state
+    /// (etag cache, rate limits); the registry carries the stateless
+    /// providers.
+    source_registry: UpdateSourceRegistry,
+}
+
+/// Build the source registry with the stateless providers.
+fn build_source_registry() -> UpdateSourceRegistry {
+    let mut reg = UpdateSourceRegistry::new();
+    reg.register(crate::sources::gitlab::GitLabSourceProvider::new());
+    reg.register(crate::sources::gitverse::GitVerseSourceProvider::new());
+    reg
 }
 
 impl UpdateEngine {
@@ -184,6 +199,7 @@ impl UpdateEngine {
             #[cfg(windows)]
             trust_service: None,
             vt: None,
+            source_registry: build_source_registry(),
         }
     }
 
@@ -208,6 +224,7 @@ impl UpdateEngine {
             launcher: Some(launcher),
             trust_service: Some(trust_service),
             vt: None,
+            source_registry: build_source_registry(),
         }
     }
 
@@ -231,6 +248,20 @@ impl UpdateEngine {
     /// this moment (+1 min headroom), mirroring C# `RateLimitResetUtc`.
     pub fn rate_limit_reset(&self) -> Option<i64> {
         self.github_client.rate_limit().reset
+    }
+
+    /// Prune archived versions beyond `keep`, newest-first — the
+    /// `version_cache_count` setting was dead until callers wired this after
+    /// a successful apply.
+    pub async fn prune_versions(
+        &self,
+        app_name: &str,
+        keep: usize,
+    ) -> UpdateEngineResult<Vec<String>> {
+        self.version_store
+            .prune(app_name, keep)
+            .await
+            .map_err(UpdateEngineError::VersionStore)
     }
 
     /// Check for updates for the given app.
@@ -265,41 +296,63 @@ impl UpdateEngine {
             });
         }
 
-        let releases = if app.update_kind == appwatch_core::models::UpdateKind::FeedOrWeb {
-            // Use FeedWebReleaseClient for FeedOrWeb apps
-            let url = app.feed_or_web_url.as_ref().ok_or_else(|| {
-                UpdateEngineError::NoUpdateAvailable {
-                    app_name: app.name.clone(),
-                }
-            })?;
-
-            let custom_regex = app.web_version_regex.as_deref();
-            let download_template = app.download_url_template.as_deref();
-
-            match self
-                .feed_web_client
-                .get_latest_release(url, custom_regex, download_template)
-                .await
-            {
-                Ok(Some(release)) => vec![release],
-                Ok(None) => vec![],
-                Err(e) => {
+        let releases = match app.source_origin {
+            AppSourceOrigin::GitLab | AppSourceOrigin::GitVerse => {
+                // GitLab/GitVerse releases through the update-source registry
+                // — the ported providers were dead code, so apps from these
+                // origins were checked against the GitHub API and failed.
+                // Their assets carry no digest/size: strict verification
+                // refuses them by design; the default path trusts HTTPS.
+                let result = self.source_registry.check_for(app, Some(config)).await;
+                if let Some(e) = result.error {
                     return Ok(UpdateCheckResult {
                         app: app.clone(),
                         status: UpdateStatus::Error,
                         new_release: None,
                         chosen_asset: None,
-                        detail: Some(format!("Feed/web fetch failed: {}", e)),
+                        detail: Some(e),
                         strategy: app.strategy,
                     });
                 }
+                result.releases
             }
-        } else {
-            // Use GitHub client for other app types
-            self.github_client
-                .get_releases_async(&app.repo_owner, &app.repo_name)
-                .await
-                .map_err(UpdateEngineError::GitHub)?
+            _ if app.update_kind == appwatch_core::models::UpdateKind::FeedOrWeb => {
+                // Use FeedWebReleaseClient for FeedOrWeb apps
+                let url = app.feed_or_web_url.as_ref().ok_or_else(|| {
+                    UpdateEngineError::NoUpdateAvailable {
+                        app_name: app.name.clone(),
+                    }
+                })?;
+
+                let custom_regex = app.web_version_regex.as_deref();
+                let download_template = app.download_url_template.as_deref();
+
+                match self
+                    .feed_web_client
+                    .get_latest_release(url, custom_regex, download_template)
+                    .await
+                {
+                    Ok(Some(release)) => vec![release],
+                    Ok(None) => vec![],
+                    Err(e) => {
+                        return Ok(UpdateCheckResult {
+                            app: app.clone(),
+                            status: UpdateStatus::Error,
+                            new_release: None,
+                            chosen_asset: None,
+                            detail: Some(format!("Feed/web fetch failed: {}", e)),
+                            strategy: app.strategy,
+                        });
+                    }
+                }
+            }
+            _ => {
+                // Use GitHub client for other app types
+                self.github_client
+                    .get_releases_async(&app.repo_owner, &app.repo_name)
+                    .await
+                    .map_err(UpdateEngineError::GitHub)?
+            }
         };
 
         if releases.is_empty() {

@@ -384,6 +384,7 @@
   "status.winget_installed": "Установлено {package} через WinGet",
   "status.winget_installing": "Установка {package} через WinGet...",
   "status.winget_none_selected": "Пакеты не выбраны",
+  "status.winget_unavailable": "WinGet не установлен — установите или обновите App Installer из Microsoft Store",
   "status.winget_noop": "{package}: обновление не применено, версия всё ещё {version}",
   "status.winget_row_upgrading": "Обновляется...",
   "status.winget_scan_failed": "Сканирование WinGet не удалось: {error}",

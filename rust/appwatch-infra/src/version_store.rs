@@ -169,19 +169,35 @@ impl VersionStore {
 
     /// Prune archived versions for `app_name`, keeping only the newest `keep`
     /// entries. Returns the list of removed version names.
+    ///
+    /// The ordering/pruning policy lives in the pure, unit-tested
+    /// [`appwatch_core::version_archive`] module (the store used to
+    /// reimplement it inline).
     pub async fn prune(&self, app_name: &str, keep: usize) -> VersionStoreResult<Vec<String>> {
-        let entries = self.list(app_name).await?;
+        use appwatch_core::version_archive::{VersionArchiveEntry, pick_prune_targets};
+        use std::time::UNIX_EPOCH;
 
-        if entries.len() <= keep {
-            return Ok(Vec::new());
-        }
+        let entries = self.list(app_name).await?;
+        let archive: Vec<VersionArchiveEntry> = entries
+            .iter()
+            .map(|e| VersionArchiveEntry {
+                directory_path: e.path.to_string_lossy().to_string(),
+                label: e.version.clone(),
+                written_utc: e
+                    .created_at
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0),
+                display_version: Some(e.version.clone()),
+            })
+            .collect();
 
         let mut removed = Vec::new();
-        for entry in entries.iter().skip(keep) {
-            tokio::fs::remove_dir_all(&entry.path)
+        for target in pick_prune_targets(&archive, keep) {
+            tokio::fs::remove_dir_all(Path::new(&target.directory_path))
                 .await
                 .map_err(VersionStoreError::Io)?;
-            removed.push(entry.version.clone());
+            removed.push(target.label);
         }
 
         Ok(removed)

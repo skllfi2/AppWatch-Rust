@@ -237,9 +237,11 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .fit()
         .build(&k);
     // VirusTotal API key — edited in place (masked like the PAT field),
-    // persisted on Enter via on_action.
+    // persisted on Enter via on_action. The explicit label gives the field
+    // the accessible name screen readers require (rune a11y warning).
     let vt_key_input = rune_kit::TextInput::new(&s.vt_key_input)
         .secure()
+        .label(s.t("settings.vt_api_key"))
         .on_edit(|s: &mut AppState| &mut s.vt_key_input)
         .on_action(|s: &mut AppState, _tx| {
             s.dispatch(HostCommand::SettingsSave {

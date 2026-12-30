@@ -3,6 +3,7 @@
 pub mod autostart;
 mod com;
 pub mod dialog_service;
+pub mod disk;
 pub mod hidpi;
 pub mod icons;
 pub mod launcher;
