@@ -40,12 +40,7 @@ fn setting_row(t: &rune::tok::Theme, title: &str, desc: &str, control: El) -> El
                 .min_w(0.0)
                 .gap(4.0)
                 .child(text(title).font(rune::tok::type_::BODY).color(t.text))
-                .child(
-                    text(desc)
-                        .font(ui::CAPTION)
-                        .color(t.text_secondary)
-                        .wrap(),
-                ),
+                .child(text(desc).font(ui::CAPTION).color(t.text_secondary).wrap()),
         )
         .child(control.shrink())
 }

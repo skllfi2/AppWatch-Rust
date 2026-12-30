@@ -783,11 +783,12 @@ impl UpdateEngine {
         // Step 0: Boundary-check the configured install directory before
         // anything destructive touches it (the engine removes it wholesale).
         if let Some(dir) = &app.install_directory {
-            let protected = vec![self
-                .staging_root
-                .parent()
-                .map(PathBuf::from)
-                .unwrap_or_default()];
+            let protected = vec![
+                self.staging_root
+                    .parent()
+                    .map(PathBuf::from)
+                    .unwrap_or_default(),
+            ];
             validate_install_dir(Path::new(dir), &protected)
                 .map_err(|e| UpdateEngineError::UnsafeInstallPath(e.to_string()))?;
         }
@@ -1143,9 +1144,7 @@ impl UpdateEngine {
             }
             for name in &exe_names {
                 if !ps.stop_by_exe_path(&install_dir.join(name)) {
-                    return Err(UpdateEngineError::ProcessStopFailed {
-                        name: name.clone(),
-                    });
+                    return Err(UpdateEngineError::ProcessStopFailed { name: name.clone() });
                 }
             }
             // Configured process name with no matching local exe: legacy
@@ -1333,10 +1332,7 @@ mod hardening_tests {
         std::fs::create_dir_all(root.join("deep")).unwrap();
         std::fs::write(root.join("deep").join("a.exe"), b"MZ").unwrap();
         // Shallowest wins over the lexicographically smaller deep one.
-        assert_eq!(
-            pick_payload_exe(root, None),
-            Some(root.join("z.exe"))
-        );
+        assert_eq!(pick_payload_exe(root, None), Some(root.join("z.exe")));
     }
 }
 
@@ -1676,5 +1672,4 @@ mod tests {
         assert_ne!(skipped, uninstalled);
         assert_ne!(installed, uninstalled);
     }
-
 }

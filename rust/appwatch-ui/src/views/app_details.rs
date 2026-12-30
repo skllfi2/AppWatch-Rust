@@ -415,7 +415,9 @@ fn pin_skip_card(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit, app: &Tr
                         ButtonVariant::Outline
                     })
                     .on_press(move |s: &mut AppState| {
-                        s.dispatch(HostCommand::ToggleSkipVersion { key: n_skip.clone() });
+                        s.dispatch(HostCommand::ToggleSkipVersion {
+                            key: n_skip.clone(),
+                        });
                     })
                     .build(k),
                 ),

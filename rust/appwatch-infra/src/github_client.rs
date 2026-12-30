@@ -405,10 +405,19 @@ mod tests {
 
     #[test]
     fn normalize_digest_strips_prefix() {
-        assert_eq!(normalize_digest(Some("sha256:abc123")).as_deref(), Some("abc123"));
-        assert_eq!(normalize_digest(Some("SHA256:abc123")).as_deref(), Some("abc123"));
+        assert_eq!(
+            normalize_digest(Some("sha256:abc123")).as_deref(),
+            Some("abc123")
+        );
+        assert_eq!(
+            normalize_digest(Some("SHA256:abc123")).as_deref(),
+            Some("abc123")
+        );
         assert_eq!(normalize_digest(Some("abc123")).as_deref(), Some("abc123"));
-        assert_eq!(normalize_digest(Some("  sha256:ff  ")).as_deref(), Some("ff"));
+        assert_eq!(
+            normalize_digest(Some("  sha256:ff  ")).as_deref(),
+            Some("ff")
+        );
         assert_eq!(normalize_digest(None), None);
         assert_eq!(normalize_digest(Some("")), None);
     }
@@ -416,7 +425,9 @@ mod tests {
     #[test]
     fn safe_url_scheme_policy() {
         // https anywhere is fine.
-        assert!(is_safe_url("https://github.com/o/r/releases/download/v1/app.zip"));
+        assert!(is_safe_url(
+            "https://github.com/o/r/releases/download/v1/app.zip"
+        ));
         assert!(is_safe_url("https://objects.githubusercontent.com/x"));
         // Plain http only on loopback.
         assert!(is_safe_url("http://localhost:8080/app.zip"));

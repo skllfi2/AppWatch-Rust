@@ -296,23 +296,38 @@ fn t071_ts_plural_forms_render_per_language() {
     // Regression: the sidebar footer used to render "1 ошибок" — a fixed
     // plural regardless of the count.
     assert_eq!(
-        s.ts("status.check_complete", &[("updates", "1"), ("errors", "1")]),
+        s.ts(
+            "status.check_complete",
+            &[("updates", "1"), ("errors", "1")]
+        ),
         "Проверено: 1 обновление, 1 ошибка"
     );
     assert_eq!(
-        s.ts("status.check_complete", &[("updates", "2"), ("errors", "3")]),
+        s.ts(
+            "status.check_complete",
+            &[("updates", "2"), ("errors", "3")]
+        ),
         "Проверено: 2 обновления, 3 ошибки"
     );
     assert_eq!(
-        s.ts("status.check_complete", &[("updates", "5"), ("errors", "11")]),
+        s.ts(
+            "status.check_complete",
+            &[("updates", "5"), ("errors", "11")]
+        ),
         "Проверено: 5 обновлений, 11 ошибок"
     );
     assert_eq!(
-        s.ts("status.check_complete", &[("updates", "21"), ("errors", "0")]),
+        s.ts(
+            "status.check_complete",
+            &[("updates", "21"), ("errors", "0")]
+        ),
         "Проверено: 21 обновление, 0 ошибок"
     );
     assert_eq!(
-        s.ts("status.check_complete", &[("updates", "0"), ("errors", "0")]),
+        s.ts(
+            "status.check_complete",
+            &[("updates", "0"), ("errors", "0")]
+        ),
         "Проверено: 0 обновлений, 0 ошибок"
     );
 
@@ -321,11 +336,17 @@ fn t071_ts_plural_forms_render_per_language() {
         lang: Language::English,
     });
     assert_eq!(
-        s.ts("status.check_complete", &[("updates", "1"), ("errors", "1")]),
+        s.ts(
+            "status.check_complete",
+            &[("updates", "1"), ("errors", "1")]
+        ),
         "Checked: 1 update, 1 error"
     );
     assert_eq!(
-        s.ts("status.check_complete", &[("updates", "5"), ("errors", "5")]),
+        s.ts(
+            "status.check_complete",
+            &[("updates", "5"), ("errors", "5")]
+        ),
         "Checked: 5 updates, 5 errors"
     );
 

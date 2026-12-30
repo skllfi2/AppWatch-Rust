@@ -241,12 +241,11 @@ fn extract_exe_name(buf: &[u16]) -> String {
 /// case and separator differences never split a match.
 fn path_key(p: &Path) -> String {
     let canon = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let s = canon.to_string_lossy().trim_end_matches(['\\', '/']).to_string();
-    if cfg!(windows) {
-        s.to_lowercase()
-    } else {
-        s
-    }
+    let s = canon
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_string();
+    if cfg!(windows) { s.to_lowercase() } else { s }
 }
 
 #[cfg(test)]
@@ -258,9 +257,7 @@ mod tests {
         // Nothing can match a path that was never an executable; the call
         // must not fail the update over a non-running app.
         let svc = ProcessService::new();
-        assert!(svc.stop_by_exe_path(Path::new(
-            r"C:\definitely\not\installed\app-xyz123.exe"
-        )));
+        assert!(svc.stop_by_exe_path(Path::new(r"C:\definitely\not\installed\app-xyz123.exe")));
     }
 
     #[test]

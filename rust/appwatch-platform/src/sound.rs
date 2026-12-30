@@ -57,8 +57,8 @@ fn ui_sound_path(stem: &str) -> Option<std::path::PathBuf> {
 /// asynchronous: the caller never blocks on the audio device.
 fn play_pcm_async(samples: &[u8], channels: u16, rate: u32) -> bool {
     use windows::Win32::Media::Audio::{
-        waveOutClose, waveOutOpen, waveOutPrepareHeader, waveOutUnprepareHeader, waveOutWrite,
-        HWAVEOUT, WAVEFORMATEX, WAVEHDR,
+        HWAVEOUT, WAVEFORMATEX, WAVEHDR, waveOutClose, waveOutOpen, waveOutPrepareHeader,
+        waveOutUnprepareHeader, waveOutWrite,
     };
 
     use windows::Win32::Media::Audio::MIDI_WAVE_OPEN_TYPE;
@@ -78,7 +78,7 @@ fn play_pcm_async(samples: &[u8], channels: u16, rate: u32) -> bool {
             // the sample buffer is owned by the closure and outlives every
             // call that references it.
             unsafe {
-                let mut fmt = WAVEFORMATEX {
+                let fmt = WAVEFORMATEX {
                     wFormatTag: 1, // WAVE_FORMAT_PCM
                     nChannels: channels,
                     nSamplesPerSec: rate,
@@ -91,7 +91,7 @@ fn play_pcm_async(samples: &[u8], channels: u16, rate: u32) -> bool {
                 if waveOutOpen(
                     Some(&mut out),
                     WAVE_MAPPER_ID,
-                    &mut fmt,
+                    &fmt,
                     None,
                     None,
                     CALLBACK_NULL,

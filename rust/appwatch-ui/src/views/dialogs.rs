@@ -415,7 +415,7 @@ fn import_stars_dialog(
             rune_kit::TextField::new(s.t("dialog.stars_username"), &d.name)
                 .placeholder(s.t("dialog.stars_username_ph"))
                 .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").name)
-                .build(&k)
+                .build(k)
                 .key("stars-username"),
         );
     if let Some(err) = &d.error {
@@ -472,34 +472,33 @@ fn add_edit_dialog(
     let name_field = rune_kit::TextField::new(s.t("dialog.field_name"), &d.name)
         .placeholder(s.t("dialog.field_name_ph"))
         .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").name)
-        .build(&k);
+        .build(k);
     let owner_field = rune_kit::TextField::new(s.t("dialog.field_owner"), &d.owner)
         .placeholder(s.t("dialog.field_owner_ph"))
         .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").owner)
-        .build(&k);
+        .build(k);
     let repo_field = rune_kit::TextField::new(s.t("dialog.field_repo"), &d.repo)
         .placeholder(s.t("dialog.field_repo_ph"))
         .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").repo)
-        .build(&k);
+        .build(k);
     let description_field =
         rune_kit::TextField::new(s.t("dialog.field_description"), &d.description)
             .placeholder(s.t("dialog.field_description_ph"))
             .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").description)
-            .build(&k);
-    let executable_field =
-        rune_kit::TextField::new(s.t("dialog.field_executable"), &d.executable)
-            .placeholder(s.t("dialog.field_executable_ph"))
-            .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").executable)
-            .build(&k);
+            .build(k);
+    let executable_field = rune_kit::TextField::new(s.t("dialog.field_executable"), &d.executable)
+        .placeholder(s.t("dialog.field_executable_ph"))
+        .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").executable)
+        .build(k);
     let install_dir_field =
         rune_kit::TextField::new(s.t("dialog.field_install_dir"), &d.install_dir)
             .placeholder(s.t("dialog.field_install_dir_ph"))
             .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").install_dir)
-            .build(&k);
+            .build(k);
     let winget_field = rune_kit::TextField::new(s.t("dialog.field_winget"), &d.winget_id)
         .placeholder(s.t("dialog.field_winget_ph"))
         .on_edit(|s: &mut AppState| &mut s.dialog.as_mut().expect("dialog open").winget_id)
-        .build(&k);
+        .build(k);
 
     let mut body = col()
         .w_full()

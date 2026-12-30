@@ -142,11 +142,11 @@ pub fn is_owned_install() -> bool {
 /// Remove the replaced binary of a previous dev-copy self-update (`<exe>.old`),
 /// if any. Called once at startup.
 pub fn cleanup_old_binary() {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(name) = exe.file_name() {
-            let old = exe.with_file_name(format!("{}.old", name.to_string_lossy()));
-            let _ = std::fs::remove_file(old);
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(name) = exe.file_name()
+    {
+        let old = exe.with_file_name(format!("{}.old", name.to_string_lossy()));
+        let _ = std::fs::remove_file(old);
     }
 }
 
@@ -230,16 +230,12 @@ impl SelfUpdateService {
         client: &GitHubClient,
         current_version: &str,
     ) -> SelfUpdateResult<ApplyResult> {
-        let url = info
-            .exe_url
-            .as_deref()
-            .ok_or(SelfUpdateError::NoAsset {
-                kind: "bare executable",
-            })?;
+        let url = info.exe_url.as_deref().ok_or(SelfUpdateError::NoAsset {
+            kind: "bare executable",
+        })?;
         let exe = std::env::current_exe()?;
 
-        let temp =
-            std::env::temp_dir().join(format!("appwatch_update_{}.exe", std::process::id()));
+        let temp = std::env::temp_dir().join(format!("appwatch_update_{}.exe", std::process::id()));
         client
             .download_file_async(url, &temp, info.exe_checksum.as_deref(), None)
             .await?;
@@ -370,12 +366,13 @@ mod tests {
         match classify_program_release("v0.2.0", &assets, "0.1.0") {
             SelfUpdateCheck::Available(info) => {
                 assert_eq!(info.version, "0.2.0");
-                assert!(info.exe_url.as_deref().unwrap().ends_with("appwatch-ui.exe"));
-                assert!(info
-                    .setup_url
-                    .as_deref()
-                    .unwrap()
-                    .ends_with("-setup.exe"));
+                assert!(
+                    info.exe_url
+                        .as_deref()
+                        .unwrap()
+                        .ends_with("appwatch-ui.exe")
+                );
+                assert!(info.setup_url.as_deref().unwrap().ends_with("-setup.exe"));
                 assert_eq!(info.exe_checksum.as_deref(), Some("aaa"));
                 assert_eq!(info.setup_checksum.as_deref(), Some("bbb"));
             }

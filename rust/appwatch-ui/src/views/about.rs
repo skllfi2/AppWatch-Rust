@@ -54,19 +54,14 @@ pub fn about_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // pages (Tracked Apps / Settings); duplicating them here was the audit's
     // "About overload" finding. The status message stays on the sidebar
     // footer (single channel), so no inline status card here either.
-    let actions = row()
-        .w_full()
-        .gap(8.0)
-        .flex_wrap()
-        .items_center()
-        .child(
-            Button::new(s.t("about.btn_copy_system_info"))
-                .variant(ButtonVariant::Neutral)
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::SettingsCopySystemInfo);
-                })
-                .build(&k),
-        );
+    let actions = row().w_full().gap(8.0).flex_wrap().items_center().child(
+        Button::new(s.t("about.btn_copy_system_info"))
+            .variant(ButtonVariant::Neutral)
+            .on_press(|s: &mut AppState| {
+                s.dispatch(HostCommand::SettingsCopySystemInfo);
+            })
+            .build(&k),
+    );
     // Self-update is not duplicated here: its single entry point is the
     // Settings card (the About page stays purely informational).
     container = container.child(actions);

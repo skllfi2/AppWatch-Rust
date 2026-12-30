@@ -62,5 +62,3 @@ fn notification_show_command() {
     assert!(matches!(r, appwatch_ui::CommandResult::Ok));
     assert!(s.status_message.is_some());
 }
-
-

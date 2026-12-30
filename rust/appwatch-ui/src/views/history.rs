@@ -134,8 +134,7 @@ pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             None,
         ));
     } else if visible.is_empty() {
-        container =
-            container.child(ui::empty_state(&t, &k, &s.t("tracked.no_matching"), None));
+        container = container.child(ui::empty_state(&t, &k, &s.t("tracked.no_matching"), None));
     } else {
         container = container.child(history_table(s, &k, visible));
     }

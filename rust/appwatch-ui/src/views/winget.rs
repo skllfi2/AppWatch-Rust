@@ -75,7 +75,7 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // Page-level progress: while any winget operation runs (scan, install,
     // upgrade), an indeterminate bar with the live status text proves the
     // work is happening here — the sidebar footer alone was easy to miss.
-    if let Some(banner) = ui::busy_banner(&s, &k) {
+    if let Some(banner) = ui::busy_banner(s, &k) {
         container = container.child(banner);
     }
 
@@ -163,8 +163,7 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if s.winget_upgrades.is_empty() {
         container = container.child(ui::empty_state(&t, &k, &s.t("winget.empty_long"), None));
     } else if visible.is_empty() {
-        container =
-            container.child(ui::empty_state(&t, &k, &s.t("tracked.no_matching"), None));
+        container = container.child(ui::empty_state(&t, &k, &s.t("tracked.no_matching"), None));
     } else {
         container = container.child(winget_table(s, &k, visible));
     }

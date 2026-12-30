@@ -120,7 +120,10 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let pill_labels: Vec<&str> = pill_labels.iter().map(String::as_str).collect();
     let selected_idx = match s.catalog_category {
         None => 0,
-        Some(cat) => cats.iter().position(|(_, c)| *c == cat).map_or(0, |p| p + 1),
+        Some(cat) => cats
+            .iter()
+            .position(|(_, c)| *c == cat)
+            .map_or(0, |p| p + 1),
     };
     let cats_for_pick = cats.clone();
     let category_control = rune_kit::SegmentedControl::new(&pill_labels, Some(selected_idx))
@@ -334,26 +337,22 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
             .gap(8.0)
             // Kit TextField: the visible label is part of the component.
             .child(
-                col()
-                    .grow(1.0)
-                    .child(
-                        rune_kit::TextField::new(s.t("catalog.source_name"), &s.new_source_name)
-                            .placeholder(s.t("catalog.source_name_placeholder"))
-                            .on_edit(|s: &mut AppState| &mut s.new_source_name)
-                            .build(&k)
-                            .key("new-source-name"),
-                    ),
+                col().grow(1.0).child(
+                    rune_kit::TextField::new(s.t("catalog.source_name"), &s.new_source_name)
+                        .placeholder(s.t("catalog.source_name_placeholder"))
+                        .on_edit(|s: &mut AppState| &mut s.new_source_name)
+                        .build(k)
+                        .key("new-source-name"),
+                ),
             )
             .child(
-                col()
-                    .grow(1.0)
-                    .child(
-                        rune_kit::TextField::new(s.t("catalog.source_url"), &s.new_source_url)
-                            .placeholder(s.t("catalog.source_url_placeholder"))
-                            .on_edit(|s: &mut AppState| &mut s.new_source_url)
-                            .build(&k)
-                            .key("new-source-url"),
-                    ),
+                col().grow(1.0).child(
+                    rune_kit::TextField::new(s.t("catalog.source_url"), &s.new_source_url)
+                        .placeholder(s.t("catalog.source_url_placeholder"))
+                        .on_edit(|s: &mut AppState| &mut s.new_source_url)
+                        .build(k)
+                        .key("new-source-url"),
+                ),
             )
             .child(
                 Button::new(s.t("catalog.btn_add_source_submit"))

@@ -16,17 +16,16 @@ use windows::core::PCWSTR;
 /// fails on deep nonexistent paths despite the documented parent-walk.
 /// Returns `None` when the query fails.
 pub fn free_disk_space_bytes(path: &Path) -> Option<u64> {
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     let mut free: u64 = 0;
     // SAFETY: the wide buffer outlives the call; the out-params are stack
     // locals; no references cross the boundary.
     let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            PCWSTR::from_raw(wide.as_ptr()),
-            Some(&mut free),
-            None,
-            None,
-        )
+        GetDiskFreeSpaceExW(PCWSTR::from_raw(wide.as_ptr()), Some(&mut free), None, None)
     }
     .is_ok();
     ok.then_some(free)

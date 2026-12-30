@@ -10,6 +10,7 @@
 //! closures without cloning the whole `AppState`.
 
 use anomaly_rune_ui::PaletteState;
+use appwatch_core::gate::{Releaser, UpdateGate};
 use appwatch_core::{
     app_paths::AppPaths,
     models::{
@@ -17,7 +18,6 @@ use appwatch_core::{
         UpdateHistoryEntry, UpdateKind, UpdateStatus, UpdateStrategy,
     },
 };
-use appwatch_core::gate::{Releaser, UpdateGate};
 use appwatch_infra::{
     background_monitor::BackgroundMonitor,
     catalog::CatalogService,
@@ -1027,7 +1027,9 @@ async fn update_one(
         let required = asset.size.saturating_mul(2);
         let (ok, _) = appwatch_core::preflight::check_disk_space_values(free, required);
         if !ok {
-            return Err(appwatch_core::update_error_hints::disk_space_hint(free, required));
+            return Err(appwatch_core::update_error_hints::disk_space_hint(
+                free, required,
+            ));
         }
     }
 
@@ -1039,9 +1041,7 @@ async fn update_one(
                 expected,
                 actual,
             } => appwatch_core::update_error_hints::digest_mismatch_hint(expected, actual),
-            other => {
-                appwatch_core::update_error_hints::download_error_hint(&other.to_string())
-            }
+            other => appwatch_core::update_error_hints::download_error_hint(&other.to_string()),
         })?;
 
     // Journal: verifying stage.
@@ -1080,9 +1080,7 @@ async fn update_one(
     // engine's rollback. Installer-driven strategies choose their own
     // location; nothing reliable to probe there.
     let health_exe = if matches!(app.strategy, UpdateStrategy::PortableReplace) {
-        app.executable_name
-            .as_ref()
-            .map(|n| install_dir.join(n))
+        app.executable_name.as_ref().map(|n| install_dir.join(n))
     } else {
         None
     };
@@ -1223,9 +1221,10 @@ async fn uninstall_one(
     // work on the raw string otherwise ("%LOCALAPPDATA%\x" is not absolute).
     if let Some(dir) = app.install_directory.as_deref() {
         let apps_root = paths.apps_root.to_string_lossy().to_string();
-        if let Some(expanded) =
-            appwatch_core::path_macro_resolver::PathMacroResolver::expand(Some(dir), Some(&apps_root))
-        {
+        if let Some(expanded) = appwatch_core::path_macro_resolver::PathMacroResolver::expand(
+            Some(dir),
+            Some(&apps_root),
+        ) {
             app.install_directory = Some(expanded);
         }
     }
@@ -1262,9 +1261,7 @@ fn fetch_remote_catalog(url: &str) -> Result<String, String> {
     // allowed for local testing) — a cleartext source can be MITM'd into
     // injecting fake app entries.
     if !appwatch_infra::github_client::is_safe_url(url) {
-        return Err(
-            "Catalog source URL must be https (plain http only on loopback)".to_string(),
-        );
+        return Err("Catalog source URL must be https (plain http only on loopback)".to_string());
     }
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
@@ -1637,7 +1634,7 @@ impl AppState {
         self.reload_catalog();
         self.notify(self.ts(
             "status.catalog_remote_refreshed",
-            &[("source", &source_name), ("added", &added.to_string())],
+            &[("source", source_name), ("added", &added.to_string())],
         ));
     }
 
@@ -1727,7 +1724,12 @@ impl AppState {
         let apps: Vec<(String, String)> = self
             .tracked_apps
             .iter()
-            .map(|a| (a.name.clone(), self.tracked_app_exe(a).to_string_lossy().to_string()))
+            .map(|a| {
+                (
+                    a.name.clone(),
+                    self.tracked_app_exe(a).to_string_lossy().to_string(),
+                )
+            })
             .collect();
         let Some(handle) = self.app_handle.clone() else {
             self.refresh_icons(); // headless fallback
@@ -1749,7 +1751,7 @@ impl AppState {
                         }
                     }
                 }
-                let _ = handle.update(move |s, _| {
+                handle.update(move |s, _| {
                     s.app_icon_pixels.clear();
                     for (name, w, h, rgba) in found {
                         s.app_icon_pixels
@@ -2055,9 +2057,10 @@ impl AppState {
                 });
             });
         if let Err(e) = spawned {
-            self.notify(
-                self.ts("status.background_start_failed", &[("error", &e.to_string())]),
-            );
+            self.notify(self.ts(
+                "status.background_start_failed",
+                &[("error", &e.to_string())],
+            ));
         }
     }
 
@@ -2300,10 +2303,9 @@ impl AppState {
                                 detail: Some(apply_result_detail(&apply_result)),
                                 release_notes: notes,
                             });
-                            s.notify(s.ts(
-                                verb.done_key(),
-                                &[("app", &name), ("version", &version)],
-                            ));
+                            s.notify(
+                                s.ts(verb.done_key(), &[("app", &name), ("version", &version)]),
+                            );
                             // Mark progress as done.
                             {
                                 let mut progress = s.update_progress.lock().unwrap();
@@ -2315,10 +2317,9 @@ impl AppState {
                             let _ = s.save_config();
                         }
                         Err(e) => {
-                            s.notify(s.ts(
-                                "status.apply_failed",
-                                &[("app", &key_out), ("error", &e)],
-                            ));
+                            s.notify(
+                                s.ts("status.apply_failed", &[("app", &key_out), ("error", &e)]),
+                            );
                             s.add_update_history(UpdateHistoryEntry {
                                 app_name: key_out.clone(),
                                 from_version: String::new(),
@@ -2451,9 +2452,7 @@ impl AppState {
                     } else {
                         None
                     };
-                    let noop = verified
-                        .as_deref()
-                        .is_some_and(|v| v == before.as_str());
+                    let noop = verified.as_deref().is_some_and(|v| v == before.as_str());
                     let succeeded = res.is_ok() && !noop;
                     if noop {
                         fail += 1;
@@ -2476,16 +2475,13 @@ impl AppState {
                         let new_version = verified;
                         handle.update(move |s, _| {
                             s.winget_upgrading.retain(|x| x != &done);
-                            if succeeded {
-                                if let Some(u) = s
-                                    .winget_upgrades
-                                    .iter_mut()
-                                    .find(|u| u.package_id == done)
-                                {
-                                    u.selected = false;
-                                    u.current_version = new_version
-                                        .unwrap_or_else(|| u.available_version.clone());
-                                }
+                            if succeeded
+                                && let Some(u) =
+                                    s.winget_upgrades.iter_mut().find(|u| u.package_id == done)
+                            {
+                                u.selected = false;
+                                u.current_version =
+                                    new_version.unwrap_or_else(|| u.available_version.clone());
                             }
                         });
                     }
@@ -2643,10 +2639,8 @@ impl AppState {
             }
             HostCommand::CheckAllUpdates => {
                 let apps = self.tracked_apps.clone();
-                self.status_message = Some(self.ts(
-                    "status.checking_all",
-                    &[("n", &apps.len().to_string())],
-                ));
+                self.status_message =
+                    Some(self.ts("status.checking_all", &[("n", &apps.len().to_string())]));
                 self.is_busy = true;
                 if apps.is_empty() {
                     self.is_busy = false;
@@ -2749,7 +2743,8 @@ impl AppState {
             }
             HostCommand::UpdateAll => {
                 let apps = self.tracked_apps.clone();
-                self.status_message = Some(self.ts("status.updating_all", &[("n", &apps.len().to_string())]));
+                self.status_message =
+                    Some(self.ts("status.updating_all", &[("n", &apps.len().to_string())]));
                 self.is_busy = true;
                 if apps.is_empty() {
                     self.is_busy = false;
@@ -2815,7 +2810,9 @@ impl AppState {
                                                     to_version: version,
                                                     timestamp: appwatch_core::models::now_utc(),
                                                     success: true,
-                                                    detail: Some(apply_result_detail(&apply_result)),
+                                                    detail: Some(apply_result_detail(
+                                                        &apply_result,
+                                                    )),
                                                     release_notes: notes,
                                                 });
                                             }
@@ -2997,7 +2994,8 @@ impl AppState {
                         };
                     }
                 };
-                self.status_message = Some(self.ts("status.uninstalling", &[("app", key.as_str())]));
+                self.status_message =
+                    Some(self.ts("status.uninstalling", &[("app", key.as_str())]));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let services = Arc::clone(&self.services);
@@ -3276,14 +3274,14 @@ impl AppState {
                 }
             }
             HostCommand::ImportFromStars { username } => {
-                self.status_message = Some(self.ts("status.stars_importing", &[("username", username.as_str())]));
+                self.status_message =
+                    Some(self.ts("status.stars_importing", &[("username", username.as_str())]));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     // Decrypt the stored token (DPAPI ciphertext or legacy
                     // plaintext) — the client must never see the ciphertext.
-                    let token = AppConfig::effective_github_token(
-                        self.github_token_encrypted.as_deref(),
-                    );
+                    let token =
+                        AppConfig::effective_github_token(self.github_token_encrypted.as_deref());
                     let username_clone = username.clone();
                     spawn_async(
                         handle,
@@ -3336,18 +3334,12 @@ impl AppState {
                                     }
                                     s.notify(s.ts(
                                         "status.stars_imported",
-                                        &[
-                                            ("n", &imported.to_string()),
-                                            ("username", &username),
-                                        ],
+                                        &[("n", &imported.to_string()), ("username", &username)],
                                     ));
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.notify(s.ts(
-                                        "status.stars_failed",
-                                        &[("error", &e)],
-                                    ));
+                                    s.notify(s.ts("status.stars_failed", &[("error", &e)]));
                                 }
                             }
                         },
@@ -3509,10 +3501,12 @@ impl AppState {
                     // Pre-translate the worker's success messages (the worker
                     // thread has no AppState); the language is frozen for this
                     // single operation, which is fine here.
-                    let msg_manager_installed =
-                        self.t("status.pkg_installed_manager").replace("{tool}", &tool_c);
-                    let msg_package_installed =
-                        self.t("status.pkg_installed_package").replace("{name}", &name_c);
+                    let msg_manager_installed = self
+                        .t("status.pkg_installed_manager")
+                        .replace("{tool}", &tool_c);
+                    let msg_package_installed = self
+                        .t("status.pkg_installed_package")
+                        .replace("{name}", &name_c);
                     let unknown_tool_msg =
                         self.t("status.pkg_unknown_tool").replace("{tool}", &tool_c);
                     let _ = rune::task::spawn("appwatch package tool install", move || {
@@ -3642,10 +3636,7 @@ impl AppState {
                                 }
                                 Ok((ok, not_applied)) => s.ts(
                                     "status.pkg_updated_with_noop",
-                                    &[
-                                        ("ok", &ok.to_string()),
-                                        ("noop", &not_applied.to_string()),
-                                    ],
+                                    &[("ok", &ok.to_string()), ("noop", &not_applied.to_string())],
                                 ),
                                 Err(e) => s.ts("status.pkg_update_failed", &[("error", &e)]),
                             });
@@ -3747,7 +3738,10 @@ impl AppState {
                         }
                         Err(e) => {
                             return CommandResult::Error {
-                                message: self.ts("status.catalog_entry_not_found", &[("error", &e.to_string())]),
+                                message: self.ts(
+                                    "status.catalog_entry_not_found",
+                                    &[("error", &e.to_string())],
+                                ),
                             };
                         }
                     }
@@ -3880,7 +3874,8 @@ impl AppState {
                         message: self.ts("status.catalog_entry_not_found", &[("error", &name)]),
                     };
                 };
-                self.status_message = Some(self.ts("status.catalog_refreshing", &[("name", &name)]));
+                self.status_message =
+                    Some(self.ts("status.catalog_refreshing", &[("name", &name)]));
                 if let Some(handle) = self.app_handle.clone() {
                     let name_c = name.clone();
                     let url_c = url.clone();
@@ -3931,7 +3926,6 @@ impl AppState {
                 CommandResult::Updated
             }
             // Settings
-
             HostCommand::SettingsSave {
                 language,
                 theme,
@@ -3981,10 +3975,8 @@ impl AppState {
                         Ok(enc) => self.github_token_encrypted = Some(enc),
                         Err(e) => {
                             return CommandResult::Error {
-                                message: self.ts(
-                                    "status.pat_encrypt_failed",
-                                    &[("error", &e.to_string())],
-                                ),
+                                message: self
+                                    .ts("status.pat_encrypt_failed", &[("error", &e.to_string())]),
                             };
                         }
                     }
@@ -4293,10 +4285,9 @@ impl AppState {
                                     s.notify(s.t("status.self_update_no_releases"));
                                 }
                                 Err(e) => {
-                                    s.notify(s.ts(
-                                        "status.self_update_check_failed",
-                                        &[("error", &e)],
-                                    ));
+                                    s.notify(
+                                        s.ts("status.self_update_check_failed", &[("error", &e)]),
+                                    );
                                 }
                             }
                         },
@@ -4332,10 +4323,9 @@ impl AppState {
                                     s.notify(s.t("status.self_update_applied"));
                                 }
                                 Err(e) => {
-                                    s.notify(s.ts(
-                                        "status.self_update_apply_failed",
-                                        &[("error", &e)],
-                                    ));
+                                    s.notify(
+                                        s.ts("status.self_update_apply_failed", &[("error", &e)]),
+                                    );
                                 }
                             }
                         },
@@ -4452,10 +4442,7 @@ impl AppState {
                 match result {
                     Ok(()) => {
                         self.reload_catalog();
-                        self.notify(self.ts(
-                            "status.catalog_entry_removed",
-                            &[("id", &entry_id)],
-                        ));
+                        self.notify(self.ts("status.catalog_entry_removed", &[("id", &entry_id)]));
                         CommandResult::Updated
                     }
                     Err(_) => CommandResult::Error {
@@ -4747,10 +4734,7 @@ mod tests {
 
         assert!(s.is_busy, "apply should be in flight");
         let msg = s.status_message.unwrap_or_default();
-        assert!(
-            msg.contains("Auto-applying ConsentedApp"),
-            "status: {msg}"
-        );
+        assert!(msg.contains("Auto-applying ConsentedApp"), "status: {msg}");
         assert!(
             s.update_progress
                 .lock()

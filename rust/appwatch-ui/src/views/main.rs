@@ -1,12 +1,12 @@
 //! Main view - shell navigation (9 sections + App Details + Onboarding) and modal layer.
 //! Ported from C# AppWatch.App.Views.MainWindow, MainViewModel.
 
-use crate::{AppState, Tab, UiSound};
 use crate::components::ui;
 use crate::views::{
     about, app_details, catalog, dialogs, history, onboarding, package_tools, palette, settings,
     tracked_apps, updates, winget,
 };
+use crate::{AppState, Tab, UiSound};
 use rune::{Cx, El, ScrollSpec, col};
 
 /// Main shell view with sidebar navigation, scrollable content area and modal overlays.
@@ -70,7 +70,12 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // the sidebar footer (a bottom section below the scrolling list), the way
     // desktop shells park secondary destinations away from daily drivers.
     let nav_icons: [(&str, &str, &'static rune::Icon, Tab); 5] = [
-        ("nav.apps", "nav-apps", &rune_theme_opencode::icons::CUBE, Tab::Apps),
+        (
+            "nav.apps",
+            "nav-apps",
+            &rune_theme_opencode::icons::CUBE,
+            Tab::Apps,
+        ),
         (
             "nav.updates",
             "nav-updates",
@@ -103,7 +108,12 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             &rune_theme_opencode::icons::SETTINGS_GEAR,
             Tab::Settings,
         ),
-        ("nav.history", "nav-history", &rune_kit::glyphs::CLOCK, Tab::History),
+        (
+            "nav.history",
+            "nav-history",
+            &rune_kit::glyphs::CLOCK,
+            Tab::History,
+        ),
         (
             "nav.about",
             "nav-about",

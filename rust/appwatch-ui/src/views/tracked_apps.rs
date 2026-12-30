@@ -522,8 +522,7 @@ pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El
             ),
         ));
     } else if apps.is_empty() {
-        container =
-            container.child(ui::empty_state(&t, &k, &s.t("tracked.no_matching"), None));
+        container = container.child(ui::empty_state(&t, &k, &s.t("tracked.no_matching"), None));
     }
 
     for app in apps {

@@ -21,7 +21,7 @@ pub fn package_tools_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     // Page-level progress: the bulk-update button runs the same WinGet
     // upgrade pipeline, so a long batch needs visible proof on this page.
-    if let Some(banner) = ui::busy_banner(&s, &k) {
+    if let Some(banner) = ui::busy_banner(s, &k) {
         container = container.child(banner);
     }
 

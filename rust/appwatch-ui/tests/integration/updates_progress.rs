@@ -53,12 +53,13 @@ fn get_update_progress_returns_progress_when_set() {
 #[test]
 fn update_progress_has_no_entry_for_unknown_app() {
     let s = AppState::new();
-    assert!(s
-        .update_progress
-        .lock()
-        .unwrap()
-        .get("UnknownApp")
-        .is_none());
+    assert!(
+        s.update_progress
+            .lock()
+            .unwrap()
+            .get("UnknownApp")
+            .is_none()
+    );
 }
 
 #[test]

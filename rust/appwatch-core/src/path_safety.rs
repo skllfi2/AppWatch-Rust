@@ -49,12 +49,11 @@ impl std::error::Error for PathSafetyError {}
 /// Normalized comparison key: trimmed trailing separators, lowercased on
 /// Windows (case-insensitive filesystem), verbatim elsewhere.
 fn norm(p: &Path) -> String {
-    let s = p.to_string_lossy().trim_end_matches(['\\', '/']).to_string();
-    if cfg!(windows) {
-        s.to_lowercase()
-    } else {
-        s
-    }
+    let s = p
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_string();
+    if cfg!(windows) { s.to_lowercase() } else { s }
 }
 
 /// True when `child` equals `parent` or lies strictly under it (string-wise,
@@ -64,8 +63,7 @@ fn under(child: &str, parent: &str) -> bool {
         return false;
     }
     child == parent
-        || (child.starts_with(parent)
-            && child.as_bytes().get(parent.len()) == Some(&b'\\'))
+        || (child.starts_with(parent) && child.as_bytes().get(parent.len()) == Some(&b'\\'))
 }
 
 /// Validate a user-configured install directory.
@@ -122,7 +120,10 @@ pub fn validate_install_dir(
     }
     // The Users root itself.
     if let Ok(drive) = std::env::var("SystemDrive") {
-        let users = norm(Path::new(&format!("{}\\Users", drive.trim_end_matches('\\'))));
+        let users = norm(Path::new(&format!(
+            "{}\\Users",
+            drive.trim_end_matches('\\')
+        )));
         if cand == users {
             return Err(PathSafetyError::ProtectedRoot);
         }
@@ -182,10 +183,7 @@ mod tests {
                 Err(PathSafetyError::SystemDirectory)
             );
             assert_eq!(
-                validate_install_dir(
-                    Path::new(r"c:\WINDOWS\System32\drivers\etc"),
-                    &[]
-                ),
+                validate_install_dir(Path::new(r"c:\WINDOWS\System32\drivers\etc"), &[]),
                 Err(PathSafetyError::SystemDirectory)
             );
             // "WindowsApps" merely starts with the same string — not under
@@ -211,17 +209,12 @@ mod tests {
             }
             if let Ok(drive) = std::env::var("SystemDrive") {
                 assert_eq!(
-                    validate_install_dir(
-                        Path::new(&format!("{drive}\\Users")),
-                        &[]
-                    ),
+                    validate_install_dir(Path::new(&format!("{drive}\\Users")), &[]),
                     Err(PathSafetyError::ProtectedRoot)
                 );
             }
             // Subdirectories of protected roots are legitimate targets.
-            assert!(
-                validate_install_dir(Path::new(r"C:\Program Files\SomeApp"), &[]).is_ok()
-            );
+            assert!(validate_install_dir(Path::new(r"C:\Program Files\SomeApp"), &[]).is_ok());
         }
 
         #[test]
@@ -236,10 +229,7 @@ mod tests {
             );
             // Inside it.
             assert_eq!(
-                validate_install_dir(
-                    &data_root.join("apps").join("foo"),
-                    &[data_root.clone()]
-                ),
+                validate_install_dir(&data_root.join("apps").join("foo"), &[data_root.clone()]),
                 Err(PathSafetyError::AppWatchData)
             );
             // Ancestors below the Users root: AppWatchData overlap.
@@ -271,16 +261,12 @@ mod tests {
                 Err(PathSafetyError::AppWatchData)
             );
             // An unrelated path passes.
-            assert!(
-                validate_install_dir(Path::new(r"C:\Tools\App"), &[data_root]).is_ok()
-            );
+            assert!(validate_install_dir(Path::new(r"C:\Tools\App"), &[data_root]).is_ok());
         }
 
         #[test]
         fn empty_protected_entries_are_ignored() {
-            assert!(
-                validate_install_dir(Path::new(r"C:\Tools\App"), &[PathBuf::new()]).is_ok()
-            );
+            assert!(validate_install_dir(Path::new(r"C:\Tools\App"), &[PathBuf::new()]).is_ok());
         }
     }
 }
