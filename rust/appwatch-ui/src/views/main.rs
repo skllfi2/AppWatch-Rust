@@ -7,7 +7,7 @@ use crate::views::{
     about, app_details, catalog, dialogs, history, onboarding, package_tools, palette, settings,
     tracked_apps, updates, winget,
 };
-use rune::{Cx, El, ScrollSpec, col, text};
+use rune::{Cx, El, ScrollSpec, col};
 
 /// Main shell view with sidebar navigation, scrollable content area and modal overlays.
 pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
@@ -32,19 +32,6 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         Tab::Onboarding => onboarding::onboarding_view(s, cx),
     };
 
-    // Status line — computed once, shown in the sidebar footer, and mirrored
-    // into the titlebar center when the sidebar is collapsed.
-    let status_text = s
-        .status_message
-        .clone()
-        .unwrap_or_else(|| s.t("app.subtitle"));
-    let busy = if s.is_busy {
-        format!("… {status_text}")
-    } else {
-        status_text
-    };
-    let status_color = if s.is_busy { k.c.text_accent } else { t.text_secondary };
-
     // Titlebar band — declared in main.rs via `App::titlebar(Titlebar::new(36.0))`.
     // Rune draws the caption buttons (minimize/maximize/close) and keeps window
     // drag, Aero Snap, snap layouts and Alt+Space; `chrome_insets` reserves the
@@ -63,21 +50,11 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s.sidebar_open = !s.sidebar_open;
     })
     .build(&k);
-    let mut title_bar = rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())
+    let title_bar = rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())
         .key("appwatch-titlebar")
         .title(format!("{} • {}", s.t("app.title"), s.t("app.subtitle")))
         .fill(t.card)
         .leading(sidebar_toggle);
-    if !s.sidebar_open {
-        // The sidebar footer is hidden while collapsed — keep the status
-        // visible by mirroring it into the titlebar center.
-        title_bar = title_bar.center(
-            text(busy.clone())
-                .key("titlebar-status")
-                .font(ui::CAPTION)
-                .color(status_color),
-        );
-    }
     let title_bar = title_bar.build(&k);
 
     // Compact sidebar — the standard rune-kit source list (`shell::Sidebar`):
@@ -142,14 +119,10 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         );
     }
 
-    // Status bar in the sidebar footer slot (mirrored into the titlebar when
-    // the sidebar is collapsed).
-    sidebar = sidebar.footer(
-        text(busy)
-            .key("status-message")
-            .font(ui::CAPTION)
-            .color(status_color),
-    );
+    // The sidebar footer status channel was removed (it read as technical
+    // noise for ordinary users) — results surface as toasts via
+    // `AppState::notify`, long operations as page-level busy banners and
+    // per-app progress blocks.
     // Collapsible sidebar — session-only state flipped by the titlebar
     // toggle (persisting it would need an AppConfig field).
     let sidebar_col = if s.sidebar_open {

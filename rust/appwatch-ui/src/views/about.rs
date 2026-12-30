@@ -2,7 +2,6 @@
 //! Ported from C# AppWatch.App.Views.AboutPage.
 
 use crate::components::ui;
-use crate::views::dialogs;
 use crate::{AppState, HostCommand};
 use rune::{Cx, El, col, row, text};
 use rune_kit::{Button, ButtonVariant};
@@ -67,15 +66,9 @@ pub fn about_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     s.dispatch(HostCommand::SettingsCopySystemInfo);
                 })
                 .build(&k),
-        )
-        .child(
-            Button::new(s.t("settings.self_update_title"))
-                .variant(ButtonVariant::Outline)
-                .on_press(|s: &mut AppState| {
-                    dialogs::open_self_update_dialog(s);
-                })
-                .build(&k),
         );
+    // Self-update is not duplicated here: its single entry point is the
+    // Settings card (the About page stays purely informational).
     container = container.child(actions);
 
     // License + links.

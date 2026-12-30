@@ -70,6 +70,7 @@
   "catalog.shown": "Показано",
   "catalog.sources": "Источники",
   "catalog.total": "Всего",
+  "catalog.tracked_badge": "Отслеживается",
   "catalog.source_name": "Название источника",
   "catalog.source_name_placeholder": "Название источника",
   "catalog.source_url": "URL источника",

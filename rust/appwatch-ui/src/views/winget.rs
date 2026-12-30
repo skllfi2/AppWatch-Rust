@@ -136,7 +136,7 @@ pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     .on_press(|s: &mut AppState| {
                         let package_id = s.package_input.text.trim().to_string();
                         if package_id.is_empty() {
-                            s.status_message = Some(s.t("winget.empty_long"));
+                            s.notify(s.t("winget.empty_long"));
                         } else {
                             s.dispatch(HostCommand::WingetInstall { package_id });
                         }

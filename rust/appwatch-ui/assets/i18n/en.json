@@ -70,6 +70,7 @@
   "catalog.shown": "Shown",
   "catalog.sources": "Sources",
   "catalog.total": "Total",
+  "catalog.tracked_badge": "Tracked",
   "catalog.source_name": "Source Name",
   "catalog.source_name_placeholder": "Source name",
   "catalog.source_url": "Source URL",

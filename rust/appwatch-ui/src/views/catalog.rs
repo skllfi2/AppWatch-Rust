@@ -39,14 +39,9 @@ pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 .key("catalog-search")
                 .grow(1.0),
         )
-        .child(
-            Button::new(s.t("tracked.add"))
-                .variant(ButtonVariant::Submit)
-                .on_press(|s: &mut AppState| {
-                    dialogs::open_add_dialog(s, true);
-                })
-                .build(&k),
-        )
+        // No "add tracked app" button here: manual adding lives on the Apps
+        // page only (the catalog is discovery — "Установить" turns an entry
+        // into a tracked app, and tracked entries link back to App Details).
         .child(
             Button::new(s.t("catalog.import_from_stars"))
                 .variant(ButtonVariant::Neutral)
@@ -343,7 +338,7 @@ fn sources_section(s: &AppState, t: &rune::tok::Theme, k: &rune_kit::Kit) -> El 
                         let url = s.new_source_url.text.trim().to_string();
                         let res = s.dispatch(HostCommand::CatalogAddSource { name, url });
                         if let crate::CommandResult::Error { message } = res {
-                            s.status_message = Some(message);
+                            s.notify(message);
                         }
                     })
                     .build(k),
@@ -395,32 +390,34 @@ fn catalog_entry(
     if is_installed {
         badges = badges.child(ui::badge(
             k,
-            &s.t("catalog.installed"),
+            &s.t("catalog.tracked_badge"),
             ui::BadgeVariant::Success,
         ));
     }
 
     let mut actions = row().gap(6.0).flex_wrap().items_center();
-    actions = actions.child(
-        Button::new(s.t("catalog.install"))
-            .variant(ButtonVariant::Submit)
-            .disabled(s.is_busy)
-            .on_press(move |s: &mut AppState| {
-                s.dispatch(HostCommand::CatalogInstall {
-                    name: name_install.clone(),
-                });
-            })
-            .build(k),
-    );
-    // Details only makes sense for tracked apps — the App Details page
-    // resolves its subject inside `tracked_apps`.
     if is_installed {
+        // Already tracked: the catalog's job ends here — the primary action
+        // jumps to the tracked entry (App Details) instead of offering a
+        // duplicate "install".
         actions = actions.child(
             Button::new(s.t("catalog.details"))
-                .variant(ButtonVariant::Ghost)
+                .variant(ButtonVariant::Submit)
                 .on_press(move |s: &mut AppState| {
                     s.dispatch(HostCommand::AppDetails {
                         key: name_details.clone(),
+                    });
+                })
+                .build(k),
+        );
+    } else {
+        actions = actions.child(
+            Button::new(s.t("catalog.install"))
+                .variant(ButtonVariant::Submit)
+                .disabled(s.is_busy)
+                .on_press(move |s: &mut AppState| {
+                    s.dispatch(HostCommand::CatalogInstall {
+                        name: name_install.clone(),
                     });
                 })
                 .build(k),

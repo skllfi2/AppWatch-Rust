@@ -1389,7 +1389,7 @@ impl AppState {
         }
         drop(svc);
         self.reload_catalog();
-        self.status_message = Some(self.ts(
+        self.notify(self.ts(
             "status.catalog_remote_refreshed",
             &[("source", &source_name), ("added", &added.to_string())],
         ));
@@ -1597,7 +1597,7 @@ impl AppState {
                     Err(e) => {
                         let h = handle.clone();
                         h.update(move |s, _| {
-                            s.status_message = Some(s.ts(
+                            s.notify(s.ts(
                                 "status.background_runtime_failed",
                                 &[("error", &e.to_string())],
                             ));
@@ -1616,7 +1616,7 @@ impl AppState {
                     {
                         let h = handle.clone();
                         h.update(move |s, _| {
-                            s.status_message = Some(
+                            s.notify(
                                 s.ts("status.background_failed", &[("error", &e.to_string())]),
                             );
                         });
@@ -1725,7 +1725,7 @@ impl AppState {
                 });
             });
         if let Err(e) = spawned {
-            self.status_message = Some(
+            self.notify(
                 self.ts("status.background_start_failed", &[("error", &e.to_string())]),
             );
         }
@@ -1734,6 +1734,21 @@ impl AppState {
     /// Look up a translated string by key (sync helper used by views).
     pub fn t(&self, key: &str) -> String {
         self.localization.t(key)
+    }
+
+    /// Record a user-facing status message and surface it as a toast.
+    ///
+    /// The sidebar-footer status channel was removed (it read as technical
+    /// noise for ordinary users); toasts are the user-facing channel now,
+    /// gated by the `toast_notifications_enabled` setting (default true).
+    /// In-progress messages ("Checking {app}...", "Upgrading packages...")
+    /// keep assigning `status_message` directly — they feed the page-level
+    /// busy banner and the per-app progress blocks, not the toast stream.
+    pub fn notify(&mut self, msg: String) {
+        self.status_message = Some(msg.clone());
+        if self.config.toast_notifications_enabled {
+            post_toast(&self.t("app.title"), &msg);
+        }
     }
 
     /// Translate `key` and substitute `{placeholder}` tokens from `args`.
@@ -1895,7 +1910,7 @@ impl AppState {
                                 detail: Some(apply_result_detail(&apply_result)),
                                 release_notes: notes,
                             });
-                            s.status_message = Some(s.ts(
+                            s.notify(s.ts(
                                 verb.done_key(),
                                 &[("app", &name), ("version", &version)],
                             ));
@@ -1910,7 +1925,7 @@ impl AppState {
                             let _ = s.save_config();
                         }
                         Err(e) => {
-                            s.status_message = Some(s.ts(
+                            s.notify(s.ts(
                                 "status.apply_failed",
                                 &[("app", &key_out), ("error", &e)],
                             ));
@@ -1965,12 +1980,10 @@ impl AppState {
                         Ok(list) => {
                             let n = list.len();
                             s.winget_upgrades = list;
-                            s.status_message =
-                                Some(s.ts("status.winget_found", &[("n", &n.to_string())]));
+                            s.notify(s.ts("status.winget_found", &[("n", &n.to_string())]));
                         }
                         Err(e) => {
-                            s.status_message =
-                                Some(s.ts("status.winget_scan_failed", &[("error", &e)]));
+                            s.notify(s.ts("status.winget_scan_failed", &[("error", &e)]));
                         }
                     }
                 });
@@ -1984,11 +1997,10 @@ impl AppState {
     /// that demand an explicit install location (winget 0x8A15005F).
     fn start_winget_upgrades(&mut self, ids: Vec<(String, String)>) -> CommandResult {
         if ids.is_empty() {
-            self.status_message = Some(self.t("status.winget_none_selected"));
+            self.notify(self.t("status.winget_none_selected"));
             return CommandResult::Ok;
         }
-        self.status_message =
-            Some(self.ts("status.winget_upgrading", &[("n", &ids.len().to_string())]));
+        self.status_message = Some(self.ts("status.winget_upgrading", &[("n", &ids.len().to_string())]));
         self.is_busy = true;
         if let Some(handle) = self.app_handle.clone() {
             let services = Arc::clone(&self.services);
@@ -2051,7 +2063,7 @@ impl AppState {
                 }
                 handle.update(move |s, _| {
                     s.is_busy = false;
-                    s.status_message = Some(match last_err {
+                    s.notify(match last_err {
                         Some(e) if fail > 0 => s.ts(
                             "status.winget_upgraded_with_error",
                             &[
@@ -2065,16 +2077,6 @@ impl AppState {
                             &[("ok", &ok.to_string()), ("fail", &fail.to_string())],
                         ),
                     });
-                    // The batch result also lands as a toast when the user
-                    // enabled them; the sidebar footer stays the always-on
-                    // channel (same pattern as CheckAllUpdates).
-                    if s.config.toast_notifications_enabled {
-                        let title = s.t("app.title");
-                        let body = s.status_message.clone().unwrap_or_default();
-                        if !body.is_empty() {
-                            post_toast(&title, &body);
-                        }
-                    }
                 });
             });
         }
@@ -2179,14 +2181,14 @@ impl AppState {
                                     }
                                     let status_text =
                                         s.t(crate::components::ui::status_key(Some(status)));
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.check_result",
                                         &[("app", &key_out), ("status", &status_text)],
                                     ));
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.checking_failed",
                                         &[("app", &key_out), ("error", &e)],
                                     ));
@@ -2206,7 +2208,7 @@ impl AppState {
                 self.is_busy = true;
                 if apps.is_empty() {
                     self.is_busy = false;
-                    self.status_message = Some(self.t("tracked.empty"));
+                    self.notify(self.t("tracked.empty"));
                     return CommandResult::Ok;
                 }
                 if let Some(handle) = self.app_handle.clone() {
@@ -2264,7 +2266,7 @@ impl AppState {
                                             }
                                         }
                                     }
-                                    s.status_message = Some(if cancelled {
+                                    s.notify(if cancelled {
                                         s.t("status.cancelled")
                                     } else {
                                         s.ts(
@@ -2278,17 +2280,7 @@ impl AppState {
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(s.ts("status.check_all_failed", &[("error", &e)]));
-                                }
-                            }
-                            // Async results also land as a toast when the user
-                            // enabled them; the sidebar footer stays the
-                            // always-on channel.
-                            if s.config.toast_notifications_enabled {
-                                let title = s.t("app.title");
-                                let body = s.status_message.clone().unwrap_or_default();
-                                if !body.is_empty() {
-                                    post_toast(&title, &body);
+                                    s.notify(s.ts("status.check_all_failed", &[("error", &e)]));
                                 }
                             }
                         },
@@ -2299,7 +2291,7 @@ impl AppState {
             HostCommand::CancelCheck => {
                 self.services.cancel_requested.store(true, Ordering::SeqCst);
                 self.is_busy = false;
-                self.status_message = Some(self.t("status.cancelled"));
+                self.notify(self.t("status.cancelled"));
                 CommandResult::Ok
             }
             HostCommand::UpdateApp { key } => {
@@ -2315,12 +2307,11 @@ impl AppState {
             }
             HostCommand::UpdateAll => {
                 let apps = self.tracked_apps.clone();
-                self.status_message =
-                    Some(self.ts("status.updating_all", &[("n", &apps.len().to_string())]));
+                self.status_message = Some(self.ts("status.updating_all", &[("n", &apps.len().to_string())]));
                 self.is_busy = true;
                 if apps.is_empty() {
                     self.is_busy = false;
-                    self.status_message = Some(self.t("tracked.empty"));
+                    self.notify(self.t("tracked.empty"));
                     return CommandResult::Ok;
                 }
                 if let Some(handle) = self.app_handle.clone() {
@@ -2406,7 +2397,7 @@ impl AppState {
                                     }
                                     let cancelled =
                                         s.services.cancel_requested.load(Ordering::SeqCst);
-                                    s.status_message = Some(if cancelled {
+                                    s.notify(if cancelled {
                                         s.ts(
                                             "status.stopped",
                                             &[("ok", &ok.to_string()), ("fail", &fail.to_string())],
@@ -2420,18 +2411,7 @@ impl AppState {
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message =
-                                        Some(s.ts("status.update_all_failed", &[("error", &e)]));
-                                }
-                            }
-                            // Async results also land as a toast when the user
-                            // enabled them; the sidebar footer stays the
-                            // always-on channel.
-                            if s.config.toast_notifications_enabled {
-                                let title = s.t("app.title");
-                                let body = s.status_message.clone().unwrap_or_default();
-                                if !body.is_empty() {
-                                    post_toast(&title, &body);
+                                    s.notify(s.ts("status.update_all_failed", &[("error", &e)]));
                                 }
                             }
                         },
@@ -2481,7 +2461,7 @@ impl AppState {
                                 {
                                     a.current_version = Some(version.clone());
                                 }
-                                s.status_message = Some(s.ts(
+                                s.notify(s.ts(
                                     "status.rolled_back",
                                     &[("app", app_key.as_str()), ("version", version.as_str())],
                                 ));
@@ -2497,8 +2477,7 @@ impl AppState {
                                 let _ = s.save_config();
                             }
                             Err(e) => {
-                                s.status_message =
-                                    Some(s.ts("status.rollback_failed", &[("error", &e)]));
+                                s.notify(s.ts("status.rollback_failed", &[("error", &e)]));
                             }
                         },
                     );
@@ -2576,8 +2555,7 @@ impl AppState {
                         };
                     }
                 };
-                self.status_message =
-                    Some(self.ts("status.uninstalling", &[("app", key.as_str())]));
+                self.status_message = Some(self.ts("status.uninstalling", &[("app", key.as_str())]));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let services = Arc::clone(&self.services);
@@ -2603,12 +2581,11 @@ impl AppState {
                                         detail: Some(apply_result_detail(&result)),
                                         release_notes: None,
                                     });
-                                    s.status_message =
-                                        Some(s.ts("status.uninstalled", &[("app", &key_out)]));
+                                    s.notify(s.ts("status.uninstalled", &[("app", &key_out)]));
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.uninstall_failed",
                                         &[("app", &key_out), ("error", &e)],
                                     ));
@@ -2649,11 +2626,10 @@ impl AppState {
                     false
                 };
                 if launched {
-                    self.status_message =
-                        Some(self.ts("status.launched", &[("app", key.as_str())]));
+                    self.notify(self.ts("status.launched", &[("app", key.as_str())]));
                     CommandResult::Ok
                 } else {
-                    self.status_message = Some(self.ts(
+                    self.notify(self.ts(
                         "status.launch_failed",
                         &[("app", key.as_str()), ("path", &exe_str)],
                     ));
@@ -2703,7 +2679,7 @@ impl AppState {
                     let _ = exe;
                     false
                 };
-                self.status_message = Some(if ok {
+                self.notify(if ok {
                     self.ts("status.shortcut_desktop_created", &[("app", key.as_str())])
                 } else {
                     self.ts("status.shortcut_desktop_failed", &[("app", key.as_str())])
@@ -2748,7 +2724,7 @@ impl AppState {
                     let _ = exe;
                     false
                 };
-                self.status_message = Some(if ok {
+                self.notify(if ok {
                     self.ts("status.shortcut_start_created", &[("app", key.as_str())])
                 } else {
                     self.ts("status.shortcut_start_failed", &[("app", key.as_str())])
@@ -2792,13 +2768,12 @@ impl AppState {
                                         s.tracked_apps.push(tracked);
                                     }
                                 }
-                                s.status_message =
-                                    Some(s.ts("status.scan_complete", &[("n", &n.to_string())]));
+                                s.notify(s.ts("status.scan_complete", &[("n", &n.to_string())]));
                                 let _ = s.save_config();
                             });
                         })
                         .map_err(|e| {
-                            self.status_message = Some(
+                            self.notify(
                                 self.ts("status.scan_failed", &[("error", &e.to_string())]),
                             );
                         });
@@ -2814,7 +2789,7 @@ impl AppState {
                         "JSON files|*.json;*.jsonc|All files|*.*",
                     );
                     let Some(path) = picked else {
-                        self.status_message = Some(self.t("status.batch_cancelled"));
+                        self.notify(self.t("status.batch_cancelled"));
                         return CommandResult::Ok;
                     };
                     match std::fs::read_to_string(&path)
@@ -2836,7 +2811,7 @@ impl AppState {
                                     self.tracked_apps.push(app);
                                 }
                             }
-                            self.status_message = Some(self.ts(
+                            self.notify(self.ts(
                                 "status.batch_imported",
                                 &[("n", &n.to_string()), ("path", path.as_str())],
                             ));
@@ -2844,8 +2819,7 @@ impl AppState {
                             CommandResult::Updated
                         }
                         Err(e) => {
-                            self.status_message =
-                                Some(self.ts("status.batch_failed", &[("error", &e)]));
+                            self.notify(self.ts("status.batch_failed", &[("error", &e)]));
                             CommandResult::Error {
                                 message: format!("batch import failed: {e}"),
                             }
@@ -2854,13 +2828,12 @@ impl AppState {
                 }
                 #[cfg(not(windows))]
                 {
-                    self.status_message = Some(self.t("status.batch_unavailable"));
+                    self.notify(self.t("status.batch_unavailable"));
                     CommandResult::Ok
                 }
             }
             HostCommand::ImportFromStars { username } => {
-                self.status_message =
-                    Some(self.ts("status.stars_importing", &[("username", username.as_str())]));
+                self.status_message = Some(self.ts("status.stars_importing", &[("username", username.as_str())]));
                 self.is_busy = true;
                 if let Some(handle) = self.app_handle.clone() {
                     let token = self.github_token_encrypted.clone();
@@ -2914,7 +2887,7 @@ impl AppState {
                                         s.tracked_apps.push(app);
                                         imported += 1;
                                     }
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.stars_imported",
                                         &[
                                             ("n", &imported.to_string()),
@@ -2924,7 +2897,7 @@ impl AppState {
                                     let _ = s.save_config();
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.stars_failed",
                                         &[("error", &e)],
                                     ));
@@ -2938,8 +2911,7 @@ impl AppState {
             HostCommand::AppDetails { key } => {
                 self.selected_app = Some(key.clone());
                 self.active_tab = Tab::AppDetails;
-                self.status_message =
-                    Some(self.ts("status.details_for", &[("app", key.as_str())]));
+                self.status_message = Some(self.ts("status.details_for", &[("app", key.as_str())]));
                 CommandResult::Updated
             }
             HostCommand::SetViewModeCards => {
@@ -3030,13 +3002,13 @@ impl AppState {
                             s.is_busy = false;
                             match outcome {
                                 Ok(()) => {
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.winget_installed",
                                         &[("package", &package_id)],
                                     ));
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.winget_install_failed",
                                         &[("package", &package_id), ("error", &e)],
                                     ));
@@ -3085,7 +3057,7 @@ impl AppState {
                                     let msg = unknown_tool_msg.clone();
                                     handle.update(move |s, _| {
                                         s.is_busy = false;
-                                        s.status_message = Some(msg);
+                                        s.notify(msg);
                                     });
                                     return;
                                 }
@@ -3148,7 +3120,7 @@ impl AppState {
                         };
                         handle.update(move |s, _| {
                             s.is_busy = false;
-                            s.status_message = Some(match result {
+                            s.notify(match result {
                                 Ok(msg) => msg,
                                 Err(e) => s.ts("status.pkg_failed", &[("error", &e)]),
                             });
@@ -3156,8 +3128,7 @@ impl AppState {
                     });
                 } else if name.is_empty() {
                     self.is_busy = false;
-                    self.status_message =
-                        Some(self.ts("status.pkg_requires_ui", &[("tool", &tool)]));
+                    self.notify(self.ts("status.pkg_requires_ui", &[("tool", &tool)]));
                 }
                 CommandResult::Ok
             }
@@ -3183,7 +3154,7 @@ impl AppState {
                         })();
                         handle.update(move |s, _| {
                             s.is_busy = false;
-                            s.status_message = Some(match outcome {
+                            s.notify(match outcome {
                                 Ok(n) => s.ts("status.pkg_updated", &[("n", &n.to_string())]),
                                 Err(e) => s.ts("status.pkg_update_failed", &[("error", &e)]),
                             });
@@ -3218,7 +3189,7 @@ impl AppState {
                             store.clear().await.map_err(|e| e.to_string())
                         },
                         |s, outcome| {
-                            s.status_message = Some(match outcome {
+                            s.notify(match outcome {
                                 Ok(()) => s.t("status.history_cleared"),
                                 Err(e) => s.ts("status.history_clear_failed", &[("error", &e)]),
                             });
@@ -3334,7 +3305,7 @@ impl AppState {
                 }
                 self.new_source_name = TextEdit::default();
                 self.new_source_url = TextEdit::default();
-                self.status_message = Some(self.ts(
+                self.notify(self.ts(
                     "status.catalog_source_added",
                     &[("name", &name), ("url", &url)],
                 ));
@@ -3355,8 +3326,7 @@ impl AppState {
                         self.config.catalog_sources.retain(|s| s.name != name);
                         self.reload_catalog();
                         let _ = self.save_config();
-                        self.status_message =
-                            Some(self.ts("status.catalog_source_removed", &[("name", &name)]));
+                        self.notify(self.ts("status.catalog_source_removed", &[("name", &name)]));
                         CommandResult::Updated
                     }
                     Err(e) => CommandResult::Error {
@@ -3388,8 +3358,7 @@ impl AppState {
                             }
                         }
                         let _ = self.save_config();
-                        self.status_message =
-                            Some(self.ts("status.catalog_source_toggled", &[("name", &name)]));
+                        self.notify(self.ts("status.catalog_source_toggled", &[("name", &name)]));
                         CommandResult::Updated
                     }
                     Err(e) => CommandResult::Error {
@@ -3413,8 +3382,7 @@ impl AppState {
                         message: self.ts("status.catalog_entry_not_found", &[("error", &name)]),
                     };
                 };
-                self.status_message =
-                    Some(self.ts("status.catalog_refreshing", &[("name", &name)]));
+                self.status_message = Some(self.ts("status.catalog_refreshing", &[("name", &name)]));
                 if let Some(handle) = self.app_handle.clone() {
                     let name_c = name.clone();
                     let url_c = url.clone();
@@ -3426,7 +3394,7 @@ impl AppState {
                             handle.update(move |s, _| match outcome {
                                 Ok(entries) => s.add_remote_catalog_entries(&name_c, entries),
                                 Err(e) => {
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.catalog_refresh_failed",
                                         &[("name", &name_c), ("error", &e)],
                                     ));
@@ -3434,7 +3402,7 @@ impl AppState {
                             });
                         });
                     if let Err(e) = spawned {
-                        self.status_message = Some(self.ts(
+                        self.notify(self.ts(
                             "status.catalog_refresh_start_failed",
                             &[("error", &e.to_string())],
                         ));
@@ -3445,7 +3413,7 @@ impl AppState {
                     let count = svc.list(None).len();
                     drop(svc);
                     self.reload_catalog();
-                    self.status_message = Some(self.ts(
+                    self.notify(self.ts(
                         "status.catalog_refreshed",
                         &[("name", &name), ("count", &count.to_string())],
                     ));
@@ -3458,7 +3426,7 @@ impl AppState {
                     svc.clear_source_entries("user")
                 };
                 self.reload_catalog();
-                self.status_message = Some(self.ts(
+                self.notify(self.ts(
                     "status.catalog_user_cleared",
                     &[("removed", &removed.to_string())],
                 ));
@@ -3578,7 +3546,7 @@ impl AppState {
                         self.pat_input = TextEdit::default();
                         match self.save_config() {
                             Ok(()) => {
-                                self.status_message = Some(self.t("status.pat_saved"));
+                                self.notify(self.t("status.pat_saved"));
                                 CommandResult::Updated
                             }
                             Err(e) => CommandResult::Error { message: e },
@@ -3594,7 +3562,7 @@ impl AppState {
                 self.pat_input = TextEdit::default();
                 match self.save_config() {
                     Ok(()) => {
-                        self.status_message = Some(self.t("status.pat_cleared"));
+                        self.notify(self.t("status.pat_cleared"));
                         CommandResult::Updated
                     }
                     Err(e) => CommandResult::Error { message: e },
@@ -3609,13 +3577,12 @@ impl AppState {
                 match picked {
                     Some(dir) => {
                         self.config.install_root = Some(dir.clone());
-                        self.status_message =
-                            Some(self.ts("status.install_folder_set", &[("dir", &dir)]));
+                        self.notify(self.ts("status.install_folder_set", &[("dir", &dir)]));
                         let _ = self.save_config();
                         CommandResult::Updated
                     }
                     None => {
-                        self.status_message = Some(self.t("status.folder_cancelled"));
+                        self.notify(self.t("status.folder_cancelled"));
                         CommandResult::Ok
                     }
                 }
@@ -3635,7 +3602,7 @@ impl AppState {
                         std::fs::write(&path, json).map_err(|e| e.to_string())
                     }) {
                     Ok(()) => {
-                        self.status_message = Some(self.ts(
+                        self.notify(self.ts(
                             "status.export_complete",
                             &[
                                 ("n", &self.tracked_apps.len().to_string()),
@@ -3667,8 +3634,7 @@ impl AppState {
                                 self.tracked_apps.push(app);
                             }
                         }
-                        self.status_message =
-                            Some(self.ts("status.import_complete", &[("n", &n.to_string())]));
+                        self.notify(self.ts("status.import_complete", &[("n", &n.to_string())]));
                         let _ = self.save_config();
                         CommandResult::Updated
                     }
@@ -3688,7 +3654,7 @@ impl AppState {
                     .and_then(|json| std::fs::write(&backup, json).map_err(|e| e.to_string()))
                 {
                     Ok(()) => {
-                        self.status_message = Some(self.ts(
+                        self.notify(self.ts(
                             "status.backup_saved",
                             &[("path", &backup.display().to_string())],
                         ));
@@ -3718,7 +3684,7 @@ impl AppState {
                             self.theme = config.theme;
                             self.auto_check_enabled = config.auto_check_enabled;
                             self.auto_apply_updates = config.auto_apply_updates;
-                            self.status_message = Some(self.t("status.backup_restored"));
+                            self.notify(self.t("status.backup_restored"));
                             let _ = self.save_config();
                             CommandResult::Updated
                         } else {
@@ -3745,7 +3711,7 @@ impl AppState {
                     })
                     .collect();
                 let copied = copy_to_clipboard(&list.join("\n"));
-                self.status_message = Some(if copied {
+                self.notify(if copied {
                     self.t("status.apps_list_copied")
                 } else {
                     self.t("status.copy_failed")
@@ -3755,13 +3721,12 @@ impl AppState {
             HostCommand::SettingsCleanTempFiles => {
                 let staging = self.paths.data_root.join("staging");
                 let removed = remove_dir_contents(&staging);
-                self.status_message =
-                    Some(self.ts("status.temp_cleaned", &[("removed", &removed.to_string())]));
+                self.notify(self.ts("status.temp_cleaned", &[("removed", &removed.to_string())]));
                 CommandResult::Ok
             }
             HostCommand::SettingsClearVersionCache => {
                 let removed = remove_dir_contents(&self.paths.versions_root);
-                self.status_message = Some(self.ts(
+                self.notify(self.ts(
                     "status.version_cache_cleared",
                     &[("removed", &removed.to_string())],
                 ));
@@ -3772,16 +3737,16 @@ impl AppState {
                 if let Some(icons) = &self.services.icons {
                     icons.lock().unwrap().clear_cache();
                 }
-                self.status_message = Some(self.t("status.icons_refreshed"));
+                self.notify(self.t("status.icons_refreshed"));
                 CommandResult::Ok
             }
             HostCommand::SettingsTestNotification => {
                 let title = self.t("notification.title");
                 if post_toast(&title, "Test notification") {
-                    self.status_message = Some(self.t("status.test_notification_sent"));
+                    self.notify(self.t("status.test_notification_sent"));
                     CommandResult::Ok
                 } else {
-                    self.status_message = Some(self.t("status.notifications_unavailable"));
+                    self.notify(self.t("status.notifications_unavailable"));
                     CommandResult::Error {
                         message: self.t("status.notifications_unavailable"),
                     }
@@ -3797,7 +3762,7 @@ impl AppState {
                     .unwrap_or(false);
                 #[cfg(not(windows))]
                 let played = false;
-                self.status_message = Some(if played {
+                self.notify(if played {
                     self.t("status.test_sound_played")
                 } else {
                     self.t("status.sound_unavailable")
@@ -3828,7 +3793,7 @@ impl AppState {
                                     let version = info.version.clone();
                                     s.self_update_available = Some(version.clone());
                                     s.self_update_info = Some(info);
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.self_update_available",
                                         &[("version", &version)],
                                     ));
@@ -3836,29 +3801,18 @@ impl AppState {
                                 Ok(SelfUpdateCheck::UpToDate) => {
                                     s.self_update_available = None;
                                     s.self_update_info = None;
-                                    s.status_message = Some(s.t("status.self_update_uptodate"));
+                                    s.notify(s.t("status.self_update_uptodate"));
                                 }
                                 Ok(SelfUpdateCheck::NoReleases) => {
                                     s.self_update_available = None;
                                     s.self_update_info = None;
-                                    s.status_message =
-                                        Some(s.t("status.self_update_no_releases"));
+                                    s.notify(s.t("status.self_update_no_releases"));
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.self_update_check_failed",
                                         &[("error", &e)],
                                     ));
-                                }
-                            }
-                            // Async results also land as a toast when the user
-                            // enabled them — the dialog may already be closed
-                            // (e.g. the About-page check button).
-                            if s.config.toast_notifications_enabled {
-                                let title = s.t("app.title");
-                                let body = s.status_message.clone().unwrap_or_default();
-                                if !body.is_empty() {
-                                    post_toast(&title, &body);
                                 }
                             }
                         },
@@ -3871,7 +3825,7 @@ impl AppState {
                     // Apply is gated on a completed check; missing info means
                     // the state was cleared since (e.g. by an UpToDate recheck).
                     let msg = self.t("status.self_update_no_info");
-                    self.status_message = Some(msg.clone());
+                    self.notify(msg.clone());
                     return CommandResult::Error { message: msg };
                 };
                 self.status_message = Some(self.t("status.self_update_applying"));
@@ -3891,10 +3845,10 @@ impl AppState {
                                 Ok(_) => {
                                     s.self_update_available = None;
                                     s.self_update_info = None;
-                                    s.status_message = Some(s.t("status.self_update_applied"));
+                                    s.notify(s.t("status.self_update_applied"));
                                 }
                                 Err(e) => {
-                                    s.status_message = Some(s.ts(
+                                    s.notify(s.ts(
                                         "status.self_update_apply_failed",
                                         &[("error", &e)],
                                     ));
@@ -3905,7 +3859,7 @@ impl AppState {
                 } else {
                     // No UI handle (headless): nothing can drive the download.
                     self.is_busy = false;
-                    self.status_message = Some(self.ts(
+                    self.notify(self.ts(
                         "status.self_update_apply_failed",
                         &[("error", "no UI handle")],
                     ));
@@ -3918,7 +3872,7 @@ impl AppState {
                     .arg(&dir)
                     .spawn()
                     .is_ok();
-                self.status_message = Some(if opened {
+                self.notify(if opened {
                     self.ts("status.folder_opened", &[("dir", &dir)])
                 } else {
                     self.ts("status.data_folder", &[("dir", &dir)])
@@ -3933,7 +3887,7 @@ impl AppState {
                     std::env::consts::ARCH
                 );
                 let copied = copy_to_clipboard(&info);
-                self.status_message = Some(if copied {
+                self.notify(if copied {
                     self.t("status.system_info_copied")
                 } else {
                     self.t("status.copy_failed")
@@ -4000,7 +3954,7 @@ impl AppState {
                 });
                 drop(svc);
                 self.reload_catalog();
-                self.status_message = Some(self.ts(
+                self.notify(self.ts(
                     "status.catalog_entry_added",
                     &[("name", &name), ("source", &source)],
                 ));
@@ -4014,7 +3968,7 @@ impl AppState {
                 match result {
                     Ok(()) => {
                         self.reload_catalog();
-                        self.status_message = Some(self.ts(
+                        self.notify(self.ts(
                             "status.catalog_entry_removed",
                             &[("id", &entry_id)],
                         ));
@@ -4033,8 +3987,7 @@ impl AppState {
                 {
                     let lower = key.to_lowercase();
                     self.refresh_icons_for(|name| name.to_lowercase() == lower);
-                    self.status_message =
-                        Some(self.ts("status.icon_refreshed", &[("app", key.as_str())]));
+                    self.notify(self.ts("status.icon_refreshed", &[("app", key.as_str())]));
                     CommandResult::Ok
                 } else {
                     CommandResult::Error {
@@ -4054,7 +4007,7 @@ impl AppState {
                         tray::create_tray(handle, Arc::clone(&self.tray_slot), shared);
                     }
                 }
-                self.status_message = Some(self.t("status.tray_shown"));
+                self.notify(self.t("status.tray_shown"));
                 CommandResult::Ok
             }
             HostCommand::TrayHide => {
@@ -4067,10 +4020,12 @@ impl AppState {
                     let previous = self.tray_slot.lock().ok().and_then(|mut g| g.take());
                     drop(previous);
                 }
-                self.status_message = Some(self.t("status.tray_hidden"));
+                self.notify(self.t("status.tray_hidden"));
                 CommandResult::Ok
             }
             HostCommand::NotificationShow { title, body } => {
+                // The notification toast IS the user-facing feedback; the
+                // confirmation stays a plain status write (no second toast).
                 post_toast(&title, &body);
                 self.status_message = Some(self.ts(
                     "status.notification_posted",
@@ -4206,7 +4161,7 @@ impl AppState {
                 winget_package_id: app.winget_package_id.clone(),
             });
         }
-        self.status_message = Some(format!("{}: {}", self.t("app.saved"), app.name));
+        self.notify(format!("{}: {}", self.t("app.saved"), app.name));
         self.dialog = None;
     }
 
