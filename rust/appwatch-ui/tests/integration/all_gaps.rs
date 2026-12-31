@@ -142,7 +142,10 @@ fn self_update_check_opens_dialog() {
     let result = s.dispatch(HostCommand::SelfUpdateCheck);
     assert!(matches!(result, appwatch_ui::CommandResult::Ok));
     assert!(s.dialog.is_some());
-    assert_eq!(s.dialog.as_ref().unwrap().kind, appwatch_ui::DialogKind::SelfUpdate);
+    assert_eq!(
+        s.dialog.as_ref().unwrap().kind,
+        appwatch_ui::DialogKind::SelfUpdate
+    );
 }
 
 // ── VersionEntry struct test ───────────────────────────────────────
