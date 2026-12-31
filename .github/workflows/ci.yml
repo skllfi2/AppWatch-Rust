@@ -150,10 +150,14 @@ jobs:
           name: appwatch-package
           path: dist
 
+      - name: Generate latest.json update manifest
+        shell: pwsh
+        run: .\scripts\make-manifest.ps1 -Configuration Release
+
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.msix, dist/*.zip, dist/*.exe
+          files: dist/*.msix, dist/*.zip, dist/*.exe, dist/latest.json
           # Curated release body (UTF-8 file — no shell-encoding risk).
           # UPDATE RELEASE_NOTES.md before tagging the next release.
           body_path: RELEASE_NOTES.md
