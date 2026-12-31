@@ -270,6 +270,36 @@ AppWatch is a GUI application; it does not parse command-line arguments. The
 - **Headless scenes** (development/testing): the Rune runtime can render named
   scenes for headless snapshots.
 
+## Installer Limitations (known)
+
+The current `setup.exe` is a silent per-user installer driven by `rune bundle`
+(win-setup format). It installs AppWatch for the current user only into
+`%LOCALAPPDATA%\Programs\AppWatch` and registers it in Apps & Features. The
+following parameters are available on the command line, but there is **no
+interactive installer wizard yet**:
+
+| Flag | Meaning |
+|------|---------|
+| `--install-windows [--root DIR] [--no-launch] [--quiet] [--desktop-shortcut]` | Per-user install. `--root` overrides the install directory (default: `%LOCALAPPDATA%\Programs\AppWatch`). `--desktop-shortcut` also creates a Desktop shortcut. `--quiet` suppresses all UI. |
+| `--uninstall [--quiet] [--purge]` | Uninstall. `--purge` also removes AppWatch user data. |
+
+### Known limitations
+
+- **No install location picker:** the interactive setup window shows only a
+  progress bar; there is no "Browse" dialog to choose another folder. Use
+  `--root <DIR>` from the command line if you need a custom location.
+- **No installer theme picker:** the setup window follows the system theme;
+  there is no light/dark/system option during installation. The app theme can
+  be changed later in Settings → Theme.
+- **No language picker during setup:** the installer uses the persisted
+  AppWatch language if a previous version is already installed, otherwise
+  English. Language can be changed after first launch in Settings → Language.
+- **MSIX requires Developer Mode:** the `.msix` package is unsigned and can only
+  be installed with Developer Mode enabled. Use `setup.exe` for ordinary rollout.
+- **Code signing is pending (T-039):** packages are currently unsigned. Windows
+  SmartScreen may show a warning on first run — choose "More info" → "Run
+  anyway". Authenticode signing lands when a PFX certificate becomes available.
+
 ## Support
 
 - Report issues: https://github.com/yourorg/appwatch/issues
