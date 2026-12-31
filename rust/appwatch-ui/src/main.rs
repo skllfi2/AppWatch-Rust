@@ -7,8 +7,12 @@
 use std::sync::Arc;
 
 use appwatch_ui::tray::{self, TrayShared, TraySlot};
-use appwatch_ui::{AppState, HostCommand, Tab, views::main_view};
+use appwatch_ui::{AppState, HostCommand, Tab, updater, views::main_view};
 use rune::AppSpec;
+#[cfg(windows)]
+use rune_update::apply::{ApplyHostConfig, run_if_asked_with};
+#[cfg(windows)]
+use rune_update::windows::supervisor::SupervisorConfig;
 
 /// Ctrl+1..8 jump to the sidebar tabs, Ctrl+9 opens App Details, Ctrl+R
 /// re-checks every tracked app, Escape closes the topmost dialog or menu.
@@ -118,6 +122,31 @@ fn main() {
         },
     );
 
+    // `--apply-update` supervisor handoff: the staged update swap + relaunch.
+    // Runs before the single-instance mutex so an update-initiated relaunch is
+    // never blocked by a running instance, and before any GUI/storage init.
+    #[cfg(windows)]
+    {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_default();
+        let exe_dir_for_product = exe_dir.clone();
+        run_if_asked_with(
+            ApplyHostConfig::new(move || {
+                appwatch_core::app_paths::AppPaths::resolve(&exe_dir)
+                    .map(|p| p.data_root)
+                    .ok()
+            })
+            .with_windows(move || SupervisorConfig {
+                companion_dll: None,
+                product: Some(appwatch_infra::updater::product_spec(&exe_dir_for_product)),
+                registry_base: None,
+                ..SupervisorConfig::default()
+            }),
+        );
+    }
+
     // Establish per-monitor DPI awareness BEFORE winit/tao query the monitor
     // scale (see appwatch_platform::hidpi — tao's V2-context bug opens the
     // window at physical size on 125–150% displays). Borrowed from Zapret GUI.
@@ -173,6 +202,11 @@ fn main() {
         fonts: rune_theme_opencode::FONTS,
         families: rune_theme_opencode::FAMILIES,
         on_key: Some(on_key),
+        #[cfg(windows)]
+        // Self-update service lifecycle: start with the app's Waker, drain
+        // worker messages every frame.
+        setup: Some(updater::setup),
+        poll: Some(updater::poll_frame),
         ..AppSpec::new("AppWatch", (1200.0, 800.0), AppState::load, main_view)
     };
 
@@ -180,7 +214,7 @@ fn main() {
     // draws the min/max/close caption buttons and keeps resize edges, Aero
     // Snap, snap layouts and Alt+Space. The view renders the band with
     // `rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())`.
-    let mut app = rune::App::new(spec)
+    let app = rune::App::new(spec)
         .color_scheme(rune::ColorScheme::System)
         .titlebar(rune::Titlebar::new(36.0))
         // Ctrl+Alt+T theme cycle works even when the app is in the tray.
@@ -188,6 +222,12 @@ fn main() {
         // Open centered in the work area instead of wherever the window
         // manager drops a new window.
         .centered();
+
+    // `App::on_quit_cleanup` — passive install-on-quit before the process
+    // exits (spawns the `--apply-update` helper and waits for the handoff).
+    #[cfg(windows)]
+    let mut app = app.on_quit_cleanup(std::time::Duration::from_secs(15), updater::quit_cleanup);
+
     let handle = app.handle();
 
     // Tray state shared with the icon's thread: the live icon slot (Settings →

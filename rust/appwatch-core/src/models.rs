@@ -275,6 +275,9 @@ pub struct AppConfig {
     /// Launch AppWatch when the current user signs in (HKCU\Run).
     #[serde(default)]
     pub autostart_enabled: bool,
+    /// Install a staged self-update when the app quits (install-on-quit).
+    #[serde(default = "default_true")]
+    pub self_update_install_on_quit: bool,
     /// User-added remote catalog sources.
     #[serde(default)]
     pub catalog_sources: Vec<CatalogSourceConfig>,
@@ -321,6 +324,7 @@ impl Default for AppConfig {
             sound_effects_enabled: true,
             release_quarantine_hours: 2,
             autostart_enabled: false,
+            self_update_install_on_quit: true,
             catalog_sources: Vec::new(),
             strict_verification: false,
             vt_api_key: String::new(),

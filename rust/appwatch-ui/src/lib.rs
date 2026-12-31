@@ -23,7 +23,6 @@ use appwatch_infra::{
     catalog::CatalogService,
     file_store::FileStore,
     github_client::GitHubClient,
-    self_update::{ProgramUpdateInfo, SelfUpdateCheck},
     update_engine::{ApplyResult, UpdateEngine},
     update_history_store::UpdateHistoryStore,
     version_store::VersionStore,
@@ -49,6 +48,8 @@ pub mod components;
 pub mod localization;
 pub mod theme;
 pub mod tray;
+#[cfg(windows)]
+pub mod updater;
 pub mod views;
 
 pub use localization::{Language, Localization};
@@ -599,6 +600,8 @@ pub enum HostCommand {
         strict_verification: Option<bool>,
         vt_check_enabled: Option<bool>,
         vt_api_key: Option<String>,
+        /// AppWatch self-update: install a staged update when the app quits.
+        self_update_install_on_quit: Option<bool>,
     },
     SettingsSavePat,
     SettingsClearPat,
@@ -612,8 +615,13 @@ pub enum HostCommand {
     SettingsClearVersionCache,
     SettingsRefreshIconsNow,
     SettingsTestSound,
-    SettingsSelfUpdateCheck,
-    SettingsSelfUpdateApply,
+    /// Self-update (AppWatch's own binary): user-initiated feed check
+    /// (opens the self-update dialog). Drives the `rune-update`
+    /// `UpdaterService` — see `updater.rs`.
+    SelfUpdateCheck,
+    /// Self-update: install the staged build ("Restart and install") or open
+    /// the manual installer download (`DownloadRequired` phase).
+    SelfUpdateInstall,
     SettingsOpenDataFolder,
     SettingsCopySystemInfo,
 
@@ -1425,13 +1433,11 @@ pub struct AppState {
     pub card_menu_open: Option<String>,
     /// Whether the Tracked Apps header overflow menu (⋯) is open.
     pub header_menu_open: bool,
-    /// Latest known self-update version (`Some` while an update is available).
-    /// Set by `SettingsSelfUpdateCheck`, consumed by the self-update dialog to
-    /// gate the Apply button — replaces string-matching against `status_message`.
-    pub self_update_available: Option<String>,
-    /// Artifacts of the checked self-update (the apply path input) — set and
-    /// cleared together with `self_update_available`.
-    pub self_update_info: Option<ProgramUpdateInfo>,
+    /// Self-update service (AppWatch's own binary), owned by the UI thread and
+    /// drained from `AppSpec::poll`. `None` on non-Windows, headless runs, and
+    /// when the service failed to start. See `updater.rs`.
+    #[cfg(windows)]
+    pub updater: Option<updater::AppUpdater>,
     /// Whether the navigation sidebar is expanded. Session-only state flipped
     /// by the titlebar toggle (persisting it would need an AppConfig field).
     pub sidebar_open: bool,
@@ -1567,8 +1573,8 @@ impl AppState {
             package_tool: "winget".to_string(),
             card_menu_open: None,
             header_menu_open: false,
-            self_update_available: None,
-            self_update_info: None,
+            #[cfg(windows)]
+            updater: None,
             sidebar_open: true,
             advanced_open: false,
             palette: PaletteState::default(),
@@ -1860,8 +1866,6 @@ impl AppState {
     /// entry, system theme detection, icon extraction, and the background
     /// update monitor when auto-check is enabled.
     pub fn apply_startup(&mut self) {
-        // Remove the binary parked by a previous dev-copy self-update.
-        appwatch_infra::self_update::cleanup_old_binary();
         #[cfg(windows)]
         {
             if let Some(autostart) = &self.services.autostart {
@@ -2067,6 +2071,20 @@ impl AppState {
     /// Look up a translated string by key (sync helper used by views).
     pub fn t(&self, key: &str) -> String {
         self.localization.t(key)
+    }
+
+    /// Live self-update phase for the views (dialog, Settings card). `None`
+    /// when the updater is not running (non-Windows, headless, failed start).
+    #[cfg(windows)]
+    pub fn update_mirror(&self) -> Option<appwatch_infra::updater_view::UpdateMirror> {
+        self.updater.as_ref().map(|u| u.mirror())
+    }
+
+    /// Live self-update phase for the views on non-Windows targets: always
+    /// `None` (the dialog renders the "unavailable" branch).
+    #[cfg(not(windows))]
+    pub fn update_mirror(&self) -> Option<appwatch_infra::updater_view::UpdateMirror> {
+        None
     }
 
     /// Record a user-facing status message and surface it as a toast.
@@ -3942,6 +3960,7 @@ impl AppState {
                 strict_verification,
                 vt_check_enabled,
                 vt_api_key,
+                self_update_install_on_quit,
             } => {
                 if let Some(lang) = language {
                     self.language = match lang.as_str() {
@@ -4024,6 +4043,13 @@ impl AppState {
                     self.config.vt_api_key = v.trim().to_string();
                     // Keep the masked input in sync with what was stored.
                     self.vt_key_input = TextEdit::new(self.config.vt_api_key.clone());
+                }
+                if let Some(v) = self_update_install_on_quit {
+                    self.config.self_update_install_on_quit = v;
+                    #[cfg(windows)]
+                    if let Some(u) = self.updater.as_mut() {
+                        u.set_install_on_quit(v);
+                    }
                 }
                 // Keep the tray menu's autostart check in sync with the registry.
                 if let Some(shared) = &self.tray_shared {
@@ -4245,99 +4271,16 @@ impl AppState {
                 });
                 CommandResult::Ok
             }
-            HostCommand::SettingsSelfUpdateCheck => {
-                self.status_message = Some(self.t("status.self_update_checking"));
-                self.is_busy = true;
-                if let Some(handle) = self.app_handle.clone() {
-                    let current = env!("CARGO_PKG_VERSION").to_string();
-                    spawn_async(
-                        handle,
-                        "appwatch self update check",
-                        move || async move {
-                            let mut svc =
-                                appwatch_infra::self_update::SelfUpdateService::new(current);
-                            // This port's release repository (CI publishes
-                            // v* tags with the msix/zip/setup artifacts).
-                            svc.check_for_update_lightweight("skllfi2", "AppWatch-Rust")
-                                .await
-                                .map_err(|e| e.to_string())
-                        },
-                        |s, outcome| {
-                            s.is_busy = false;
-                            match outcome {
-                                Ok(SelfUpdateCheck::Available(info)) => {
-                                    let version = info.version.clone();
-                                    s.self_update_available = Some(version.clone());
-                                    s.self_update_info = Some(info);
-                                    s.notify(s.ts(
-                                        "status.self_update_available",
-                                        &[("version", &version)],
-                                    ));
-                                }
-                                Ok(SelfUpdateCheck::UpToDate) => {
-                                    s.self_update_available = None;
-                                    s.self_update_info = None;
-                                    s.notify(s.t("status.self_update_uptodate"));
-                                }
-                                Ok(SelfUpdateCheck::NoReleases) => {
-                                    s.self_update_available = None;
-                                    s.self_update_info = None;
-                                    s.notify(s.t("status.self_update_no_releases"));
-                                }
-                                Err(e) => {
-                                    s.notify(
-                                        s.ts("status.self_update_check_failed", &[("error", &e)]),
-                                    );
-                                }
-                            }
-                        },
-                    );
-                }
+            HostCommand::SelfUpdateCheck => {
+                #[cfg(windows)]
+                updater::dispatch_check(self);
+                #[cfg(not(windows))]
+                self.notify(self.t("status.self_update_unavailable"));
                 CommandResult::Ok
             }
-            HostCommand::SettingsSelfUpdateApply => {
-                let Some(info) = self.self_update_info.clone() else {
-                    // Apply is gated on a completed check; missing info means
-                    // the state was cleared since (e.g. by an UpToDate recheck).
-                    let msg = self.t("status.self_update_no_info");
-                    self.notify(msg.clone());
-                    return CommandResult::Error { message: msg };
-                };
-                self.status_message = Some(self.t("status.self_update_applying"));
-                self.is_busy = true;
-                if let Some(handle) = self.app_handle.clone() {
-                    let current = env!("CARGO_PKG_VERSION").to_string();
-                    spawn_async(
-                        handle,
-                        "appwatch self update apply",
-                        move || async move {
-                            let svc = appwatch_infra::self_update::SelfUpdateService::new(&current);
-                            svc.apply_update(&info).await.map_err(|e| e.to_string())
-                        },
-                        |s, outcome| {
-                            s.is_busy = false;
-                            match outcome {
-                                Ok(_) => {
-                                    s.self_update_available = None;
-                                    s.self_update_info = None;
-                                    s.notify(s.t("status.self_update_applied"));
-                                }
-                                Err(e) => {
-                                    s.notify(
-                                        s.ts("status.self_update_apply_failed", &[("error", &e)]),
-                                    );
-                                }
-                            }
-                        },
-                    );
-                } else {
-                    // No UI handle (headless): nothing can drive the download.
-                    self.is_busy = false;
-                    self.notify(self.ts(
-                        "status.self_update_apply_failed",
-                        &[("error", "no UI handle")],
-                    ));
-                }
+            HostCommand::SelfUpdateInstall => {
+                #[cfg(windows)]
+                updater::dispatch_install(self);
                 CommandResult::Ok
             }
             HostCommand::SettingsOpenDataFolder => {

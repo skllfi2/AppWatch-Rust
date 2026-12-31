@@ -184,6 +184,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     strict_verification: None,
                     vt_check_enabled: None,
                     vt_api_key: None,
+                    self_update_install_on_quit: None,
                 },
             ),
         ),
@@ -238,6 +239,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 strict_verification: None,
                 vt_check_enabled: None,
                 vt_api_key: None,
+                self_update_install_on_quit: None,
             });
         })
         .fit()
@@ -266,6 +268,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 strict_verification: None,
                 vt_check_enabled: None,
                 vt_api_key: Some(s.vt_key_input.text.clone()),
+                self_update_install_on_quit: None,
             });
         })
         .build(&k)
@@ -296,6 +299,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     strict_verification: None,
                     vt_check_enabled: None,
                     vt_api_key: None,
+                    self_update_install_on_quit: None,
                 },
             ),
         ),
@@ -324,6 +328,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     strict_verification: None,
                     vt_check_enabled: None,
                     vt_api_key: None,
+                    self_update_install_on_quit: None,
                 },
             ),
         ),
@@ -359,6 +364,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     strict_verification: Some(!s.config.strict_verification),
                     vt_check_enabled: None,
                     vt_api_key: None,
+                    self_update_install_on_quit: None,
                 },
             ),
         ),
@@ -387,6 +393,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     strict_verification: None,
                     vt_check_enabled: Some(!s.config.vt_check_enabled),
                     vt_api_key: None,
+                    self_update_install_on_quit: None,
                 },
             ),
         ),
@@ -468,6 +475,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     strict_verification: None,
                     vt_check_enabled: None,
                     vt_api_key: None,
+                    self_update_install_on_quit: None,
                 },
             ),
         ),
@@ -496,6 +504,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     strict_verification: None,
                     vt_check_enabled: None,
                     vt_api_key: None,
+                    self_update_install_on_quit: None,
                 },
             ),
         ),
@@ -524,6 +533,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     strict_verification: None,
                     vt_check_enabled: None,
                     vt_api_key: None,
+                    self_update_install_on_quit: None,
                 },
             ),
         ),
@@ -697,7 +707,8 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                 Button::new(s.t("settings.self_update.check"))
                     .variant(ButtonVariant::Neutral)
                     .on_press(|s: &mut AppState| {
-                        dialogs::open_self_update_dialog(s);
+                        // Open the self-update dialog and run the feed check there.
+                        crate::updater::dispatch_check(s);
                     })
                     .build(&k),
             )
@@ -832,6 +843,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             strict_verification: None,
             vt_check_enabled: None,
             vt_api_key: None,
+            self_update_install_on_quit: None,
         }
     };
     let onboarding_rows = vec![setting_row(

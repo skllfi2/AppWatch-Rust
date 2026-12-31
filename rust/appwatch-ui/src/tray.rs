@@ -181,8 +181,10 @@ pub fn create_tray(handle: AppHandle<AppState>, slot: TraySlot, shared: TrayShar
         TrayEvent::Menu(id) => match id.as_str() {
             "show" => app.open(),
             "check-updates" => {
+                // Self-update check (AppWatch's own binary): opens the
+                // self-update dialog and runs the feed check there.
                 app.update(|s, _tx| {
-                    s.dispatch(HostCommand::CheckAllUpdates);
+                    s.dispatch(HostCommand::SelfUpdateCheck);
                 });
             }
             "toggle-autostart" => {
@@ -203,6 +205,7 @@ pub fn create_tray(handle: AppHandle<AppState>, slot: TraySlot, shared: TrayShar
                         strict_verification: None,
                         vt_check_enabled: None,
                         vt_api_key: None,
+                        self_update_install_on_quit: None,
                     });
                 });
             }

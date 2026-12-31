@@ -4,6 +4,7 @@
 use crate::components::ui;
 use crate::{AppState, DialogKind, DialogState, HostCommand};
 use appwatch_core::models::{AppCategory, TrackedApp, UpdateKind};
+use appwatch_infra::updater_view::UpdatePhase;
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, Dialog, Kit};
 
@@ -338,7 +339,9 @@ fn action_dialog(
         .build(k, layer);
 }
 
-/// Self-update dialog with Check / Apply buttons.
+/// Self-update dialog: one flow — Check → Download (progress bar) → Ready /
+/// DownloadRequired → "Restart and install" / "Open download". Error → text +
+/// Retry (re-check).
 fn self_update_dialog(
     s: &AppState,
     _d: &DialogState,
@@ -346,16 +349,57 @@ fn self_update_dialog(
     t: &rune::tok::Theme,
     layer: &mut Vec<El>,
 ) {
-    // Body: the known available version when a check found one, otherwise the
-    // last status message or the generic description.
-    let message = match &s.self_update_available {
-        Some(v) => s.ts("status.self_update_available", &[("version", v)]),
-        None => s
-            .status_message
-            .clone()
-            .unwrap_or_else(|| s.t("self_update.desc")),
+    let mirror = s.update_mirror();
+    let phase = mirror
+        .as_ref()
+        .map(|m| m.phase)
+        .unwrap_or(UpdatePhase::Disabled);
+    let version = mirror
+        .as_ref()
+        .and_then(|m| m.version.clone())
+        .unwrap_or_default();
+    let progress = mirror.as_ref().and_then(|m| m.progress);
+
+    // Body: phase-driven status text.
+    let message = match phase {
+        UpdatePhase::Downloading => match progress {
+            Some(p) => s.ts(
+                "status.self_update_downloading",
+                &[("version", &version), ("pct", &format!("{:.0}", p * 100.0))],
+            ),
+            None => s.ts("status.self_update_downloading", &[("version", &version)]),
+        },
+        UpdatePhase::Ready => s.ts("status.self_update_ready", &[("version", &version)]),
+        UpdatePhase::DownloadRequired => s.ts(
+            "status.self_update_download_required",
+            &[("version", &version)],
+        ),
+        UpdatePhase::Checking => s.t("status.self_update_checking"),
+        UpdatePhase::Installing => s.t("status.self_update_applying"),
+        UpdatePhase::UpToDate => s.t("status.self_update_uptodate"),
+        UpdatePhase::Installed => s.ts(
+            "status.self_update_toast_installed",
+            &[("version", &version)],
+        ),
+        UpdatePhase::Error => mirror
+            .as_ref()
+            .and_then(|m| m.error.clone())
+            .unwrap_or_default(),
+        UpdatePhase::Disabled | UpdatePhase::Idle | UpdatePhase::Starting => {
+            s.t("status.self_update_unavailable")
+        }
     };
-    let body = col().w_full().gap(8.0).child(text(message).color(t.text));
+
+    let mut body = col()
+        .w_full()
+        .gap(8.0)
+        .child(text(message.clone()).color(t.text));
+    if let Some(p) = progress {
+        body = body.child(ui::progress_bar(k, Some(p), Some(message.as_str())));
+    }
+
+    // Check / install / open download, gated by real machine state.
+    let can_install = matches!(phase, UpdatePhase::Ready | UpdatePhase::DownloadRequired);
     let footer = row()
         .w_full()
         .gap(8.0)
@@ -369,26 +413,33 @@ fn self_update_dialog(
         .child(
             Button::new(s.t("settings.self_update.check"))
                 .variant(ButtonVariant::Neutral)
+                .disabled(s.is_busy && phase != UpdatePhase::Error)
                 .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::SettingsSelfUpdateCheck);
+                    s.dispatch(HostCommand::SelfUpdateCheck);
                 })
                 .build(k),
         )
         .child(
-            Button::new(s.t("settings.self_update.apply"))
-                .variant(ButtonVariant::Submit)
-                // Gated by real state (`self_update_available`), not by
-                // string-matching against the localized status message.
-                .disabled(s.is_busy || s.self_update_available.is_none())
-                .on_press(|s: &mut AppState| {
-                    s.dispatch(HostCommand::SettingsSelfUpdateApply);
-                })
-                .build(k),
+            Button::new(if can_install {
+                match phase {
+                    UpdatePhase::Ready => s.t("self_update.btn.install_restart"),
+                    UpdatePhase::DownloadRequired => s.t("self_update.btn.open_download"),
+                    _ => s.t("settings.self_update.apply"),
+                }
+            } else {
+                s.t("settings.self_update.apply")
+            })
+            .variant(ButtonVariant::Submit)
+            .disabled(s.is_busy || !can_install)
+            .on_press(|s: &mut AppState| {
+                s.dispatch(HostCommand::SelfUpdateInstall);
+            })
+            .build(k),
         );
 
     Dialog::new("self-update", s.t("dialog.self_update"))
         .open(true)
-        .width(480.0)
+        .width(520.0)
         .fit()
         .body_padded(true)
         .on_close(|s: &mut AppState| s.close_dialog())

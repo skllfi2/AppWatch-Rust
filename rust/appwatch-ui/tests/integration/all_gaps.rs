@@ -129,31 +129,20 @@ async fn version_store_list_empty_for_unknown_app() {
 // ── SelfUpdate UI tests ────────────────────────────────────────────
 
 #[test]
-fn self_update_apply_requires_a_completed_check() {
+fn self_update_install_without_service_is_noop() {
     let mut s = empty_state();
-    // No check has run — apply refuses honestly instead of pretending.
-    let result = s.dispatch(HostCommand::SettingsSelfUpdateApply);
-    assert!(matches!(result, appwatch_ui::CommandResult::Error { .. }));
-    assert!(s.status_message.is_some());
+    let result = s.dispatch(HostCommand::SelfUpdateInstall);
+    assert!(matches!(result, appwatch_ui::CommandResult::Ok));
+    assert!(!s.is_busy);
 }
 
 #[test]
-fn self_update_apply_sets_status() {
+fn self_update_check_opens_dialog() {
     let mut s = empty_state();
-    // Apply is gated on a completed check; the artifacts ride along.
-    s.self_update_available = Some("0.2.0".to_string());
-    s.self_update_info = Some(appwatch_infra::self_update::ProgramUpdateInfo {
-        version: "0.2.0".to_string(),
-        exe_url: Some("https://example.invalid/appwatch-ui.exe".to_string()),
-        setup_url: None,
-        exe_checksum: None,
-        setup_checksum: None,
-    });
-    let result = s.dispatch(HostCommand::SettingsSelfUpdateApply);
+    let result = s.dispatch(HostCommand::SelfUpdateCheck);
     assert!(matches!(result, appwatch_ui::CommandResult::Ok));
-    assert!(s.status_message.is_some());
-    // Headless (no UI handle): busy is cleared instead of sticking forever.
-    assert!(!s.is_busy);
+    assert!(s.dialog.is_some());
+    assert_eq!(s.dialog.as_ref().unwrap().kind, appwatch_ui::DialogKind::SelfUpdate);
 }
 
 // ── VersionEntry struct test ───────────────────────────────────────
