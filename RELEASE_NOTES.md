@@ -1,43 +1,74 @@
-# AppWatch v0.2.0
+# AppWatch v0.3.0
 
-The trust-and-feel release: GitLab/Gitee update sources, WinUI3-style interaction sounds, and a deep security & hardening wave — every download is now integrity-verified, install directories are boundary-checked, and the app protects its own data and your winget installation.
+Self-update for AppWatch itself (OpenCode Desktop pattern) plus installer polish
+and the `latest.json` release manifest published as a GitHub Release asset.
 
 ## New
 
-- **GitLab & Gitee update sources** — tracked apps from these origins now check against their real APIs instead of failing through GitHub.
-- **WinUI3-style interaction sounds** — the actual `ElementSoundPlayer` assets from `%SystemRoot%\Media`: Invoke on buttons/shortcuts/palette actions, Show/Hide on dialogs. Toggle in Settings → "Sound effects".
-- **Strict download verification** (Settings → Updates) — refuse updates whose release has no verifiable SHA-256 checksum; auto-apply always requires verification.
-- **VirusTotal reputation check** (optional, Settings → Updates) — hash lookup before applying, the file is never uploaded; blocks on a multi-engine malicious consensus.
+- **AppWatch self-update** — one button → download with progress bar → "Restart
+  and install" → the app quits, the `--apply-update` supervisor swaps the
+  install root, and AppWatch relaunches running the new version. Silent
+  auto-check on startup (~45 s initial delay, then every 6 h) with a quiet
+  toast/badge "Доступно обновление: x.y.z" and [Download] / [Later] buttons.
+  Manual check from Settings → Self-Update or the tray menu.
+- **Install-on-quit** — a verified staged update installs automatically when
+  AppWatch quits (enabled by default in Settings → Self-Update).
+- **CI publishes `latest.json`** — `scripts/make-manifest.ps1` generates a
+  `schema: 1` manifest (bare `windows-x86_64` exe + `windows-x64-setup`
+  installer with SHA-256 + size, `sequence` from `GITHUB_RUN_NUMBER`) and the
+  release job uploads it as a GitHub Release asset. Zero-rate-limit CDN feed
+  (`releases/latest/download/latest.json`) with debug-only
+  `APPWATCH_UPDATE_FEED` override.
+- **Localized installer UI** — `win-setup` progress/uninstall window strings
+  (ru/en) read from the persisted config language before GUI loads.
+- **`--purge` data cleanup** — `--uninstall --purge` now removes AppWatch user
+  data (`%LOCALAPPDATA%\AppWatchData`, `%APPDATA%\AppWatch`) via a
+  `before_remove` hook in the detached uninstall-cleanup helper.
+- **`--desktop-shortcut`** — optional Desktop shortcut during install
+  (`setup.exe --install-windows --desktop-shortcut`).
 
 ## Security & integrity
 
-- Companion `.sha256` / release-body checksum resolution for every download.
-- Authenticode gating extended to portable payloads and built-in updaters.
-- Pre-download disk-space preflight — fail fast instead of dying mid-download.
-- Install-directory boundary validation — updates can never touch Windows/Program Files roots or AppWatch's own data; `%LOCALAPPDATA%`/`%APPS%` path macros expand safely.
-- HTTPS-only downloads with a redirect policy; loopback-only http for local mirrors.
-- GitHub PAT is decrypted (DPAPI) before use — previously the ciphertext went out as the Bearer token (401 on authenticated calls); legacy plaintext migrates on save.
-- winget's own engine (App Installer) is never upgraded through winget; every winget upgrade is version-verified afterwards — "success" without a version move is reported as *not applied*.
-- Per-app update gate (background auto-apply can't race a manual click) and a real health check with automatic rollback.
-- PATH registration rewritten — a failed read aborts instead of clobbering the user PATH; config writes are atomic and off the UI thread.
+- Installer contract audited end-to-end: install receipt (`install.json`),
+  Apps & Features entry, Start menu shortcut + toast AUMID
+  (`com.appwatch.desktop`), URL scheme `appwatch://`, single-instance mutex,
+  launch, uninstall with/without `--purge` — all verified on the live machine
+  (see `docs/PHASE0_INSTALLER_AUDIT.md`).
+- Self-update integrity carried by per-target SHA-256 in `latest.json`
+  (Authenticode publisher check and Ed25519 manifest signatures stay disabled
+  until T-039 / PFX arrives).
 
 ## Fixed
 
-- Sidebar status footer removed (it read as technical noise) — results now surface as toasts, with correct Russian/English pluralization ("1 ошибка / 2 ошибки / 5 ошибок").
-- Add/Edit dialog: body padding (was flush against the panel edges), duplicate labels removed, category/kind selects paired into one row.
-- WinGet table: row actions no longer overflow the page; the App Installer upgrade loop is gone.
-- Settings rows: long hints wrap instead of pushing controls off-screen.
-- Startup double sound eliminated — toasts are silent; one explicit notification sound remains.
-- Catalog is discovery-only; About is informational (self-update lives solely in Settings).
+- Installer no longer leaves `%LOCALAPPDATA%\AppWatchData` or
+  `%APPDATA%\AppWatch` behind on `--uninstall --purge` (previously only the
+  install root was removed).
+- `AppState::new()` temp directories no longer leak into `%TEMP%` (Drop guard
+  added).
+- `FindWindowW` single-instance focus verified working from a normal process
+  context (earlier PowerShell probe failure was an Add-Type marshalling
+  artifact, not an app bug).
+
+## Known limitations
+
+- No interactive installer wizard yet: no folder picker, theme picker, or
+  language picker during setup. Use `setup.exe --install-windows --root <DIR>
+  --desktop-shortcut --quiet` from the command line for custom installs.
+- MSIX requires Developer Mode (unsigned). Use `setup.exe` for ordinary
+  rollout.
+- Bare `.exe` on Windows is treated as `PayloadFormat::Installer`, so the
+  self-update flow goes through the external `setup.exe` download rather than
+  in-app rename-swap.
 
 ## Performance
 
-- Config saves run on a latest-wins writer thread — the UI thread no longer blocks on disk.
-- Icon extraction moved off the UI thread; the icon cache is no longer cleared per app.
-- Stable keys for dynamic lists — no re-layout thrash.
+- Config saves stay on the latest-wins writer thread (off the UI thread).
 
 ## Cleanup
 
-- ~1500 lines of dead code removed (duplicate scanners, an unused notification service, dead handlers); nine ported-but-unwired domain modules wired in.
+- `self_update.rs` (hand-rolled download + `--install-windows` spawn +
+  rename-swap) removed; replaced by `rune-update` `UpdaterService`.
+- Old `SettingsSelfUpdateCheck` / `SettingsSelfUpdateApply` commands and
+  stale `self_update.*` i18n keys removed.
 
-**Full Changelog**: https://github.com/skllfi2/AppWatch-Rust/compare/v0.1.0...v0.2.0
+**Full Changelog**: https://github.com/skllfi2/AppWatch-Rust/compare/v0.2.0...v0.3.0
