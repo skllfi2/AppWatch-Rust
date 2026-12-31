@@ -98,46 +98,12 @@ pub fn tray_menu(autostart: bool, language: Language) -> Vec<TrayItem> {
     ]
 }
 
-/// Distance from point `(px, py)` to the segment `(ax, ay)–(bx, by)`.
-fn segment_dist(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
-    let dx = bx - ax;
-    let dy = by - ay;
-    let len2 = dx * dx + dy * dy;
-    if len2 <= f32::EPSILON {
-        return ((px - ax) * (px - ax) + (py - ay) * (py - ay)).sqrt();
-    }
-    let t = (((px - ax) * dx + (py - ay) * dy) / len2).clamp(0.0, 1.0);
-    let qx = ax + t * dx;
-    let qy = ay + t * dy;
-    ((px - qx) * (px - qx) + (py - qy) * (py - qy)).sqrt()
-}
-
-/// Monochrome clock glyph ("AppWatch") at 32×32. `template(true)` lets Windows
-/// tint it for the current taskbar theme (light/dark) automatically.
+/// Tray icon loaded from `assets/tray-icon.png` (copied from the original
+/// C# AppWatch project). `template(true)` lets Windows tint it for the
+/// current taskbar theme (light/dark) automatically.
 pub fn appwatch_tray_icon() -> TrayIcon {
-    const SIZE: u32 = 32;
-    let c = (SIZE as f32 - 1.0) * 0.5;
-    let mut pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let px = x as f32;
-            let py = y as f32;
-            let dx = px - c;
-            let dy = py - c;
-            let dist = (dx * dx + dy * dy).sqrt();
-            // Clock face ring (radius 12, ~2.5px stroke).
-            let ring = (1.25 - (dist - 12.0).abs()).clamp(0.0, 1.0);
-            // Minute hand pointing up, hour hand pointing right (~3 o'clock).
-            let minute = (1.2 - segment_dist(px, py, c, c, c, c - 7.5)).clamp(0.0, 1.0);
-            let hour = (1.4 - segment_dist(px, py, c, c, c + 5.5, c)).clamp(0.0, 1.0);
-            // Center dot.
-            let dot = (1.8 - dist).clamp(0.0, 1.0);
-            let alpha = (ring.max(minute).max(hour).max(dot) * 255.0).round() as u8;
-            let idx = ((y * SIZE + x) * 4) as usize;
-            pixels[idx..idx + 4].copy_from_slice(&[255, 255, 255, alpha]);
-        }
-    }
-    TrayIcon::rgba(SIZE, SIZE, pixels).template(true)
+    TrayIcon::from_png(include_bytes!("tray-icon.png"))
+        .expect("failed to load tray icon")
 }
 
 /// Create the tray icon, store it in `slot`, and wire its events to the app.
