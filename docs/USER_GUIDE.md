@@ -89,6 +89,39 @@ Enable **Auto-apply updates** in **Settings** to automatically install updates w
 
 Without auto-apply, you'll see an **Update** button on each app card when an update is available.
 
+## Self-Update (AppWatch Itself)
+
+AppWatch updates itself the same way OpenCode Desktop does: one button, download with
+progress, then "Restart and install" — the app quits, the installer swaps in the new
+version, and AppWatch relaunches running it.
+
+### How it works
+
+1. **Settings → Self-Update** (or the tray menu **Check for updates**) opens the
+   self-update dialog and queries the release feed
+   (`skllfi2/AppWatch-Rust` → `releases/latest/download/latest.json`, zero rate limit).
+2. If a newer version exists, AppWatch downloads the bare `appwatch-ui.exe` asset with a
+   progress bar and verifies its SHA-256 digest against the manifest.
+3. Once verified, the dialog offers **Restart and install**. Clicking it asks for quit
+   consent, then AppWatch exits so the `--apply-update` supervisor can stage the new
+   build into the install root and relaunch it.
+4. On relaunch, AppWatch shows the new version; the update receipt is refreshed
+   automatically.
+
+### Background check and toasts
+
+AppWatch checks for its own updates on a schedule (first check ~45 seconds after start,
+then on the auto-check interval). When a new version lands you get a toast
+("AppWatch x.y.z is ready — restart to install") with **Restart and install** / **Later**
+buttons; **Later** dismisses the toast and leaves the update staged for the dialog,
+tray, or install-on-quit.
+
+### Install on quit
+
+The setting **Install self-update on quit** (Settings → Self-Update, on by default)
+installs a staged update automatically when you quit AppWatch, so the new version runs
+next time you open it — no extra click required.
+
 ## WinGet Integration
 
 AppWatch integrates with the Windows Package Manager (WinGet):
@@ -208,7 +241,26 @@ If an update causes problems:
 
 ## Command Line
 
-AppWatch is a GUI application; it does not parse command-line arguments.
+AppWatch is a GUI application; it does not parse command-line arguments. The
+**installer** (`appwatch-ui-windows-x86_64-setup.exe`) does:
+
+| Flag | Meaning |
+|------|---------|
+| `--install-windows [--root DIR] [--no-launch] [--quiet] [--desktop-shortcut]` | Per-user install into `%LOCALAPPDATA%\Programs\AppWatch` (or `--root`). `--desktop-shortcut` also creates a Desktop shortcut. `--quiet` suppresses all UI. |
+| `--uninstall [--quiet] [--purge]` | Uninstall. `--purge` also removes AppWatch user data (`%LOCALAPPDATA%\AppWatchData`, `%APPDATA%\AppWatch`). |
+| `--uninstall-cleanup` | Internal: detached helper used by `--uninstall`; not invoked by hand. |
+
+### Installer notes
+
+- The registered **AppUserModelID** is `com.appwatch.desktop` (toast identity and
+  Start menu shortcut are stamped with it).
+- Installing **without** `--no-launch` from a scripted shell (`Start-Process -Wait`)
+  can hang because the launched GUI keeps the job handle — use `--no-launch` or poll
+  for process exit instead.
+- The **MSIX** package is unsigned and requires **Developer Mode** to install; use the
+  `setup.exe` installer for ordinary rollout.
+- Code signing (Authenticode) lands separately (T-039, PFX pending); until then
+  SmartScreen may warn — choose "More info" → "Run anyway".
 
 - **Single instance**: launching AppWatch again focuses the running instance
   (restoring it if it was closed into the tray).
