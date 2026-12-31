@@ -102,8 +102,7 @@ pub fn tray_menu(autostart: bool, language: Language) -> Vec<TrayItem> {
 /// C# AppWatch project). `template(true)` lets Windows tint it for the
 /// current taskbar theme (light/dark) automatically.
 pub fn appwatch_tray_icon() -> TrayIcon {
-    TrayIcon::from_png(include_bytes!("tray-icon.png"))
-        .expect("failed to load tray icon")
+    TrayIcon::from_png(include_bytes!("tray-icon.png")).expect("failed to load tray icon")
 }
 
 /// Create the tray icon, store it in `slot`, and wire its events to the app.
