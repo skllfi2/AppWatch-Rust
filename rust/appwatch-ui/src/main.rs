@@ -12,6 +12,10 @@ use rune::AppSpec;
 #[cfg(windows)]
 use rune_update::apply::{ApplyHostConfig, run_if_asked_with};
 #[cfg(windows)]
+use rune_update::win_install::cli::{WinInstallHostOptions, run_if_asked_with_options};
+#[cfg(windows)]
+use rune_update::win_install::ui::InstallUiText;
+#[cfg(windows)]
 use rune_update::windows::supervisor::SupervisorConfig;
 
 /// Ctrl+1..8 jump to the sidebar tabs, Ctrl+9 opens App Details, Ctrl+R
@@ -76,6 +80,50 @@ fn global_toggle_theme(s: &mut AppState, _tx: &mut rune::Tx) {
     s.cycle_theme();
 }
 
+/// Localized installer/uninstaller UI text for the `win-setup` progress
+/// window. Reads the persisted language from `config.json` if present
+/// (English otherwise) — the interception runs before GUI init, so we parse
+/// the config file directly rather than going through `AppState`.
+#[cfg(windows)]
+fn installer_ui_text() -> InstallUiText {
+    use std::collections::HashMap;
+    let exe_dir = match std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+    {
+        Some(d) => d,
+        _ => std::env::current_dir().unwrap_or_default(),
+    };
+    let lang = appwatch_core::app_paths::AppPaths::resolve(&exe_dir)
+        .ok()
+        .and_then(|paths| std::fs::read_to_string(&paths.config_file).ok())
+        .and_then(|contents| serde_json::from_str::<HashMap<String, String>>(&contents).ok())
+        .and_then(|m| m.get("language").cloned())
+        .unwrap_or_else(|| "en".to_owned());
+    let ru = lang == "ru";
+    let t = |en: &str, ru_text: &str| -> String {
+        if ru {
+            ru_text.to_owned()
+        } else {
+            en.to_owned()
+        }
+    };
+    InstallUiText::default()
+        .title(t("AppWatch Setup", "Установка AppWatch"))
+        .verifying(t(
+            "Verifying AppWatch installer…",
+            "Проверка установщика AppWatch…",
+        ))
+        .closing_running(t(
+            "Closing running AppWatch…",
+            "Закрытие запущенного AppWatch…",
+        ))
+        .extracting(t("Extracting AppWatch…", "Извлечение AppWatch…"))
+        .installing(t("Installing AppWatch…", "Установка AppWatch…"))
+        .uninstalling(t("Uninstalling AppWatch…", "Удаление AppWatch…"))
+        .error_title(t("AppWatch Setup", "Установка AppWatch"))
+}
+
 fn main() {
     // Windows installer/uninstaller CLI interception for `rune bundle --format
     // win-setup`: double-clicked `RNWINSETUP_V1` setup overlay, `--install-windows`,
@@ -85,42 +133,72 @@ fn main() {
     // returns immediately without touching the callbacks. Referencing it also
     // embeds the `RNWININSTALL_V1` marker that `rune bundle` checks for.
     #[cfg(windows)]
-    rune_update::win_install::cli::run_if_asked_with_product(
-        || {
-            // Protect the user's data/config directories from ever being
-            // install destinations or staged-swap targets (pattern: Zapret GUI).
-            let exe_dir = std::env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-                .unwrap_or_default();
-            let mut spec = rune_update::win_install::product::ProductSpec::new(
-                "AppWatch",
-                "com.appwatch.desktop",
-                "appwatch-ui.exe",
-                env!("CARGO_PKG_VERSION"),
-            )
-            .with_homepage("https://github.com/skllfi2/AppWatch-Rust");
-            if let Ok(paths) = appwatch_core::app_paths::AppPaths::resolve(&exe_dir) {
-                spec = spec.with_protected_data_dirs(vec![
-                    paths.config_directory.clone(),
-                    paths.data_root.clone(),
-                ]);
-            }
-            Some(spec)
-        },
-        || {
-            // App data root, offered to `--uninstall --purge`.
-            let exe_dir = std::env::current_exe()
-                .ok()
-                .and_then(|p| p.parent().map(|p| p.to_path_buf()))
-                .unwrap_or_default();
-            Some(
-                appwatch_core::app_paths::AppPaths::resolve(&exe_dir)
-                    .map(|p| p.data_root)
-                    .unwrap_or_default(),
-            )
-        },
-    );
+    {
+        // Localized installer/uninstaller UI text. Read the persisted language
+        // from config.json if present (English otherwise) so the progress
+        // window speaks the user's language before the GUI loads.
+        let ui_text = installer_ui_text();
+
+        // before_remove: when --purge is passed, delete AppWatch user data
+        // (data_root + config_directory) in addition to the install root.
+        // Runs in the detached --uninstall-cleanup helper once ownership is
+        // verified and no app copy is under root — errors there never block
+        // uninstall (rune-update logs and ignores them).
+        let before_remove = Arc::new(
+            move |ctx: &rune_update::win_install::cli::UninstallContext<'_>| {
+                if ctx.purge
+                    && let Some(exe_dir) = std::env::current_exe()
+                        .ok()
+                        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+                    && let Ok(paths) = appwatch_core::app_paths::AppPaths::resolve(&exe_dir)
+                {
+                    let _ = std::fs::remove_dir_all(&paths.data_root);
+                    let _ = std::fs::remove_dir_all(&paths.config_directory);
+                }
+                Ok(())
+            },
+        );
+
+        run_if_asked_with_options(
+            || {
+                // Protect the user's data/config directories from ever being
+                // install destinations or staged-swap targets (pattern: Zapret GUI).
+                let exe_dir = std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+                    .unwrap_or_default();
+                let mut spec = rune_update::win_install::product::ProductSpec::new(
+                    "AppWatch",
+                    "com.appwatch.desktop",
+                    "appwatch-ui.exe",
+                    env!("CARGO_PKG_VERSION"),
+                )
+                .with_homepage("https://github.com/skllfi2/AppWatch-Rust");
+                if let Ok(paths) = appwatch_core::app_paths::AppPaths::resolve(&exe_dir) {
+                    spec = spec.with_protected_data_dirs(vec![
+                        paths.config_directory.clone(),
+                        paths.data_root.clone(),
+                    ]);
+                }
+                Some(spec)
+            },
+            || {
+                // App data root, offered to `--uninstall --purge`.
+                let exe_dir = std::env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+                    .unwrap_or_default();
+                Some(
+                    appwatch_core::app_paths::AppPaths::resolve(&exe_dir)
+                        .map(|p| p.data_root)
+                        .unwrap_or_default(),
+                )
+            },
+            WinInstallHostOptions::new()
+                .with_ui_text(ui_text)
+                .with_before_remove(before_remove),
+        );
+    }
 
     // `--apply-update` supervisor handoff: the staged update swap + relaunch.
     // Runs before the single-instance mutex so an update-initiated relaunch is
