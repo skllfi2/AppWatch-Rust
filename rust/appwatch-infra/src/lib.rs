@@ -13,6 +13,9 @@ pub mod sources;
 pub mod update_engine;
 pub mod update_history_store;
 pub mod update_journal_store;
+#[cfg(windows)]
+pub mod updater;
+pub mod updater_view;
 pub mod version_store;
 pub mod virus_total_client;
 pub mod winget;

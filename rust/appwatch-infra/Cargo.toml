@@ -24,6 +24,9 @@ urlencoding = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
+# In-app self-updater (UpdaterService + GitHub Releases feed + Windows platform
+# backend). Features come from the workspace pin (win-install, in-app, net).
+rune-update = { workspace = true }
 
 [dev-dependencies]
 rstest = { workspace = true }

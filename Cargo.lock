@@ -136,6 +136,7 @@ dependencies = [
  "mockall",
  "reqwest 0.13.5",
  "rstest",
+ "rune-update",
  "serde",
  "serde_json",
  "sha2",
@@ -1980,6 +1981,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "rune-http"
+version = "0.1.0"
+source = "git+https://github.com/anomalyco/rune?rev=08f34d9e8789480cb0285aad6dedb102ddcc7a0d#08f34d9e8789480cb0285aad6dedb102ddcc7a0d"
+
+[[package]]
 name = "rune-hunspell"
 version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=08f34d9e8789480cb0285aad6dedb102ddcc7a0d#08f34d9e8789480cb0285aad6dedb102ddcc7a0d"
@@ -2437,9 +2443,12 @@ name = "rune-update"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=08f34d9e8789480cb0285aad6dedb102ddcc7a0d#08f34d9e8789480cb0285aad6dedb102ddcc7a0d"
 dependencies = [
+ "libc",
  "rune-core",
  "rune-deflate",
+ "rune-http",
  "rune-json",
+ "rune-objc",
  "rune-sha",
  "rune-win32",
 ]
