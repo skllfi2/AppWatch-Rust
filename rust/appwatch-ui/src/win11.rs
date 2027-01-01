@@ -64,15 +64,21 @@ pub fn panel_wash(dark: bool) -> Color {
     }
 }
 
-/// Dense translucent card surface: the app's own card components
-/// ([`crate::components::ui::modern_card`] via [`tok::Theme::card`]). Win11
-/// keeps cards dense — material under the whole window, solid cards on top.
-fn surface_card(dark: bool) -> Color {
+/// The card capsule's fill under the style: the app's own card components
+/// ([`crate::components::ui::modern_card`] via [`tok::Theme::card`]). A lifted,
+/// nearly opaque charcoal capsule — a clear step above the panel veil so cards
+/// read as raised solids on the material (the Win11 hierarchy: material under
+/// the whole window, dense cards on top), keeping a breath of translucency so
+/// the material still lives under the content. Light: the kit's own paper
+/// capsule, where the hierarchy is already correct. (Parity with ZYD's
+/// «Изменение 3»: the old dense 72% charcoal read as «as before» on the Mica
+/// panel; the lifted capsule is the verified Win11 card step.)
+fn card_fill(dark: bool) -> Color {
     if dark {
-        // rgba(44, 44, 44, 0.72) — 184/255 ≈ 0.72
-        Color::srgba_u8(44, 44, 44, 184)
+        // rgba(46, 46, 49, ~0.92) — 235/255 ≈ 0.92
+        Color::srgba_u8(46, 46, 49, 235)
     } else {
-        Color::WHITE.alpha(0.75)
+        Color::srgb_u8(0xF7, 0xF7, 0xF8)
     }
 }
 
@@ -257,6 +263,20 @@ fn build(dark: bool) -> Kit {
     c.bg_deep = ground(dark);
     c.bg_base = panel_wash(dark);
 
+    // Quiet layers (callout grounds, keycap faces, quiet toasts): translucent
+    // lifts, so they sit on the material like the rest of the style instead of
+    // as solid charcoal patches (parity with ZYD's «Изменение 3»).
+    c.layer_01 = if dark {
+        Color::WHITE.alpha(0.05)
+    } else {
+        Color::BLACK.alpha(0.04)
+    };
+    c.layer_02 = if dark {
+        Color::WHITE.alpha(0.08)
+    } else {
+        Color::BLACK.alpha(0.06)
+    };
+
     // Controls: rest fill, hover, press, hairlines.
     c.bg_button_neutral = control_fill(dark);
     c.hover = control_hover(dark);
@@ -324,15 +344,15 @@ pub fn paint<S>(dark: bool, cx: &rune::Cx<S>) -> anomaly_rune_ui::Paint {
 }
 
 /// The Win11 [`tok::Theme`] for the app's own surfaces (the settings cards, the
-/// page header, the monogram tiles): dense translucent cards, the Fluent
-/// hairlines and control states. Text and shadow tokens stay the standard ones
-/// — they were authored for these surfaces and keep their contrast. `bg` keeps
-/// the standard theme's window background role; the shell paints the Win11
-/// ground/panel explicitly (see [`ground`] / [`panel_wash`]), it never reads
-/// `bg` while the style is active.
+/// page header, the monogram tiles): the lifted card capsule ([`card_fill`]),
+/// the Fluent hairlines and control states. Text and shadow tokens stay the
+/// standard ones — they were authored for these surfaces and keep their
+/// contrast. `bg` keeps the standard theme's window background role; the shell
+/// paints the Win11 ground/panel explicitly (see [`ground`] / [`panel_wash`]),
+/// it never reads `bg` while the style is active.
 pub fn theme(dark: bool) -> tok::Theme {
     let mut t = tok::theme(dark);
-    t.card = surface_card(dark);
+    t.card = card_fill(dark);
     t.card_border = card_border(dark);
     t.separator = card_border(dark);
     t.hover = control_hover(dark);
@@ -366,24 +386,30 @@ mod tests {
     fn surface_tokens_match_the_fluent_table() {
         // Dark surfaces.
         assert!((ground(true).a - 0.03).abs() < 1e-6);
-        let card = surface_card(true);
-        assert!((card.a - 0.72).abs() < 0.01);
-        // 44/255 in sRGB, linearised by srgba_u8.
-        let expect = Color::srgba_u8(44, 44, 44, 184);
-        assert_eq!(card, expect);
         assert!((control_fill(true).a - 0.06).abs() < 1e-6);
         assert!((control_hover(true).a - 0.09).abs() < 1e-6);
         assert!((card_border(true).a - 0.08).abs() < 1e-6);
         assert!((control_border(true).a - 0.09).abs() < 1e-6);
         // Light surfaces.
         assert!((ground(false).a - 0.40).abs() < 1e-6);
-        assert!((surface_card(false).a - 0.75).abs() < 1e-6);
         assert!((control_fill(false).a - 0.70).abs() < 1e-6);
         let hover = control_hover(false);
         assert!((hover.a - 0.50).abs() < 0.01);
         assert_eq!(hover, Color::srgba_u8(249, 249, 249, 128));
         assert!((card_border(false).a - 0.06).abs() < 1e-6);
         assert!((control_border(false).a - 0.08).abs() < 1e-6);
+    }
+
+    #[test]
+    fn card_fill_is_the_lifted_win11_capsule() {
+        // Dark: a clear step above the panel veil (the card must read raised on
+        // the material), with a breath of translucency.
+        let dark = card_fill(true);
+        assert_eq!(dark, Color::srgba_u8(46, 46, 49, 235));
+        assert!(dark.a > 0.85);
+        // Light: the paper capsule (ZYD parity — the kit's SurfaceLevel::Card
+        // light value, where the hierarchy is already correct).
+        assert_eq!(card_fill(false), Color::srgb_u8(0xF7, 0xF7, 0xF8));
     }
 
     #[test]
@@ -437,18 +463,17 @@ mod tests {
         // Light keeps the dense paper: the light-mode segmented pill reads
         // bg_base directly and needs an opaque-ish ground.
         assert_eq!(panel_wash(false), Color::WHITE.alpha(0.75));
-        assert!(surface_card(true).a > 0.7, "cards keep their density");
     }
 
     #[test]
     fn win11_theme_carries_the_translucent_surfaces() {
         let t = theme(true);
-        // The card is the dense translucent surface; the hairlines match the kit.
-        assert!((t.card.a - 0.72).abs() < 0.01);
+        // The card is the lifted capsule; the hairlines match the kit.
+        assert_eq!(t.card, card_fill(true));
         assert!(t.card_border.a > 0.0 && t.card_border.a < 0.2);
         assert!(t.hover.a > 0.0 && t.hover.a < 0.2);
         let lt = theme(false);
-        assert!((lt.card.a - 0.75).abs() < 0.01);
+        assert_eq!(lt.card, card_fill(false));
     }
 
     #[test]
@@ -461,8 +486,13 @@ mod tests {
         assert_eq!(a.c.bg_deep, ground(true));
         assert_eq!(a.c.bg_base, panel_wash(true));
         assert_eq!(a.c.bg_accent, accent(true));
+        // Quiet layers are translucent lifts over the material, not solid fills.
+        assert_eq!(a.c.layer_01, Color::WHITE.alpha(0.05));
+        assert_eq!(a.c.layer_02, Color::WHITE.alpha(0.08));
         let light = kit(false);
         assert_eq!(light.c.bg_base, panel_wash(false));
+        assert_eq!(light.c.layer_01, Color::BLACK.alpha(0.04));
+        assert_eq!(light.c.layer_02, Color::BLACK.alpha(0.06));
     }
 
     #[test]
