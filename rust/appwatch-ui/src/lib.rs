@@ -956,6 +956,67 @@ fn apply_result_detail(result: &ApplyResult) -> String {
     }
 }
 
+/// Intake validation for a tracked app's filesystem-bearing fields.
+///
+/// App names reach `apps_root.join(name)` and the version-store layout, and
+/// `install_directory` steers the engine's destructive operations — both are
+/// checked here at every intake point (add/edit, import, restore), so a
+/// malformed or imported-malicious app never enters `tracked_apps`. The
+/// consumption side stays gated by `validate_install_dir` regardless
+/// (defence in depth); `..`/symlink resolution happens there.
+fn validate_tracked_app_intake(app: &TrackedApp, paths: &AppPaths) -> Result<(), String> {
+    if !appwatch_core::path_safety::is_safe_app_name(&app.name) {
+        return Err(format!(
+            "invalid app name {:?}: names must be a single path component",
+            app.name
+        ));
+    }
+    if let Some(dir) = app.install_directory.as_deref().map(str::trim) {
+        if dir.is_empty() {
+            return Ok(());
+        }
+        let apps_root = paths.apps_root.to_string_lossy().to_string();
+        let expanded = appwatch_core::path_macro_resolver::PathMacroResolver::expand(
+            Some(dir),
+            Some(apps_root.as_str()),
+        )
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(dir));
+        let protected = appwatch_protected_paths(paths);
+        appwatch_core::path_safety::validate_install_dir(&expanded, &protected)
+            .map_err(|e| format!("install directory {dir:?}: {e}"))?;
+        // The apps root itself is the container holding EVERY installed app —
+        // an install/uninstall against it would take all of them down. The
+        // default location (apps_root/<name>) is a child and stays fine; only
+        // the container (and anything above it, caught by the ancestor checks)
+        // is rejected.
+        if expanded == paths.apps_root {
+            return Err(format!(
+                "install directory {dir:?}: cannot point at the apps root itself"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The paths a destructive engine operation (remove/replace) must stay clear
+/// of: AppWatch's OWN data — the config directory (settings, DPAPI PAT), the
+/// version archives (rollback depends on them) and the staging root (live
+/// downloads).
+///
+/// Deliberately NOT the whole `data_root`: the default install location is
+/// `data_root/Apps/<name>`, and protecting the parent would reject every
+/// default-installed app's own update/uninstall/rollback. The data root itself
+/// (and any ancestor) is still rejected — it is an ancestor of the version
+/// archives, so the ancestor check below catches it.
+fn appwatch_protected_paths(paths: &AppPaths) -> Vec<PathBuf> {
+    vec![
+        paths.config_directory.clone(),
+        paths.versions_root.clone(),
+        paths.data_root.join("staging"),
+    ]
+}
+
 /// Check one tracked app for updates against GitHub.
 async fn check_one(
     services: Arc<AppServices>,
@@ -1012,16 +1073,13 @@ async fn update_one(
     .map(PathBuf::from)
     .filter(|p| !p.as_os_str().is_empty())
     .unwrap_or_else(|| paths.apps_root.join(&app.name));
+    // Boundary-check before anything network-bound or destructive touches it.
+    // The default install location (data_root/Apps/<name>) is legitimate —
+    // only AppWatch's own data (config, version archives, staging) is off
+    // limits; see `appwatch_protected_paths`.
     appwatch_core::path_safety::validate_install_dir(
         &install_dir,
-        &[
-            paths.data_root.clone(),
-            paths
-                .config_file
-                .parent()
-                .map(PathBuf::from)
-                .unwrap_or_default(),
-        ],
+        &appwatch_protected_paths(&paths),
     )
     .map_err(|e| e.to_string())?;
     if let Some(parent) = install_dir.parent() {
@@ -1238,6 +1296,19 @@ async fn uninstall_one(
             Some(&apps_root),
         ) {
             app.install_directory = Some(expanded);
+        }
+    }
+    // Boundary-check the (now expanded) install directory with the FULL
+    // internal-data list — the engine's own check does not know the config
+    // directory, and uninstall removes the target wholesale.
+    if let Some(dir) = app.install_directory.as_deref() {
+        let dir = std::path::Path::new(dir);
+        if !dir.as_os_str().is_empty() {
+            appwatch_core::path_safety::validate_install_dir(
+                dir,
+                &appwatch_protected_paths(&paths),
+            )
+            .map_err(|e| format!("install directory {dir:?}: {e}"))?;
         }
     }
     let mut engine = services.update_engine.lock().await;
@@ -2561,6 +2632,9 @@ impl AppState {
         let result = match cmd {
             // ── Tracked apps ──────────────────────────────────────────
             HostCommand::AddTrackedApp { app } => {
+                if let Err(e) = validate_tracked_app_intake(&app, &self.paths) {
+                    return CommandResult::Error { message: e };
+                }
                 if let Some(existing) = self
                     .tracked_apps
                     .iter_mut()
@@ -2573,6 +2647,9 @@ impl AppState {
                 CommandResult::Updated
             }
             HostCommand::EditTrackedApp { key, app } => {
+                if let Err(e) = validate_tracked_app_intake(&app, &self.paths) {
+                    return CommandResult::Error { message: e };
+                }
                 if let Some(existing) = self
                     .tracked_apps
                     .iter_mut()
@@ -2906,6 +2983,17 @@ impl AppState {
                     .as_ref()
                     .map(PathBuf::from)
                     .unwrap_or_else(|| self.paths.apps_root.join(&app.name));
+                // Rollback rewrites the install directory — boundary-check it
+                // before the store touches it (defence in depth; the intake
+                // validation already rejected malformed apps).
+                if let Err(e) = appwatch_core::path_safety::validate_install_dir(
+                    &install_dir,
+                    &appwatch_protected_paths(&self.paths),
+                ) {
+                    return CommandResult::Error {
+                        message: format!("rollback target {install_dir:?}: {e}"),
+                    };
+                }
                 let store = VersionStore::new(self.paths.versions_root.clone());
                 let app_name = app.name.clone();
                 let version_out = version.clone();
@@ -4171,6 +4259,18 @@ impl AppState {
                         serde_json::from_str::<Vec<TrackedApp>>(&json).map_err(|e| e.to_string())
                     }) {
                     Ok(apps) => {
+                        // Intake validation: an exported file is untrusted
+                        // input — a malicious one must not smuggle app names
+                        // or install directories into the destructive paths.
+                        // The whole import is refused on the first offender
+                        // (partial imports leave the user guessing).
+                        for app in &apps {
+                            if let Err(e) = validate_tracked_app_intake(app, &self.paths) {
+                                return CommandResult::Error {
+                                    message: format!("import rejected ({}): {e}", app.name),
+                                };
+                            }
+                        }
                         let n = apps.len();
                         for app in apps {
                             if let Some(existing) = self
@@ -4223,6 +4323,15 @@ impl AppState {
                         if let Some(cfg) = value.get("config")
                             && let Ok(config) = serde_json::from_value::<AppConfig>(cfg.clone())
                         {
+                            // Intake validation, same as import: the backup
+                            // file is untrusted input.
+                            for app in &config.tracked_apps {
+                                if let Err(e) = validate_tracked_app_intake(app, &self.paths) {
+                                    return CommandResult::Error {
+                                        message: format!("restore rejected ({}): {e}", app.name),
+                                    };
+                                }
+                            }
                             self.config = config.clone();
                             self.tracked_apps = config.tracked_apps.clone();
                             self.language = match config.language.as_str() {

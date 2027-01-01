@@ -782,12 +782,15 @@ impl UpdateEngine {
     ) -> UpdateEngineResult<ApplyResult> {
         // Step 0: Boundary-check the configured install directory before
         // anything destructive touches it (the engine removes it wholesale).
+        // Protect AppWatch's own data — the staging root (live downloads) and
+        // the version archives (rollback) — NOT the whole data root: the
+        // default install location (data_root/Apps/<name>) lives under it and
+        // is a legitimate uninstall target. The data root and its ancestors are
+        // still rejected (ancestors of the version archives).
         if let Some(dir) = &app.install_directory {
             let protected = vec![
-                self.staging_root
-                    .parent()
-                    .map(PathBuf::from)
-                    .unwrap_or_default(),
+                self.staging_root.clone(),
+                self.version_store.root().to_path_buf(),
             ];
             validate_install_dir(Path::new(dir), &protected)
                 .map_err(|e| UpdateEngineError::UnsafeInstallPath(e.to_string()))?;

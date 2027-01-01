@@ -63,12 +63,12 @@ impl VersionStore {
         version: &str,
         source_dir: &Path,
     ) -> VersionStoreResult<PathBuf> {
-        let app_dir = self.versions_root.join(app_name);
+        let app_dir = self.versions_root.join(safe_dir_name(app_name));
         tokio::fs::create_dir_all(&app_dir)
             .await
             .map_err(VersionStoreError::Io)?;
 
-        let archive_path = app_dir.join(version);
+        let archive_path = app_dir.join(safe_dir_name(version));
 
         // Remove existing archive for this version if present.
         if archive_path.try_exists().map_err(VersionStoreError::Io)? {
@@ -78,14 +78,14 @@ impl VersionStore {
         }
 
         // Copy source_dir → archive_path recursively.
-        copy_dir_recursive(source_dir, &archive_path)?;
+        copy_dir_recursive(source_dir, &archive_path).await?;
 
         Ok(archive_path)
     }
 
     /// List all archived versions for `app_name`, newest first by mtime.
     pub async fn list(&self, app_name: &str) -> VersionStoreResult<Vec<VersionEntry>> {
-        let app_dir = self.versions_root.join(app_name);
+        let app_dir = self.versions_root.join(safe_dir_name(app_name));
 
         if !app_dir.try_exists().map_err(VersionStoreError::Io)? {
             return Ok(Vec::new());
@@ -141,7 +141,10 @@ impl VersionStore {
         version: &str,
         live_dir: &Path,
     ) -> VersionStoreResult<()> {
-        let archive = self.versions_root.join(app_name).join(version);
+        let archive = self
+            .versions_root
+            .join(safe_dir_name(app_name))
+            .join(safe_dir_name(version));
 
         if !archive.try_exists().map_err(VersionStoreError::Io)? {
             return Err(VersionStoreError::NotFound {
@@ -162,7 +165,7 @@ impl VersionStore {
                 .map_err(VersionStoreError::Io)?;
         }
 
-        copy_dir_recursive(&archive, live_dir)?;
+        copy_dir_recursive(&archive, live_dir).await?;
 
         Ok(())
     }
@@ -205,7 +208,10 @@ impl VersionStore {
 
     /// Remove a specific archived version for `app_name`.
     pub async fn remove(&self, app_name: &str, version: &str) -> VersionStoreResult<()> {
-        let archive = self.versions_root.join(app_name).join(version);
+        let archive = self
+            .versions_root
+            .join(safe_dir_name(app_name))
+            .join(safe_dir_name(version));
 
         if !archive.try_exists().map_err(VersionStoreError::Io)? {
             return Err(VersionStoreError::NotFound {
@@ -222,20 +228,52 @@ impl VersionStore {
 
 // ── private helpers ────────────────────────────────────────────────
 
-/// Recursively copy `src` directory to `dst` (sync, local fs).
-fn copy_dir_recursive(src: &Path, dst: &Path) -> VersionStoreResult<()> {
-    std::fs::create_dir_all(dst).map_err(VersionStoreError::Io)?;
+/// Flatten a label (app name / version tag) into one safe directory name.
+///
+/// App names and release tags reach `versions_root.join(name).join(version)`,
+/// so a `..` or a separator would escape the versions root. The intake
+/// validation rejects such names up front; this is defence in depth — the
+/// store never builds a path outside its root even if an unsafe label slips
+/// through. Windows-illegal characters (`\ / : * ? " < > |`) and control
+/// characters become `_`; an empty result becomes `_`.
+fn safe_dir_name(label: &str) -> String {
+    let mut out: String = label
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if out.is_empty() || out == "." || out == ".." {
+        out = "_".to_string();
+    }
+    out
+}
 
-    for entry in std::fs::read_dir(src).map_err(VersionStoreError::Io)? {
-        let entry = entry.map_err(VersionStoreError::Io)?;
+/// Recursively copy `src` directory to `dst` (async tokio fs — the archive
+/// copy used to block the executor for the whole install directory).
+async fn copy_dir_recursive(src: &Path, dst: &Path) -> VersionStoreResult<()> {
+    tokio::fs::create_dir_all(dst)
+        .await
+        .map_err(VersionStoreError::Io)?;
+
+    let mut read = tokio::fs::read_dir(src)
+        .await
+        .map_err(VersionStoreError::Io)?;
+    while let Some(entry) = read.next_entry().await.map_err(VersionStoreError::Io)? {
         let src_path = entry.path();
         let dst_path = dst.join(entry.file_name());
 
-        let metadata = entry.metadata().map_err(VersionStoreError::Io)?;
+        let metadata = entry.metadata().await.map_err(VersionStoreError::Io)?;
         if metadata.is_dir() {
-            copy_dir_recursive(&src_path, &dst_path)?;
+            Box::pin(copy_dir_recursive(&src_path, &dst_path)).await?;
         } else {
-            std::fs::copy(&src_path, &dst_path).map_err(VersionStoreError::Io)?;
+            tokio::fs::copy(&src_path, &dst_path)
+                .await
+                .map_err(VersionStoreError::Io)?;
         }
     }
 
@@ -280,6 +318,47 @@ mod tests {
         let store = VersionStore::new(root.path());
         let list = store.list("nonexistent").await.unwrap();
         assert!(list.is_empty());
+    }
+
+    #[test]
+    fn safe_dir_name_flattens_unsafe_labels() {
+        assert_eq!(safe_dir_name("test-app"), "test-app");
+        assert_eq!(safe_dir_name("v1.0.0"), "v1.0.0");
+        // Separators and Windows-illegal characters become underscores.
+        assert_eq!(safe_dir_name(r"..\..\evil"), ".._.._evil");
+        assert_eq!(
+            safe_dir_name("a/b\\c:d*e?f\"g<h>i|j"),
+            "a_b_c_d_e_f_g_h_i_j"
+        );
+        // Control characters.
+        assert_eq!(safe_dir_name("app\0name"), "app_name");
+        // Degenerate labels collapse to a single underscore.
+        assert_eq!(safe_dir_name(""), "_");
+        assert_eq!(safe_dir_name("."), "_");
+        assert_eq!(safe_dir_name(".."), "_");
+    }
+
+    /// An app name or version tag that tries to escape the versions root is
+    /// flattened, so the archive stays under the root (defence in depth — the
+    /// intake validation rejects such labels up front).
+    #[tokio::test]
+    async fn archive_cannot_escape_versions_root() {
+        let root = TempDir::new().unwrap();
+        let store = VersionStore::new(root.path());
+        let src = root.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("f.txt"), "x").unwrap();
+
+        let escaped_app = "..\\..\\escaped";
+        let escaped_ver = "..\\..\\escaped-ver";
+        let path = store.archive(escaped_app, escaped_ver, &src).await.unwrap();
+
+        // The returned archive path must live under the versions root.
+        assert!(path.starts_with(root.path()), "{path:?} escaped the root");
+        // And the flattened name is what landed on disk.
+        let listed = store.list(escaped_app).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].version, safe_dir_name(escaped_ver));
     }
 
     #[tokio::test]

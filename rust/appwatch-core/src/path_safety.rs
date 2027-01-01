@@ -46,14 +46,76 @@ impl std::fmt::Display for PathSafetyError {
 
 impl std::error::Error for PathSafetyError {}
 
-/// Normalized comparison key: trimmed trailing separators, lowercased on
-/// Windows (case-insensitive filesystem), verbatim elsewhere.
+/// Normalized comparison key: resolved path, trimmed trailing separators,
+/// lowercased on Windows (case-insensitive filesystem), verbatim elsewhere.
 fn norm(p: &Path) -> String {
-    let s = p
+    let s = normalize_for_check(p)
         .to_string_lossy()
         .trim_end_matches(['\\', '/'])
         .to_string();
     if cfg!(windows) { s.to_lowercase() } else { s }
+}
+
+/// Resolve a path for comparison against the protected roots.
+///
+/// The string checks alone are NOT enough: `C:\Temp\..\..\Windows` does not
+/// start with `C:\Windows` as a string, yet the OS resolves it to exactly
+/// that — an uninstall/replace against it would delete the Windows directory.
+/// Three layers, in order of strength:
+/// 1. the path exists → `canonicalize` (resolves `..`, `.`, symlinks and
+///    junctions to the real on-disk location);
+/// 2. it does not exist yet (a fresh install target) → resolve `.`/`..`
+///    components lexically;
+/// 3. the lexically resolved path still does not exist → canonicalize its
+///    deepest EXISTING ancestor and re-append the remaining components, so a
+///    symlinked/junction parent cannot smuggle the target somewhere else
+///    (`C:\Tools\link\newapp` with `link -> C:\Windows` resolves to
+///    `C:\Windows\newapp` and is caught).
+fn normalize_for_check(p: &Path) -> PathBuf {
+    if let Ok(c) = p.canonicalize() {
+        return c;
+    }
+    let lexed = lexical_normalize(p);
+    // Walk up to the deepest existing ancestor, canonicalize it, re-append.
+    let mut ancestor = lexed.clone();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    while !ancestor.as_os_str().is_empty() && !ancestor.exists() {
+        let Some(parent) = ancestor.parent() else {
+            break;
+        };
+        if let Some(name) = ancestor.file_name() {
+            rest.push(name.to_os_string());
+        }
+        ancestor = parent.to_path_buf();
+    }
+    if let Ok(canon) = ancestor.canonicalize() {
+        let mut out = canon;
+        for name in rest.iter().rev() {
+            out.push(name);
+        }
+        return out;
+    }
+    lexed
+}
+
+/// Lexically resolve `.` and `..` components without touching the filesystem.
+/// `..` pops the last normal component and never ascends past a root or drive
+/// prefix (`C:\..\Tools` stays `C:\Tools`).
+fn lexical_normalize(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                let can_pop = matches!(out.components().next_back(), Some(Component::Normal(_)));
+                if can_pop {
+                    out.pop();
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 /// True when `child` equals `parent` or lies strictly under it (string-wise,
@@ -66,11 +128,32 @@ fn under(child: &str, parent: &str) -> bool {
         || (child.starts_with(parent) && child.as_bytes().get(parent.len()) == Some(&b'\\'))
 }
 
+/// Whether a tracked-app name is safe to use inside a filesystem path.
+/// Names reach `apps_root.join(name)` and the version-store layout, so a name
+/// with separators, `..`, a drive prefix or control characters is rejected at
+/// the intake points (add/edit/import/restore) — the consumption side stays
+/// gated by [`validate_install_dir`] regardless.
+pub fn is_safe_app_name(name: &str) -> bool {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." {
+        return false;
+    }
+    if name.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    // A single path component: no separators, no drive prefix, no root.
+    let path = Path::new(name);
+    matches!(
+        path.components().collect::<Vec<_>>().as_slice(),
+        [Component::Normal(_)]
+    )
+}
+
 /// Validate a user-configured install directory.
 ///
 /// Hard rules (case-insensitive on Windows):
 /// - must be absolute;
-/// - never a drive root;
+/// - never a drive root (also after `..` resolution: `C:\..` is `C:\`);
 /// - never equal to or inside the Windows directory;
 /// - never equal to a protected root itself: Program Files,
 ///   Program Files (x86), ProgramData, the Users root, the current user's
@@ -78,6 +161,10 @@ fn under(child: &str, parent: &str) -> bool {
 ///   of those are allowed;
 /// - never equal to, inside, or an ancestor of any path in `protected`
 ///   (callers pass AppWatch's data root and config directory).
+///
+/// Every comparison runs on RESOLVED paths (see [`normalize_for_check`]):
+/// `..` components, symlinks and junctions are resolved before the checks,
+/// so a path cannot smuggle itself past a protected root.
 pub fn validate_install_dir(
     candidate: &Path,
     protected: &[PathBuf],
@@ -85,8 +172,10 @@ pub fn validate_install_dir(
     if !candidate.is_absolute() {
         return Err(PathSafetyError::NotAbsolute);
     }
-    // "C:\" parses as [Prefix, RootDir] — both spellings of a root reject.
-    let comps: Vec<Component> = candidate.components().collect();
+    let resolved = normalize_for_check(candidate);
+
+    // Drive roots reject AFTER resolution — "C:\.." is "C:\".
+    let comps: Vec<Component> = resolved.components().collect();
     if matches!(
         comps.as_slice(),
         [Component::Prefix(_)] | [Component::Prefix(_), Component::RootDir]
@@ -94,7 +183,7 @@ pub fn validate_install_dir(
         return Err(PathSafetyError::DriveRoot);
     }
 
-    let cand = norm(candidate);
+    let cand = norm(&resolved);
 
     let win_dir = std::env::var_os("SystemRoot")
         .map(PathBuf::from)
@@ -268,5 +357,91 @@ mod tests {
         fn empty_protected_entries_are_ignored() {
             assert!(validate_install_dir(Path::new(r"C:\Tools\App"), &[PathBuf::new()]).is_ok());
         }
+
+        /// Regression: `..` components must be resolved BEFORE the protected
+        /// checks. The string-wise comparison missed every one of these — the
+        /// OS resolves them into (or out of) the protected roots.
+        #[test]
+        fn resolves_dotdot_before_the_protected_checks() {
+            // Lexical escape INTO the Windows directory: "C:\Temp\..\..\Windows"
+            // does not start with "C:\Windows" as a string, but resolves to it.
+            assert_eq!(
+                validate_install_dir(Path::new(r"C:\__no_such_dir__\..\..\Windows"), &[]),
+                Err(PathSafetyError::SystemDirectory)
+            );
+            // Escape out of a protected root and back into Windows.
+            assert_eq!(
+                validate_install_dir(Path::new(r"C:\Program Files\..\..\Windows"), &[]),
+                Err(PathSafetyError::SystemDirectory)
+            );
+            // "C:\.." is the drive root after resolution.
+            assert_eq!(
+                validate_install_dir(Path::new(r"C:\.."), &[]),
+                Err(PathSafetyError::DriveRoot)
+            );
+            // Into the user profile root via dot-dot.
+            if let Ok(profile) = std::env::var("USERPROFILE") {
+                let escaped = format!("{profile}\\sub\\..");
+                assert_eq!(
+                    validate_install_dir(Path::new(&escaped), &[]),
+                    Err(PathSafetyError::ProtectedRoot)
+                );
+            }
+        }
+
+        /// A path that RESOLVES into the AppWatch data root (or an ancestor of
+        /// it) is rejected even when its literal prefix is elsewhere.
+        #[test]
+        fn resolves_dotdot_into_appwatch_data() {
+            let data_root = PathBuf::from(r"C:\Users\test\AppData\Local\AppWatchData");
+            let protected = std::slice::from_ref(&data_root);
+            // "<somewhere>\..\AppWatchData\evil" resolves to data_root\evil.
+            assert_eq!(
+                validate_install_dir(
+                    Path::new(r"C:\Users\test\AppData\Local\Other\..\AppWatchData\evil"),
+                    protected
+                ),
+                Err(PathSafetyError::AppWatchData)
+            );
+            // An ancestor reached via dot-dot: "<Local>\AppWatchData\..\.." is
+            // C:\Users\test — an ancestor of the data root.
+            assert_eq!(
+                validate_install_dir(
+                    Path::new(r"C:\Users\test\AppData\Local\AppWatchData\..\.."),
+                    protected
+                ),
+                Err(PathSafetyError::AppWatchData)
+            );
+            // Resolving OUT of the data root is legitimate (the result touches
+            // nothing protected).
+            assert!(
+                validate_install_dir(
+                    Path::new(r"C:\Users\test\AppData\Local\AppWatchData\..\Tools"),
+                    protected
+                )
+                .is_ok()
+            );
+        }
+
+        #[test]
+        fn dot_components_are_harmless() {
+            assert!(validate_install_dir(Path::new(r"C:\Tools\.\App\.\sub"), &[]).is_ok());
+        }
+    }
+
+    #[test]
+    fn app_name_safety() {
+        assert!(is_safe_app_name("App"));
+        assert!(is_safe_app_name("My App"));
+        assert!(is_safe_app_name("App-1.0_beta"));
+        assert!(!is_safe_app_name(""));
+        assert!(!is_safe_app_name("   "));
+        assert!(!is_safe_app_name("."));
+        assert!(!is_safe_app_name(".."));
+        assert!(!is_safe_app_name(r"sub\app"));
+        assert!(!is_safe_app_name("sub/app"));
+        assert!(!is_safe_app_name(r"C:\app"));
+        assert!(!is_safe_app_name("..\\..\\Windows"));
+        assert!(!is_safe_app_name("app\0evil"));
     }
 }
