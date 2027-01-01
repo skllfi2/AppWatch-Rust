@@ -211,12 +211,22 @@ fn read_registry_accent() -> Option<Color> {
         if !queried.is_ok() || size < std::mem::size_of::<u32>() as u32 {
             return None;
         }
-        // 0xAABBGGRR -> RGB
-        let r = ((value >> 16) & 0xFF) as u8;
-        let g = ((value >> 8) & 0xFF) as u8;
-        let b = (value & 0xFF) as u8;
-        Some(Color::srgb_u8(r, g, b))
+        Some(accent_color_from_dword(value))
     }
+}
+
+/// A `0xAABBGGRR` DWORD (the `AccentColor` packing) as an sRGB colour. The
+/// channel order matters and is easy to invert: **the red channel is the LOW
+/// byte** (bits 0-7), blue is bits 16-23, green bits 8-15. Verified live against
+/// the rendered Windows accent (a lilac `0xFFAB6766` must come out (102,103,171),
+/// not the R/B-swapped (171,103,102)) — the ZYD original of this function had the
+/// channels swapped, caught by a pixel measurement of the painted UI, not by the
+/// registry value itself.
+fn accent_color_from_dword(value: u32) -> Color {
+    let r = (value & 0xFF) as u8;
+    let g = ((value >> 8) & 0xFF) as u8;
+    let b = ((value >> 16) & 0xFF) as u8;
+    Color::srgb_u8(r, g, b)
 }
 
 // ---------------------------------------------------------------------------
@@ -380,6 +390,35 @@ mod tests {
     fn fallback_accents_are_the_fluent_pair() {
         assert_eq!(fallback_accent(true), Color::srgb_u8(0x60, 0xCD, 0xFF));
         assert_eq!(fallback_accent(false), Color::srgb_u8(0x00, 0x5F, 0xB8));
+    }
+
+    /// `0xAABBGGRR` channel order: red is the LOW byte. A lilac accent stored as
+    /// `0xFFAB6766` must decode to (102,103,171) — the R/B-swapped reading
+    /// (171,103,102, the ZYD original's bug) paints a rose the user never picked;
+    /// caught live by measuring the painted Windows accent (Settings showed the
+    /// same value as "Сиреневый").
+    #[test]
+    fn registry_dword_decodes_red_from_the_low_byte() {
+        assert_eq!(
+            accent_color_from_dword(0xFFAB6766),
+            Color::srgb_u8(0x66, 0x67, 0xAB)
+        );
+        // The classic Windows blue #0078D4 stores as 0xFFD47800 under the same
+        // packing (BB=D4, GG=78, RR=00).
+        assert_eq!(
+            accent_color_from_dword(0xFFD47800),
+            Color::srgb_u8(0x00, 0x78, 0xD4)
+        );
+        // Pure red #FF0000 stores as 0xFF0000FF (RR in the low byte); pure blue
+        // #0000FF as 0xFFFF0000 (BB in bits 16-23).
+        assert_eq!(
+            accent_color_from_dword(0xFF0000FF),
+            Color::srgb_u8(0xFF, 0x00, 0x00)
+        );
+        assert_eq!(
+            accent_color_from_dword(0xFFFF0000),
+            Color::srgb_u8(0x00, 0x00, 0xFF)
+        );
     }
 
     #[test]
