@@ -104,7 +104,17 @@ pub enum GitHubClientError {
 
     #[error("Unsafe URL (https required; plain http only on loopback): {url}")]
     UnsafeUrl { url: String },
+
+    #[error("Download exceeds the {max}-byte size limit: {url}")]
+    DownloadTooLarge { url: String, max: u64 },
 }
+
+/// L2: hard ceiling on a single downloaded file. A malicious or compromised
+/// endpoint (or a broken mirror) must not be able to stream unbounded data and
+/// fill the disk. Generous enough that no legitimate app installer comes close,
+/// yet bounded. Enforced both against a lying/absent `Content-Length` (up front)
+/// and against the actual streamed byte count (during the read loop).
+const MAX_DOWNLOAD_BYTES: u64 = 8 * 1024 * 1024 * 1024; // 8 GiB
 
 // S6: the fetch policy now lives in core (`appwatch_core::url_policy`) so the
 // core feed client shares the exact same https-only / loopback-http rule.
@@ -373,14 +383,45 @@ impl GitHubClient {
             });
         }
 
+        // L2: reject an over-large declared size before writing anything.
+        // Content-Length can be absent or lie, so the streaming loop below also
+        // enforces the cap on the actual byte count.
+        if let Some(declared) = response.content_length()
+            && declared > MAX_DOWNLOAD_BYTES
+        {
+            return Err(GitHubClientError::DownloadTooLarge {
+                url: url.to_string(),
+                max: MAX_DOWNLOAD_BYTES,
+            });
+        }
+
         let mut file = tokio::fs::File::create(dest)
             .await
             .map_err(GitHubClientError::Io)?;
 
+        let mut downloaded: u64 = 0;
+        let mut overflow = false;
         while let Some(chunk) = response.chunk().await.map_err(GitHubClientError::Http)? {
+            downloaded = downloaded.saturating_add(chunk.len() as u64);
+            if downloaded > MAX_DOWNLOAD_BYTES {
+                overflow = true;
+                break;
+            }
             file.write_all(&chunk)
                 .await
                 .map_err(GitHubClientError::Io)?;
+        }
+
+        if overflow {
+            // L2: close the handle first — Windows refuses to delete a file with
+            // an open handle — then remove the partial download so no truncated
+            // artifact is left for a later step to pick up.
+            drop(file);
+            let _ = tokio::fs::remove_file(dest).await;
+            return Err(GitHubClientError::DownloadTooLarge {
+                url: url.to_string(),
+                max: MAX_DOWNLOAD_BYTES,
+            });
         }
 
         file.flush().await.map_err(GitHubClientError::Io)?;

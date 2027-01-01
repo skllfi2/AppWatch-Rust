@@ -31,10 +31,27 @@ impl VirusTotalClient {
     /// Create a new VirusTotal client. `api_key` is optional — without it,
     /// all lookups return `None`.
     pub fn new(api_key: Option<String>) -> Self {
+        // C5/L3: report the real package version in the UA. L3: a malformed
+        // key (control chars / newline from a hand-edited or imported config)
+        // must not panic the constructor via `.parse().unwrap()` — skip the
+        // header instead, so a lookup fails as unauthenticated rather than
+        // crashing the app.
         let mut headers = HeaderMap::new();
-        headers.insert(USER_AGENT, "AppWatch-Rust/0.1".parse().unwrap());
+        let user_agent = format!("AppWatch-Rust/{}", env!("CARGO_PKG_VERSION"));
+        if let Ok(ua) = reqwest::header::HeaderValue::from_str(&user_agent) {
+            headers.insert(USER_AGENT, ua);
+        }
         if let Some(ref key) = api_key {
-            headers.insert("x-apikey", key.parse().unwrap());
+            match reqwest::header::HeaderValue::from_str(key.trim()) {
+                Ok(v) => {
+                    headers.insert("x-apikey", v);
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        "VirusTotal API key rejected as a header value; lookups will be unauthenticated"
+                    );
+                }
+            }
         }
 
         Self {
@@ -111,5 +128,14 @@ mod tests {
     fn client_with_key_stores_it() {
         let client = VirusTotalClient::new(Some("test-key-123".to_string()));
         assert_eq!(client.api_key.as_deref(), Some("test-key-123"));
+    }
+
+    /// L3: a malformed API key (control chars / newline from a hand-edited or
+    /// imported config) must not panic the constructor. The bad value is
+    /// simply not set as a header; the client stays constructible.
+    #[test]
+    fn client_with_malformed_key_does_not_panic() {
+        let client = VirusTotalClient::new(Some("bad\nkey\r\nwith.control\u{1}".to_string()));
+        assert!(client.api_key.is_some());
     }
 }

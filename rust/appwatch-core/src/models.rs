@@ -160,8 +160,6 @@ pub struct TrackedApp {
     pub feed_or_web_url: Option<String>,
     pub web_version_regex: Option<String>,
     pub download_url_template: Option<String>,
-    pub pinned_certificate_thumbprint: Option<String>,
-    pub pinned_certificate_subject: Option<String>,
 }
 
 impl TrackedApp {
@@ -203,8 +201,6 @@ impl TrackedApp {
             feed_or_web_url: None,
             web_version_regex: None,
             download_url_template: None,
-            pinned_certificate_thumbprint: None,
-            pinned_certificate_subject: None,
         }
     }
 }

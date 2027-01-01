@@ -48,7 +48,11 @@ impl GitVerseClient {
     /// Create a new GitVerse client.
     pub fn new() -> Self {
         let mut headers = HeaderMap::new();
-        headers.insert(USER_AGENT, "AppWatch-Rust/0.1".parse().unwrap());
+        // C5/L3: real package version; graceful header build (no unwrap).
+        let user_agent = format!("AppWatch-Rust/{}", env!("CARGO_PKG_VERSION"));
+        if let Ok(ua) = reqwest::header::HeaderValue::from_str(&user_agent) {
+            headers.insert(USER_AGENT, ua);
+        }
 
         Self {
             client: reqwest::Client::builder()

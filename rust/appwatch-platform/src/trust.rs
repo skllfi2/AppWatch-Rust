@@ -6,7 +6,9 @@
 //! signature of downloaded installers before they are launched. No PowerShell.
 
 use std::ffi::OsStr;
+use std::io::{Read, Seek, SeekFrom};
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Security::WinTrust::{
@@ -57,25 +59,39 @@ impl InstallerTrustService {
         // Guard: only genuine signature containers can carry an Authenticode
         // signature — PE/COFF (`MZ`) for exe/dll, OLE Compound File
         // (`D0 CF 11 E0 A1 B1 1A E1`) for msi (MSIs are NOT MZ-prefixed!).
-        // Anything else short-circuits to Unsigned without entering wintrust:
+        // Anything else short-circuits without entering wintrust:
         // WinVerifyTrust on unexpected inputs triggers CryptoAPI's
         // network-dependent chain/revocation path, observed blocking 39+ min
         // on a CI runner and minutes locally. Real installers (valid
         // containers) still go through full verification.
-        let container_magic_ok = std::fs::File::open(path)
-            .and_then(|mut f| {
-                use std::io::Read;
-                let mut buf = [0u8; 8];
-                let n = f.read(&mut buf)?;
-                Ok(match ext.as_str() {
-                    "msi" => n == 8 && buf == [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1],
-                    _ => n == 2 && buf[..2] == *b"MZ",
-                })
-            })
-            .unwrap_or(false);
-        if !container_magic_ok {
-            return trust_policy::InstallerTrustLevel::Unsigned;
+        //
+        // L5: the file is opened ONCE and the same handle is handed to
+        // WinVerifyTrust (instead of hFile=NULL, which makes wintrust re-open
+        // by path) — this removes the double-open and the swap window between
+        // the magic check and verification.
+        let mut file = match std::fs::File::open(path) {
+            Ok(f) => f,
+            Err(_) => return trust_policy::InstallerTrustLevel::Unsigned,
+        };
+        {
+            let mut buf = [0u8; 8];
+            let n = file.read(&mut buf).unwrap_or(0);
+            let container_magic_ok = match ext.as_str() {
+                "msi" => n == 8 && buf == [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1],
+                _ => n == 2 && buf[..2] == *b"MZ",
+            };
+            if !container_magic_ok {
+                // L5: the bytes are not the expected signature container for
+                // this extension — it is not a verifiable executable at all,
+                // so report UnsupportedFile (honest), not Unsigned. Gating is
+                // unchanged (can_run treats both as consent-gated); only the
+                // refusal message becomes accurate.
+                return trust_policy::InstallerTrustLevel::UnsupportedFile;
+            }
         }
+        // The magic read advanced the file position; wintrust reads the image
+        // from the start, so rewind before handing the handle over.
+        let _ = file.seek(SeekFrom::Start(0));
 
         let file_wide: Vec<u16> = OsStr::new(file_path)
             .encode_wide()
@@ -85,7 +101,7 @@ impl InstallerTrustService {
         let file_info = WINTRUST_FILE_INFO {
             cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
             pcwszFilePath: PCWSTR::from_raw(file_wide.as_ptr()),
-            hFile: windows::Win32::Foundation::HANDLE(std::ptr::null_mut()),
+            hFile: windows::Win32::Foundation::HANDLE(file.as_raw_handle()),
             pgKnownSubject: std::ptr::null_mut(),
         };
 
@@ -139,23 +155,29 @@ mod tests {
         (path, dir)
     }
 
+    /// L5: a `.exe` whose bytes are not a PE container is not a verifiable
+    /// executable — it short-circuits to UnsupportedFile (gating unchanged:
+    /// still consent-gated, but the refusal message is now accurate) without
+    /// entering WinVerifyTrust.
     #[test]
-    fn exe_returns_unsigned_for_unsigned_file() {
+    fn exe_non_container_returns_unsupported() {
         let (path, _dir) = unsigned_temp_file("exe");
         let svc = InstallerTrustService::new();
         assert_eq!(
             svc.verify(path.to_str().unwrap()),
-            trust_policy::InstallerTrustLevel::Unsigned
+            trust_policy::InstallerTrustLevel::UnsupportedFile
         );
     }
 
+    /// L5: a `.msi` without the OLE Compound File magic is not a verifiable
+    /// container — UnsupportedFile, no WinVerifyTrust.
     #[test]
-    fn msi_returns_unsigned_for_unsigned_file() {
+    fn msi_non_container_returns_unsupported() {
         let (path, _dir) = unsigned_temp_file("msi");
         let svc = InstallerTrustService::new();
         assert_eq!(
             svc.verify(path.to_str().unwrap()),
-            trust_policy::InstallerTrustLevel::Unsigned
+            trust_policy::InstallerTrustLevel::UnsupportedFile
         );
     }
 
@@ -188,13 +210,14 @@ mod tests {
         );
     }
 
+    /// L5: a `.dll` without the `MZ` magic is not a verifiable PE — UnsupportedFile.
     #[test]
-    fn dll_returns_unsigned_for_unsigned_file() {
+    fn dll_non_container_returns_unsupported() {
         let (path, _dir) = unsigned_temp_file("dll");
         let svc = InstallerTrustService::new();
         assert_eq!(
             svc.verify(path.to_str().unwrap()),
-            trust_policy::InstallerTrustLevel::Unsigned
+            trust_policy::InstallerTrustLevel::UnsupportedFile
         );
     }
 }

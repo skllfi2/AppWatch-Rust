@@ -179,13 +179,6 @@ fn e2e_trust_policy_blocks_invalid_signature_always() {
 }
 
 #[test]
-fn e2e_trust_policy_blocks_certificate_mismatch_always() {
-    // Certificate mismatch should NEVER be allowed, even with consent
-    assert!(!can_run(InstallerTrustLevel::CertificateMismatch, false));
-    assert!(!can_run(InstallerTrustLevel::CertificateMismatch, true));
-}
-
-#[test]
 fn e2e_version_comparison_logic() {
     // Verify version comparison logic works correctly
     assert!(is_newer("2.0.0", "1.0.0"));

@@ -51,7 +51,6 @@ fn e2e_auto_apply_consent_required() {
 #[test]
 fn e2e_trust_policy_blocks_broken_signature() {
     assert!(!can_run(InstallerTrustLevel::InvalidSignature, true));
-    assert!(!can_run(InstallerTrustLevel::CertificateMismatch, true));
     assert!(can_run(InstallerTrustLevel::TrustedSignature, false));
     assert!(!can_run(InstallerTrustLevel::Unsigned, false));
     assert!(can_run(InstallerTrustLevel::Unsigned, true));

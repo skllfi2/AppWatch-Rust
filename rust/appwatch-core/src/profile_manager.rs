@@ -236,8 +236,6 @@ pub fn apply_manifest(
             feed_or_web_url: None,
             web_version_regex: None,
             download_url_template: None,
-            pinned_certificate_thumbprint: None,
-            pinned_certificate_subject: None,
         };
 
         target_config.tracked_apps.push(app);
@@ -353,8 +351,6 @@ mod tests {
             feed_or_web_url: None,
             web_version_regex: None,
             download_url_template: None,
-            pinned_certificate_thumbprint: None,
-            pinned_certificate_subject: None,
         });
 
         let report = apply_manifest(&manifest, &mut config);
@@ -460,8 +456,6 @@ mod tests {
             feed_or_web_url: None,
             web_version_regex: None,
             download_url_template: None,
-            pinned_certificate_thumbprint: None,
-            pinned_certificate_subject: None,
         });
         let json = export_manifest_json(&config, false);
         let manifest: ProfileManifest = serde_json::from_str(&json).unwrap();
