@@ -8,7 +8,6 @@ pub mod catalog;
 pub mod config_store;
 pub mod file_store;
 pub mod github_client;
-pub mod self_update;
 pub mod sources;
 pub mod update_engine;
 pub mod update_history_store;

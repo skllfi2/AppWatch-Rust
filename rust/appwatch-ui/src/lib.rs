@@ -1349,6 +1349,17 @@ fn fetch_remote_catalog(url: &str) -> Result<String, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .user_agent("AppWatch")
+        // S6: re-check every redirect hop — a catalog source cannot bounce
+        // the fetch to cleartext http or an internal address mid-redirect.
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() > 10 {
+                attempt.error("too many redirects")
+            } else if appwatch_infra::github_client::is_safe_url(attempt.url().as_str()) {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
         .build()
         .map_err(|e| e.to_string())?;
     let resp = client.get(url).send().map_err(|e| e.to_string())?;

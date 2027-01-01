@@ -20,9 +20,25 @@ pub struct FeedWebReleaseClient {
 
 impl FeedWebReleaseClient {
     /// Create a new feed/web release client.
+    ///
+    /// S6: every redirect hop is re-checked by [`crate::url_policy::is_safe_url`],
+    /// so a feed that starts https cannot bounce the fetch to cleartext http or
+    /// an internal address. S5: bounded timeouts so a slow/malicious feed cannot
+    /// hang the background monitor.
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
             .user_agent("AppWatch/2.0 (Windows NT 10.0; Win64; x64)")
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() > 10 {
+                    attempt.error("too many redirects")
+                } else if crate::url_policy::is_safe_url(attempt.url().as_str()) {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .timeout(std::time::Duration::from_secs(60))
             .build()
             .expect("failed to build HTTP client");
 
@@ -38,6 +54,10 @@ impl FeedWebReleaseClient {
     ) -> Result<Option<ReleaseInfo>> {
         if url.trim().is_empty() {
             return Ok(None);
+        }
+        // S6: gate the initial URL too (the redirect policy covers the hops).
+        if !crate::url_policy::is_safe_url(url) {
+            anyhow::bail!("feed URL must be https (plain http only on loopback): {url}");
         }
 
         let response = self

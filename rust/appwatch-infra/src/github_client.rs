@@ -82,23 +82,11 @@ pub enum GitHubClientError {
     UnsafeUrl { url: String },
 }
 
-/// True when `url` is safe to fetch: https only, plus plain http on
-/// loopback hosts (explicit local mirrors and test fixtures). Applied to
-/// every download and to each redirect hop, so a malicious or compromised
-/// feed cannot downgrade a payload fetch to cleartext.
-pub fn is_safe_url(url: &str) -> bool {
-    match reqwest::Url::parse(url) {
-        Ok(u) => match u.scheme() {
-            "https" => true,
-            "http" => matches!(
-                u.host_str(),
-                Some("localhost") | Some("127.0.0.1") | Some("::1") | Some("[::1]")
-            ),
-            _ => false,
-        },
-        Err(_) => false,
-    }
-}
+// S6: the fetch policy now lives in core (`appwatch_core::url_policy`) so the
+// core feed client shares the exact same https-only / loopback-http rule.
+// Re-exported here so existing `github_client::is_safe_url` call sites (and
+// the redirect policy below) keep working unchanged.
+pub use appwatch_core::url_policy::is_safe_url;
 
 pub type GitHubResult<T> = Result<T, GitHubClientError>;
 

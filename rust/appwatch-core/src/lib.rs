@@ -29,6 +29,7 @@
 //! - background_check_order: BackgroundCheckOrder — rate-limit-aware check ordering
 //! - console_tool_runner: ConsoleToolRunner — execute package manager operations
 //! - package_tool_update: PackageToolUpdate — package tool update DTO
+//! - url_policy: is_safe_url — the shared https-only / loopback-http fetch policy
 
 pub mod app_paths;
 pub mod asset_selector;
@@ -54,6 +55,7 @@ pub mod trust_policy;
 pub mod update_error_hints;
 pub mod update_health_check;
 pub mod update_sources;
+pub mod url_policy;
 pub mod version_archive;
 pub mod version_detector;
 pub mod version_parser;
