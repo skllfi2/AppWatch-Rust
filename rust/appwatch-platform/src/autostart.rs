@@ -123,11 +123,19 @@ impl AutostartService {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|_| "AppWatch.exe".to_string());
 
+        // L4: HKCU\Run values are parsed shell-style at logon, so an unquoted
+        // path containing spaces (e.g. "C:\Program Files\AppWatch\AppWatch.exe"
+        // or a user profile like "C:\Users\John Doe\...") is misparsed —
+        // Windows would run only the first token. Wrapping the whole path in
+        // double quotes makes it the program regardless of spaces. Windows
+        // file names cannot contain a literal `"`, so no escaping is needed.
+        let run_value = format!("\"{exe_path}\"");
+
         let name_wide: Vec<u16> = OsStr::new(APP_VALUE_NAME)
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
-        let data_wide: Vec<u16> = OsStr::new(&exe_path)
+        let data_wide: Vec<u16> = OsStr::new(&run_value)
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();

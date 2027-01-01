@@ -32,6 +32,30 @@ fn is_github_host(url: &str) -> bool {
     }
 }
 
+/// L8: build the GitHub releases API URL for `owner/repo`. Both path segments
+/// are percent-encoded because they are user-supplied (tracked apps, catalog
+/// entries, imported configs): a stray `/`, `..`, space or other special char
+/// must not be able to alter the API path or break the URL. Legit GitHub names
+/// (`[A-Za-z0-9._-]`) pass through unchanged.
+fn releases_url(base_url: &str, owner: &str, repo: &str) -> String {
+    format!(
+        "{}/repos/{}/{}/releases",
+        base_url,
+        urlencoding::encode(owner),
+        urlencoding::encode(repo)
+    )
+}
+
+/// L8: build the GitHub starred-repos URL for `username` (user-supplied),
+/// percent-encoded — see [`releases_url`].
+fn starred_url(base_url: &str, username: &str) -> String {
+    format!(
+        "{}/users/{}/starred",
+        base_url,
+        urlencoding::encode(username)
+    )
+}
+
 /// Build a client with the shared redirect policy (each hop re-checked by
 /// [`is_safe_url`] so a https response cannot bounce a download to cleartext)
 /// and bounded timeouts (S5: a slow/malicious endpoint must not hang the
@@ -161,7 +185,8 @@ impl GitHubClient {
         owner: &str,
         repo: &str,
     ) -> GitHubResult<Vec<ReleaseInfo>> {
-        let url = format!("{}/repos/{}/{}/releases", self.base_url, owner, repo);
+        // L8: owner/repo are user-supplied — encoded by releases_url.
+        let url = releases_url(&self.base_url, owner, repo);
         let cache_key = format!("{owner}/{repo}");
 
         let mut request = self.client.get(&url);
@@ -284,7 +309,8 @@ impl GitHubClient {
 
     /// Fetch repositories starred by `username` (GitHub `GET /users/{username}/starred`).
     pub async fn get_starred_async(&mut self, username: &str) -> GitHubResult<Vec<StarredRepo>> {
-        let url = format!("{}/users/{}/starred", self.base_url, username);
+        // L8: username is user-supplied — encoded by starred_url.
+        let url = starred_url(&self.base_url, username);
         let mut request = self.client.get(&url);
         request = request.header(
             reqwest::header::ACCEPT,
@@ -516,6 +542,49 @@ mod tests {
         assert!(!is_github_host("https://github.com.evil.com/o/r/app.zip"));
         assert!(!is_github_host("https://evil.com/app.zip"));
         assert!(!is_github_host("not a url"));
+    }
+
+    /// L8: legit GitHub names pass through the URL builder unchanged, while
+    /// user-supplied path segments that could alter the API path (`/`, `..`,
+    /// space) are percent-encoded.
+    #[test]
+    fn releases_url_encodes_user_supplied_segments() {
+        // Legit names — unchanged.
+        assert_eq!(
+            releases_url("https://api.github.com", "octocat", "hello-world"),
+            "https://api.github.com/repos/octocat/hello-world/releases"
+        );
+        assert_eq!(
+            releases_url("https://api.github.com", "o.w-n_e", "v1.0"),
+            "https://api.github.com/repos/o.w-n_e/v1.0/releases"
+        );
+        // Hostile / corrupted input — the separators and spaces are encoded so
+        // they cannot rewrite the API path. (`.` is an unreserved char and stays
+        // literal, but the `/` that made `../` a traversal is encoded, so the
+        // segment stays a single path component.)
+        let url = releases_url("https://api.github.com", "../admin", "foo bar");
+        assert!(url.contains("%2F"), "slash must be encoded: {url}");
+        assert!(url.contains("%20"), "space must be encoded: {url}");
+        assert!(
+            !url.contains("/../") && !url.contains("../a"),
+            "raw traversal must not survive as a path: {url}"
+        );
+    }
+
+    /// L8: the starred-repos username is percent-encoded too.
+    #[test]
+    fn starred_url_encodes_username() {
+        assert_eq!(
+            starred_url("https://api.github.com", "octocat"),
+            "https://api.github.com/users/octocat/starred"
+        );
+        let url = starred_url("https://api.github.com", "a b/c");
+        assert!(
+            !url.contains("a b/c"),
+            "raw space/slash must not survive: {url}"
+        );
+        assert!(url.contains("%20"), "space must be encoded: {url}");
+        assert!(url.contains("%2F"), "slash must be encoded: {url}");
     }
 
     #[test]

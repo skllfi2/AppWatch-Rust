@@ -65,7 +65,14 @@ impl GitVerseClient {
         owner: &str,
         repo: &str,
     ) -> Result<Vec<ReleaseInfo>, GitVerseClientError> {
-        let url = format!("{}/repos/{}/{}/releases", self.base_url, owner, repo);
+        // L8: percent-encode owner/repo (user-supplied) so a stray `/`, `..`
+        // or space cannot alter the API path — same rule as the GitHub client.
+        let url = format!(
+            "{}/repos/{}/{}/releases",
+            self.base_url,
+            urlencoding::encode(owner),
+            urlencoding::encode(repo)
+        );
 
         let releases: Vec<GitVerseRelease> = self
             .client

@@ -49,6 +49,13 @@ impl ProcessService {
     }
 
     /// Kill a single process by PID.
+    ///
+    /// L1: the `TerminateProcess` result is checked, not discarded. A genuine
+    /// failure (process still alive and not terminable) is surfaced so callers
+    /// never proceed to replace files while the app is still running. A process
+    /// that exited between enumeration and the kill also makes TerminateProcess
+    /// fail, but the caller's goal (process not running) is already met — that
+    /// race counts as success.
     pub fn kill_pid(&self, pid: u32) -> Result<(), windows::core::Error> {
         unsafe {
             let handle = OpenProcess(
@@ -56,10 +63,19 @@ impl ProcessService {
                 false,
                 pid,
             )?;
-            let _ = TerminateProcess(handle, 1);
+            let terminated = TerminateProcess(handle, 1);
             let _ = CloseHandle(handle);
+            match terminated {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    if self.is_pid_alive(pid) {
+                        Err(e)
+                    } else {
+                        Ok(())
+                    }
+                }
+            }
         }
-        Ok(())
     }
 
     /// Stop every process whose executable image is exactly `exe_path`.
