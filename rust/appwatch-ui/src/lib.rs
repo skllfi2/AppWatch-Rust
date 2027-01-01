@@ -741,12 +741,13 @@ impl AppServices {
             InstallerTrustService::new(),
         );
         // Optional VirusTotal reputation gate (hash lookups only — payloads
-        // are never uploaded).
-        if config.vt_check_enabled && !config.vt_api_key.trim().is_empty() {
+        // are never uploaded). The stored key is DPAPI ciphertext (S7), or a
+        // legacy plaintext value passed through by effective_vt_api_key — the
+        // client must receive the decrypted key, never the ciphertext.
+        let vt_key = AppConfig::effective_vt_api_key(&config.vt_api_key);
+        if config.vt_check_enabled && !vt_key.is_empty() {
             update_engine = update_engine.with_virus_total(
-                appwatch_infra::virus_total_client::VirusTotalClient::new(Some(
-                    config.vt_api_key.trim().to_string(),
-                )),
+                appwatch_infra::virus_total_client::VirusTotalClient::new(Some(vt_key)),
             );
         }
 
@@ -1641,7 +1642,9 @@ impl AppState {
             selected_app: None,
             details_show_notes: false,
             pat_input: TextEdit::default(),
-            vt_key_input: TextEdit::new(config.vt_api_key.clone()),
+            // S7: the stored key is DPAPI ciphertext; the (masked) input shows
+            // the decrypted plaintext so the user can see/edit their own key.
+            vt_key_input: TextEdit::new(AppConfig::effective_vt_api_key(&config.vt_api_key)),
             system_dark: None,
             app_icon_pixels: HashMap::new(),
             winget_table: TableState::new(),
@@ -1776,6 +1779,17 @@ impl AppState {
             }
             other => other.clone(),
         };
+        // Migrate a legacy plaintext VirusTotal API key to DPAPI at write time
+        // (S7), same rule as the PAT: decrypt fails on non-ciphertext, so a
+        // failure means "legacy plaintext" → re-encrypt. Ciphertext (just saved
+        // via SettingsSave) decrypts fine and is left untouched — no double
+        // encryption. Empty keys stay empty.
+        if !config.vt_api_key.trim().is_empty()
+            && AppConfig::decrypt_github_token(&config.vt_api_key).is_err()
+        {
+            config.vt_api_key = AppConfig::encrypt_github_token(&config.vt_api_key)
+                .unwrap_or_else(|_| config.vt_api_key.clone());
+        }
         config.show_onboarding = self.show_onboarding;
 
         let json = serde_json::to_string_pretty(&config)
@@ -4154,9 +4168,30 @@ impl AppState {
                     self.config.vt_check_enabled = v;
                 }
                 if let Some(v) = vt_api_key {
-                    self.config.vt_api_key = v.trim().to_string();
-                    // Keep the masked input in sync with what was stored.
-                    self.vt_key_input = TextEdit::new(self.config.vt_api_key.clone());
+                    let trimmed = v.trim();
+                    if trimmed.is_empty() {
+                        self.config.vt_api_key = String::new();
+                    } else {
+                        // S7: encrypt the key with DPAPI before it reaches the
+                        // config (and disk), mirroring the GitHub PAT. A failure
+                        // here must not silently store plaintext.
+                        match appwatch_core::models::AppConfig::encrypt_github_token(trimmed) {
+                            Ok(enc) => self.config.vt_api_key = enc,
+                            Err(e) => {
+                                return CommandResult::Error {
+                                    message: self.ts(
+                                        "status.vt_key_encrypt_failed",
+                                        &[("error", &e.to_string())],
+                                    ),
+                                };
+                            }
+                        }
+                    }
+                    // Keep the masked input in sync with the DECRYPTED key.
+                    self.vt_key_input =
+                        TextEdit::new(appwatch_core::models::AppConfig::effective_vt_api_key(
+                            &self.config.vt_api_key,
+                        ));
                 }
                 if let Some(v) = self_update_install_on_quit {
                     self.config.self_update_install_on_quit = v;

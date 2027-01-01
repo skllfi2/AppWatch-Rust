@@ -341,6 +341,7 @@
   "status.pat_cleared": "GitHub PAT cleared",
   "status.pat_empty": "GitHub PAT is empty",
   "status.pat_encrypt_failed": "Failed to encrypt PAT: {error}",
+  "status.vt_key_encrypt_failed": "Failed to encrypt VirusTotal API key: {error}",
   "status.pat_saved": "GitHub PAT saved (encrypted)",
   "status.pkg_failed": "Package tool failed: {error}",
   "status.pkg_installed_manager": "{tool} installed",

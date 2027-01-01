@@ -493,6 +493,26 @@ impl AppConfig {
             _ => Some(stored.to_string()),
         }
     }
+
+    /// The usable VirusTotal API key for a stored value (S7).
+    ///
+    /// Same DPAPI treatment as the GitHub PAT: the stored value is DPAPI
+    /// ciphertext (written by `save_config`); a legacy plaintext key (stored
+    /// before the encryption migration, or hand-edited) is passed through
+    /// unchanged — a decrypt failure on a non-DPAPI blob is the discriminator.
+    /// The DPAPI wrappers are content-agnostic (they encrypt/decrypt any
+    /// string), so the PAT's `encrypt_github_token`/`decrypt_github_token` are
+    /// reused here. `""` when absent or empty.
+    pub fn effective_vt_api_key(stored: &str) -> String {
+        let stored = stored.trim();
+        if stored.is_empty() {
+            return String::new();
+        }
+        match Self::decrypt_github_token(stored) {
+            Ok(plain) if !plain.is_empty() => plain,
+            _ => stored.to_string(),
+        }
+    }
 }
 
 /// Application theme.
@@ -698,5 +718,35 @@ mod tests {
             AppConfig::decrypt_github_token(&a).expect("decrypt a"),
             AppConfig::decrypt_github_token(&b).expect("decrypt b")
         );
+    }
+
+    // ── S7: effective_vt_api_key ──────────────────────────────────────
+
+    #[test]
+    fn effective_vt_api_key_empty_values() {
+        assert_eq!(AppConfig::effective_vt_api_key(""), "");
+        assert_eq!(AppConfig::effective_vt_api_key("   "), "");
+    }
+
+    /// A legacy plaintext VT key must pass through unchanged. A real VT key is
+    /// 64 hex chars — valid base64 — so this also proves the DPAPI blob
+    /// validation (not base64) is the decrypt discriminator.
+    #[cfg(windows)]
+    #[test]
+    fn effective_vt_api_key_passes_through_plaintext() {
+        let plaintext = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        assert_eq!(plaintext.len(), 64);
+        // Sanity: a plaintext hex key is NOT decryptable as DPAPI ciphertext.
+        assert!(AppConfig::decrypt_github_token(plaintext).is_err());
+        assert_eq!(AppConfig::effective_vt_api_key(plaintext), plaintext);
+    }
+
+    /// An encrypted key round-trips back to the original plaintext.
+    #[cfg(windows)]
+    #[test]
+    fn effective_vt_api_key_roundtrips_ciphertext() {
+        let key = "vt-secret-key-0123456789";
+        let ciphertext = AppConfig::encrypt_github_token(key).expect("encrypt");
+        assert_eq!(AppConfig::effective_vt_api_key(&ciphertext), key);
     }
 }
