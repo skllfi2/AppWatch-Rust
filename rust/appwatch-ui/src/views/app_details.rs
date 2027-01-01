@@ -12,7 +12,7 @@ use rune_kit::{Button, ButtonVariant};
 /// App Details view — selected app's status, notes, history and version controls.
 pub fn app_details_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
-    let k = ui::kit(is_dark);
+    let k = ui::kit_for(s, cx, is_dark);
 
     let app = s
         .selected_app

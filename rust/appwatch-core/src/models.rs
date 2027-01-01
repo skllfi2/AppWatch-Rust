@@ -294,6 +294,14 @@ pub struct AppConfig {
     /// consensus.
     #[serde(default)]
     pub vt_check_enabled: bool,
+    /// Windows 11 style (Fluent / Mica): the translucent «layer on Mica»
+    /// appearance with the system window backdrop. `#[serde(default)]` keeps
+    /// config files written before the field existed loading as `false` (the
+    /// standard opaque theme). Windows-only in effect — the backdrop never
+    /// activates below Windows 11 22H2 — and the UI keeps the standard theme
+    /// on its own when the OS refuses the material.
+    #[serde(default)]
+    pub win11_style: bool,
 }
 
 impl Default for AppConfig {
@@ -329,6 +337,8 @@ impl Default for AppConfig {
             strict_verification: false,
             vt_api_key: String::new(),
             vt_check_enabled: false,
+            // The standard opaque theme; «Windows 11 Style» is opt-in.
+            win11_style: false,
         }
     }
 }
@@ -561,6 +571,56 @@ mod tests {
         assert!(!config.auto_apply_updates);
         assert_eq!(config.schema_version, 2);
         assert_eq!(config.release_quarantine_hours, 2);
+        // The standard opaque theme; «Windows 11 Style» is opt-in.
+        assert!(!config.win11_style);
+    }
+
+    /// A config file written before `win11_style` existed must load as the
+    /// standard opaque theme — the field defaults to `false` instead of
+    /// failing to parse (migration path for existing installs).
+    #[test]
+    fn win11_style_defaults_for_old_files() {
+        let legacy = r#"{
+  "schema_version": 2,
+  "github_token": null,
+  "language": "ru",
+  "theme": "System",
+  "auto_check_enabled": true,
+  "auto_apply_updates": false,
+  "check_interval_hours": 6,
+  "install_root": null,
+  "tracked_apps": [],
+  "download_mirrors": [],
+  "version_cache_count": 3,
+  "show_onboarding": true,
+  "toast_notifications_enabled": true,
+  "auto_refresh_icons": true,
+  "sound_effects_enabled": true,
+  "release_quarantine_hours": 2,
+  "autostart_enabled": false,
+  "self_update_install_on_quit": true,
+  "catalog_sources": [],
+  "strict_verification": false,
+  "vt_api_key": "",
+  "vt_check_enabled": false
+}"#;
+        let config: AppConfig = serde_json::from_str(legacy).unwrap();
+        assert!(!config.win11_style);
+        // And the default construct carries it too.
+        assert!(!AppConfig::default().win11_style);
+    }
+
+    /// Roundtrip: the flag survives serialization both ways.
+    #[test]
+    fn win11_style_roundtrips() {
+        let config = AppConfig {
+            win11_style: true,
+            ..AppConfig::default()
+        };
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(json.contains("\"win11_style\":true"));
+        let loaded: AppConfig = serde_json::from_str(&json).unwrap();
+        assert!(loaded.win11_style);
     }
 
     #[test]

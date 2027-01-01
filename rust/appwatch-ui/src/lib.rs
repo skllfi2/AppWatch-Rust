@@ -51,6 +51,10 @@ pub mod tray;
 #[cfg(windows)]
 pub mod updater;
 pub mod views;
+/// Windows 11 (Fluent / Mica) appearance: the «layer on Mica» palettes, the
+/// system accent read and the backdrop request shared by window creation and
+/// the Settings hot-toggle.
+pub mod win11;
 
 pub use localization::{Language, Localization};
 pub use theme::Theme;
@@ -1346,6 +1350,12 @@ pub struct AppState {
     pub language: Language,
     /// Current theme.
     pub theme: AppTheme,
+    /// Windows 11 style (Fluent / Mica): the translucent «layer on Mica»
+    /// appearance. Session state mirroring `config.win11_style`; the view
+    /// applies the Win11 palette only while the OS actually activated the
+    /// backdrop (Windows 11 22H2+), so an unsupported system keeps the standard
+    /// opaque theme on its own.
+    pub win11_style: bool,
     /// Current view mode (cards / compact).
     pub view_mode_cards: bool,
     /// Search query for tracked apps (legacy string mirror).
@@ -1534,6 +1544,9 @@ impl AppState {
             show_onboarding: config.show_onboarding,
             language,
             theme,
+            // Windows 11 style: the persisted flag (old files default to false).
+            // The backdrop itself is requested at window creation in main.rs.
+            win11_style: config.win11_style,
             view_mode_cards: true,
             search_query: String::new(),
             tracked_search: TextEdit::default(),
@@ -1668,6 +1681,7 @@ impl AppState {
             Language::English => "en".to_string(),
         };
         config.theme = self.theme;
+        config.win11_style = self.win11_style;
         config.auto_check_enabled = self.auto_check_enabled;
         config.auto_apply_updates = self.auto_apply_updates;
         // Migrate a legacy plaintext PAT to DPAPI at write time: what lands
@@ -2227,6 +2241,7 @@ impl AppState {
             Language::English => "en".to_string(),
         };
         config.theme = self.theme;
+        config.win11_style = self.win11_style;
         config.auto_check_enabled = self.auto_check_enabled;
         config.auto_apply_updates = self.auto_apply_updates;
         config.github_token = self.github_token_encrypted.clone();
@@ -4216,6 +4231,10 @@ impl AppState {
                             };
                             self.localization.set_language(self.language);
                             self.theme = config.theme;
+                            // The backdrop itself follows the restored flag at the
+                            // next toggle or the next launch (this path has no `Tx`
+                            // to hot-apply it with).
+                            self.win11_style = config.win11_style;
                             self.auto_check_enabled = config.auto_check_enabled;
                             self.auto_apply_updates = config.auto_apply_updates;
                             self.notify(self.t("status.backup_restored"));

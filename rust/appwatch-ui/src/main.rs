@@ -9,6 +9,8 @@ use std::sync::Arc;
 use appwatch_ui::tray::{self, TrayShared, TraySlot};
 use appwatch_ui::{AppState, HostCommand, Tab, updater, views::main_view};
 use rune::AppSpec;
+#[cfg(target_os = "windows")]
+use rune::WindowOptions;
 #[cfg(windows)]
 use rune_update::apply::{ApplyHostConfig, run_if_asked_with};
 #[cfg(windows)]
@@ -122,6 +124,31 @@ fn installer_ui_text() -> InstallUiText {
         .installing(t("Installing AppWatch…", "Установка AppWatch…"))
         .uninstalling(t("Uninstalling AppWatch…", "Удаление AppWatch…"))
         .error_title(t("AppWatch Setup", "Установка AppWatch"))
+}
+
+/// The persisted «Windows 11 Style» flag, read before the GUI init so the
+/// window can request the Mica backdrop AT CREATION (the `init` closure's
+/// `AppState::load` runs later, and the window options are fixed by then).
+/// Same pre-init config read as [`installer_ui_text`]; a missing or corrupt
+/// file falls back to `false` (the standard theme), exactly like the state
+/// load. The single-instance mutex makes the two reads consistent in practice.
+#[cfg(target_os = "windows")]
+fn persisted_win11_style() -> bool {
+    let exe_dir = match std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+    {
+        Some(d) => d,
+        _ => std::env::current_dir().unwrap_or_default(),
+    };
+    appwatch_core::app_paths::AppPaths::resolve(&exe_dir)
+        .ok()
+        .and_then(|paths| std::fs::read_to_string(&paths.config_file).ok())
+        .and_then(|contents| {
+            serde_json::from_str::<appwatch_core::models::AppConfig>(&contents).ok()
+        })
+        .map(|config| config.win11_style)
+        .unwrap_or(false)
 }
 
 fn main() {
@@ -292,7 +319,8 @@ fn main() {
     // draws the min/max/close caption buttons and keeps resize edges, Aero
     // Snap, snap layouts and Alt+Space. The view renders the band with
     // `rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())`.
-    let app = rune::App::new(spec)
+    #[allow(unused_mut)] // the Windows block below mutates it; non-Windows does not
+    let mut app = rune::App::new(spec)
         .color_scheme(rune::ColorScheme::System)
         .titlebar(rune::Titlebar::new(36.0))
         // Ctrl+Alt+T theme cycle works even when the app is in the tray.
@@ -300,6 +328,25 @@ fn main() {
         // Open centered in the work area instead of wherever the window
         // manager drops a new window.
         .centered();
+
+    // Windows «Windows 11 Style» (Fluent / Mica): the window is created
+    // transparent from the start so toggling the style in Settings never
+    // recreates the HWND — flipping the flag is a pure DWM attribute change
+    // (`Tx::set_window_backdrop`) plus a palette swap in the view, both
+    // instant. With the style off the view paints the standard opaque theme
+    // over the transparent surface, so the window looks exactly like a plain
+    // opaque one. Rune owns the whole platform half: the DirectComposition
+    // swap chain, `DWMWA_SYSTEMBACKDROP_TYPE`, the dark-mode tint sync and
+    // the opaque fallback on systems that cannot draw the material. The
+    // backdrop itself comes from the shared `win11::requested_backdrop` so
+    // the startup request and the Settings hot-toggle can never drift apart.
+    #[cfg(target_os = "windows")]
+    {
+        app = app.window_options(WindowOptions::default().transparent(true));
+        if persisted_win11_style() {
+            app = app.window_backdrop(appwatch_ui::win11::requested_backdrop(true));
+        }
+    }
 
     // `App::on_quit_cleanup` — passive install-on-quit before the process
     // exits (spawns the `--apply-update` helper and waits for the handoff).

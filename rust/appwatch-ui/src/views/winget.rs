@@ -13,7 +13,7 @@ use std::borrow::Cow;
 /// Winget view — list available upgrades with selection and install controls.
 pub fn winget_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
-    let k = ui::kit(is_dark);
+    let k = ui::kit_for(s, cx, is_dark);
 
     let selected_count = s.winget_upgrades.iter().filter(|u| u.selected).count();
     let has_upgrades = !s.winget_upgrades.is_empty();

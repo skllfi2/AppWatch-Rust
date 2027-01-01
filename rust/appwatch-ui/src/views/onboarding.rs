@@ -9,7 +9,7 @@ use rune_kit::{Button, ButtonVariant};
 /// Onboarding wizard — welcome, 4 feature slides, Get Started / Skip.
 pub fn onboarding_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
-    let k = ui::kit(is_dark);
+    let k = ui::kit_for(s, cx, is_dark);
 
     let mut container = col().w_full().gap(16.0);
 
@@ -52,7 +52,7 @@ pub fn onboarding_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                             .child(
                                 text(format!("{}", i + 1))
                                     .font(ui::CARD_TITLE)
-                                    .color(rune::tok::accent(0, is_dark)),
+                                    .color(ui::monogram_accent(s, is_dark)),
                             ),
                     )
                     .child(

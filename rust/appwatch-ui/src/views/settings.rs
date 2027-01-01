@@ -4,9 +4,9 @@
 
 use crate::components::ui;
 use crate::views::dialogs;
-use crate::{AppState, DialogKind, HostCommand, Language, Tab};
+use crate::{AppState, DialogKind, HostCommand, Language, Tab, UiSound};
 use appwatch_core::models::AppTheme;
-use rune::{Cx, El, col, row, text};
+use rune::{Cx, El, Tx, col, row, text};
 use rune_kit::{Button, ButtonVariant};
 
 /// A titled settings card using modern_card component.
@@ -84,7 +84,7 @@ fn settings_card(
 /// Settings view.
 pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
-    let k = ui::kit(is_dark);
+    let k = ui::kit_for(s, cx, is_dark);
 
     let mut container = col().w_full().gap(16.0);
     container = container.child(ui::page_header(
@@ -415,6 +415,7 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
     // ---- Notifications & behavior ----
     let toast_label = s.t("settings.toast_notifications.label");
+    let win11_label = s.t("settings.win11_style");
     let sound_label = s.t("settings.sound_effects.label");
     let icons_label = s.t("settings.auto_refresh_icons.label");
     let test_buttons = row()
@@ -476,6 +477,35 @@ pub fn settings_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
                     vt_check_enabled: None,
                     vt_api_key: None,
                     self_update_install_on_quit: None,
+                },
+            ),
+        ),
+        // «Windows 11 Style» (Fluent / Mica): the hot-toggle — the DWM backdrop
+        // attribute flips through Rune's public API (`Tx::set_window_backdrop`),
+        // the view swaps to the translucent palettes on the next frame, and the
+        // window's HWND is never recreated (it is created transparent from the
+        // start; see main.rs). Below Windows 11 22H2 the backdrop never
+        // activates and the view keeps the standard opaque theme on its own —
+        // the safe fallback. The backdrop request goes through the shared
+        // `win11::requested_backdrop`, the same function the startup path uses,
+        // so the two can never drift apart.
+        setting_row(
+            &t,
+            &win11_label,
+            &s.t("settings.win11_style.hint"),
+            ui::switch_tx(
+                &k,
+                "win11-style-switch",
+                &win11_label,
+                s.win11_style,
+                |s: &mut AppState, tx: &mut Tx| {
+                    // rune-kit Switch semantics: flip our own state on press.
+                    s.win11_style = !s.win11_style;
+                    tx.set_window_backdrop(crate::win11::requested_backdrop(s.win11_style));
+                    // Gated inside by the "Sound effects" setting.
+                    s.ui_sound(UiSound::Invoke);
+                    let _ = s.save_config();
+                    tx.instant();
                 },
             ),
         ),

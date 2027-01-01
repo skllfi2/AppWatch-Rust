@@ -36,6 +36,9 @@ tokio = { version = "1", features = ["full"] }
 rune = { workspace = true, features = ["windows-media"] }
 # Installer/uninstaller CLI interception for win-setup bundles (see workspace manifest).
 rune-update = { workspace = true }
+# Windows API for the «Windows 11 Style» accent read (HKCU\...\DWM\AccentColor,
+# feature Win32_System_Registry — already enabled in the workspace manifest).
+windows = { workspace = true }
 
 [dev-dependencies]
 rstest = "0.29"

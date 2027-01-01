@@ -29,14 +29,48 @@ pub const SECTION: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0.
 /// surfaces that kit Badge/Progress read), type roles, radii, elevation and
 /// motion. `Kit::neutral` was the bare fallback; this is the theme OpenCode
 /// Desktop's components render with.
+///
+/// The standard kit — views under an active «Windows 11 Style» must use
+/// [`kit_for`] instead so the translucent Fluent tokens paint.
 pub fn kit(is_dark: bool) -> Kit {
     rune_theme_opencode::kit(is_dark).clone()
 }
 
+/// Whether the «Windows 11 Style» palette is live this frame: the persisted
+/// flag AND the OS having actually activated the backdrop. `cx.window_backdrop()`
+/// never flips optimistically — it reports what DWM accepted — so on Windows 10,
+/// WARP, the CPU painter or a refused attribute the standard opaque theme stays
+/// on its own (the safe fallback).
+pub fn win11_active(s: &AppState, cx: &Cx<AppState>) -> bool {
+    s.win11_style && cx.window_backdrop().is_active()
+}
+
+/// The kit for one view frame: the Win11 «layer on Mica» kit while the style is
+/// active, the standard OpenCode kit otherwise. Takes `s`/`cx` because the gate
+/// reads the live backdrop state.
+pub fn kit_for(s: &AppState, cx: &Cx<AppState>, is_dark: bool) -> Kit {
+    if win11_active(s, cx) {
+        crate::win11::kit(is_dark).clone()
+    } else {
+        kit(is_dark)
+    }
+}
+
 /// Resolve the active appearance and color theme.
+///
+/// Under an active «Windows 11 Style» the theme carries the translucent Fluent
+/// surfaces ([`crate::win11::theme`]); every other case is the standard opaque
+/// theme. The window shell (titlebar, sidebar, content column) paints the
+/// ground/panel explicitly — see [`crate::win11::ground`] /
+/// [`crate::win11::panel_wash`].
 pub fn appearance(s: &AppState, cx: &Cx<AppState>) -> (bool, rune::tok::Theme) {
     let is_dark = s.is_dark(cx);
-    (is_dark, rune::tok::theme(is_dark))
+    let t = if win11_active(s, cx) {
+        crate::win11::theme(is_dark)
+    } else {
+        rune::tok::theme(is_dark)
+    };
+    (is_dark, t)
 }
 
 /// Styled button.
@@ -60,6 +94,27 @@ pub fn switch(
         .label(label.to_string())
         .hide_label()
         .on_toggle(f)
+        .build(k)
+        .key(key)
+        .padding(4.0)
+}
+
+/// [`switch`] with `Tx` access — for toggles that must reach the window itself
+/// (the «Windows 11 Style» hot-toggle writes the DWM backdrop attribute through
+/// `Tx::set_window_backdrop`). Like [`switch`], the callback flips the state
+/// itself on every press.
+pub fn switch_tx(
+    k: &rune_kit::Kit,
+    key: &str,
+    label: &str,
+    on: bool,
+    f: impl Fn(&mut AppState, &mut rune::Tx) + 'static,
+) -> El {
+    rune_kit::Switch::new(on)
+        .web()
+        .label(label.to_string())
+        .hide_label()
+        .on_toggle_tx(f)
         .build(k)
         .key(key)
         .padding(4.0)
@@ -185,11 +240,26 @@ pub fn app_avatar(s: &AppState, name: &str, is_dark: bool, t: &rune::tok::Theme)
             .shrink()
             .child(rune::el().size(*w as f32, *h as f32).pixels(px));
     }
-    monogram(name, is_dark, t)
+    monogram(name, monogram_accent(s, is_dark), t)
 }
 
-/// A monogram tile used as a compact app icon.
-pub fn monogram(name: &str, is_dark: bool, t: &rune::tok::Theme) -> El {
+/// Accent colour for app-letter monograms: the system accent while the
+/// «Windows 11 Style» flag is on (the letter follows the Fluent accent like
+/// every other accent role), the standard theme accent otherwise. Gated on the
+/// persisted flag alone — the card helpers this runs inside carry no `Cx`, and
+/// in the degenerate flag-on-but-backdrop-inactive case (Windows 10, WARP) the
+/// user's Windows accent still reads as intentional.
+pub fn monogram_accent(s: &AppState, is_dark: bool) -> rune::Color {
+    if s.win11_style {
+        crate::win11::accent(is_dark)
+    } else {
+        rune::tok::accent(0, is_dark)
+    }
+}
+
+/// A monogram tile used as a compact app icon. The letter takes the accent
+/// colour ([`monogram_accent`] resolves it per appearance).
+pub fn monogram(name: &str, accent: rune::Color, t: &rune::tok::Theme) -> El {
     let letter = name
         .chars()
         .find(|c| c.is_alphanumeric())
@@ -202,11 +272,7 @@ pub fn monogram(name: &str, is_dark: bool, t: &rune::tok::Theme) -> El {
         .radius(10.0)
         .fill(t.control_track)
         .shrink()
-        .child(
-            text(letter)
-                .font(TextStyle::new(17.0, 700.0))
-                .color(rune::tok::accent(0, is_dark)),
-        )
+        .child(text(letter).font(TextStyle::new(17.0, 700.0)).color(accent))
 }
 
 /// Localized status label for a tracked app's last check status.

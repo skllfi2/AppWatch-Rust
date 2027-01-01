@@ -22,6 +22,13 @@ tracing = "0.1"
 rune = { git = "https://github.com/anomalyco/rune", rev = "0fe0c2272b7d25f808baeb7409f02b2cfe317e42", default-features = false, features = [
     "animated",
     "cpu-boot",
+    # «Windows 11 Style» (Mica): the window is created transparent from the
+    # start (WindowOptions::transparent), and Rune refuses transparent windows
+    # without a GPU backend ("no Windows GPU backend is enabled ... transparent
+    # windows require GPU rendering"). This is the feature Rune's own manifest
+    # names for GPU apps on `default-features = false`; the rev itself is
+    # unchanged (the canonical fleet pin).
+    "dx12-backend",
     "desktop-shell",
     "devtools",
     "hunspell",

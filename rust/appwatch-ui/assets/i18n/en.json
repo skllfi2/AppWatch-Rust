@@ -271,6 +271,8 @@
   "settings.vt_api_key.hint": "Free tier: 4 lookups per minute. Press Enter to save. Leave empty to disable.",
   "settings.vt_check": "VirusTotal reputation check",
   "settings.vt_check.hint": "Look up downloaded files by hash on VirusTotal before applying (the file is never uploaded). Blocks on a multi-engine malicious consensus. Applies after restart.",
+  "settings.win11_style": "Windows 11 style (Mica)",
+  "settings.win11_style.hint": "Translucent Fluent background: the system Mica material shows through the titlebar, sidebar and window panel. Requires Windows 11 22H2 or newer — on other Windows versions the effect does not activate",
   "status.check_complete": "Checked: {updates:plural:update|updates}, {errors:plural:error|errors}",
   "status.checking": "Checking {app}...",
   "status.checking_failed": "Check {app} failed: {error}",

@@ -15,7 +15,7 @@ use std::borrow::Cow;
 /// History view — update history journal with search + status filter.
 pub fn history_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
-    let k = ui::kit(is_dark);
+    let k = ui::kit_for(s, cx, is_dark);
 
     // Grow into the (non-scrolling) page column so the table can take the
     // remaining height; min_h(0) keeps the flex chain bounded.

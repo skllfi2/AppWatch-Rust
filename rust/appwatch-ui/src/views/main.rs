@@ -7,12 +7,19 @@ use crate::views::{
     tracked_apps, updates, winget,
 };
 use crate::{AppState, Tab, UiSound};
-use rune::{Cx, El, ScrollSpec, col};
+use rune::{Color, Cx, El, ScrollSpec, col};
 
 /// Main shell view with sidebar navigation, scrollable content area and modal overlays.
 pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
-    let k = ui::kit(is_dark);
+    let k = ui::kit_for(s, cx, is_dark);
+    // «Windows 11 Style»: the translucent «layer on Mica» layout paints only
+    // while the OS actually activated the backdrop (Windows 11 22H2+, hardware
+    // GPU, transparent surface) — every other case keeps the standard opaque
+    // theme, the safe fallback. The window itself is created transparent from
+    // the start (main.rs), so toggling the style never recreates the HWND: the
+    // shell swap below is a pure repaint.
+    let win11 = ui::win11_active(s, cx);
 
     // Overlay layer shared by every view and the dialog stack: rune-kit overlays
     // (Menu, Select, Popover, …) return their trigger in place and push their floating
@@ -53,10 +60,15 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         s.sidebar_open = !s.sidebar_open;
     })
     .build(&k);
+    // Win11: the window root carries the ground wash (see `base_fill` below),
+    // so the titlebar band only needs to stay transparent — the ground shows
+    // through it, exactly over the Mica material (the standard theme keeps the
+    // dense card fill).
+    let title_fill = if win11 { Color::TRANSPARENT } else { t.card };
     let title_bar = rune_kit::shell::WindowTitlebar::from_insets(cx.chrome_insets())
         .key("appwatch-titlebar")
         .title(format!("{} • {}", s.t("app.title"), s.t("app.subtitle")))
-        .fill(t.card)
+        .fill(title_fill)
         .leading(sidebar_toggle);
     let title_bar = title_bar.build(&k);
 
@@ -172,12 +184,16 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // per-app progress blocks.
     // Collapsible sidebar — session-only state flipped by the titlebar
     // toggle (persisting it would need an AppConfig field).
+    // Win11: the sidebar is transparent too — the root's ground wash shows
+    // through it over the material; the standard theme keeps the dense card
+    // fill.
+    let sidebar_fill = if win11 { Color::TRANSPARENT } else { t.card };
     let sidebar_col = if s.sidebar_open {
         Some(
             col()
                 .w(160.0)
                 .h_full()
-                .fill(t.card)
+                .fill(sidebar_fill)
                 .border(1.0, t.card_border)
                 .child(sidebar.build(&k)),
         )
@@ -197,6 +213,13 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .min_h(0.0)
         .padding(16.0)
         .gap(12.0);
+    // Win11: the content panel is a thin veil over the root's ground (which
+    // itself is a whisper over the Mica material) — the Win11 pattern of the
+    // material behind the whole window with dense cards on top; the panel reads
+    // ≈ 0.85 × the ground, the ZYD-verified compositing.
+    if win11 {
+        content_col = content_col.fill(crate::win11::panel_wash(is_dark));
+    }
     if !table_tab {
         content_col = content_col.scroll(ScrollSpec {
             stick_bottom: false,
@@ -209,10 +232,19 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(sb) = sidebar_col {
         body_row = body_row.child(sb);
     }
+    // Win11: the window root is the ground — a whisper of white over the whole
+    // Mica material (titlebar and sidebar stay transparent above it, the
+    // content panel adds its thin veil on top: panel ≈ 0.85 × ground, the
+    // ZYD-verified compositing). The standard theme keeps the opaque `t.bg`.
+    let base_fill = if win11 {
+        crate::win11::ground(is_dark)
+    } else {
+        t.bg
+    };
     let base = rune::col()
         .w_full()
         .h_full()
-        .fill(t.bg)
+        .fill(base_fill)
         .gap(0.0)
         .child(title_bar)
         .child(body_row.child(scroll));
@@ -220,11 +252,13 @@ pub fn main_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     // Modal dialogs and the command palette (Ctrl+K) join the same overlay
     // layer above the whole shell.
     dialogs::dialog_layer(s, &k, is_dark, &t, &mut overlays);
-    let paint = anomaly_rune_ui::Paint::from_cx(
-        cx,
-        Some(is_dark),
-        anomaly_rune_ui::DensityProfile::Utility,
-    );
+    // The palette carries the Win11 kit while the style paints, the standard
+    // one otherwise.
+    let paint = if win11 {
+        crate::win11::paint(is_dark, cx)
+    } else {
+        anomaly_rune_ui::Paint::from_cx(cx, Some(is_dark), anomaly_rune_ui::DensityProfile::Utility)
+    };
     palette::mount(s, paint, &mut overlays);
     rune_kit::root(base, overlays)
 }

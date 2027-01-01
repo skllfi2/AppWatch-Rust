@@ -119,6 +119,24 @@ fn app_config_defaults_have_schema_version_2() {
     assert_eq!(config.schema_version, 2);
     assert!(!config.auto_apply_updates);
     assert_eq!(config.release_quarantine_hours, 2);
+    // The standard opaque theme; «Windows 11 Style» is opt-in.
+    assert!(!config.win11_style);
+}
+
+/// The «Windows 11 Style» flag round-trips through `AppState::save_config`:
+/// the session field lands in the serialized config. A config file written
+/// before the field existed loads as `false` (covered by the migration test
+/// in `appwatch_core::models`); here the write side is proven end to end.
+#[test]
+fn win11_style_roundtrips_through_app_state() {
+    let mut s = appwatch_ui::AppState::new();
+    // Fresh state: the standard opaque theme.
+    assert!(!s.win11_style);
+    s.win11_style = true;
+    s.save_config().unwrap();
+    let persisted: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&s.paths.config_file).unwrap()).unwrap();
+    assert_eq!(persisted["win11_style"], serde_json::json!(true));
 }
 
 #[test]
@@ -141,8 +159,14 @@ fn config_save_load_roundtrip_with_tracked_apps() {
     let dir = TempDir::new().unwrap();
     let exe_dir = dir.path();
     fs::write(exe_dir.join("app.exe"), b"").unwrap();
+    // Isolate from the real config: without a portable flag `AppPaths::resolve`
+    // returns the user's real `%APPDATA%\AppWatch` directory regardless of
+    // `exe_dir`, and this test writes its fixture there — overwriting whatever
+    // config the user actually has.
+    fs::write(exe_dir.join("portable.flag"), b"").unwrap();
 
     let paths = AppPaths::resolve(exe_dir).unwrap();
+    assert!(paths.is_portable());
     std::fs::create_dir_all(paths.config_directory).unwrap();
 
     let mut config = AppConfig::default();

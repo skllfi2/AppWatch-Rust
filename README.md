@@ -62,6 +62,10 @@ one fast, native window with tray, toasts and keyboard-driven navigation.
 - Cards / compact view modes, filters, sorting, search
 - **Dark / light / system themes**; **EN + RU localization** with hot
   switching (479 keys)
+- **Windows 11 style (Mica)** — optional translucent Fluent appearance: the
+  system Mica material shows through the titlebar, sidebar and content panel
+  (dense cards on top, Windows accent colour), toggled in Settings and applied
+  instantly without recreating the window (Windows 11 22H2+)
 - Tray icon, Windows **toast notifications**, **WinUI3-style interaction
   sounds** — the actual `ElementSoundPlayer` assets from `%SystemRoot%\Media`
   (Invoke/Show/Hide), toggleable in settings

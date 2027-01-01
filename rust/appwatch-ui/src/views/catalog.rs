@@ -13,7 +13,7 @@ use rune_kit::{Button, ButtonVariant};
 /// Catalog view — browse and install applications from seed, user, and remote sources.
 pub fn catalog_view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
-    let k = ui::kit(is_dark);
+    let k = ui::kit_for(s, cx, is_dark);
 
     let mut container = col().w_full().gap(16.0);
 

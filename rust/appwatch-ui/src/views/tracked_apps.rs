@@ -308,7 +308,7 @@ fn card_actions(s: &AppState, k: &rune_kit::Kit, app: &TrackedApp, layer: &mut V
 /// Tracked Apps view — searchable, filterable, sortable app cards with actions.
 pub fn tracked_apps_view(s: &AppState, cx: &mut Cx<AppState>, layer: &mut Vec<El>) -> El {
     let (is_dark, t) = ui::appearance(s, cx);
-    let k = ui::kit(is_dark);
+    let k = ui::kit_for(s, cx, is_dark);
 
     let mut container = col().w_full().gap(16.0);
 
