@@ -4414,11 +4414,36 @@ impl AppState {
                 CommandResult::Ok
             }
             HostCommand::SettingsClearVersionCache => {
-                let removed = remove_dir_contents(&self.paths.versions_root);
-                self.notify(self.ts(
-                    "status.version_cache_cleared",
-                    &[("removed", &removed.to_string())],
-                ));
+                // O4: the version cache can hold several full app versions and
+                // the recursive delete is blocking IO — run it off the UI thread
+                // and report the count back through the done callback. The
+                // headless/test path (no app handle) falls back to synchronous.
+                let versions_root = self.paths.versions_root.clone();
+                if let Some(handle) = self.app_handle.clone() {
+                    spawn_async(
+                        handle,
+                        "appwatch clear version cache",
+                        move || async move {
+                            // Runs on this task's dedicated background runtime,
+                            // so the blocking delete never touches the UI thread.
+                            let removed = remove_dir_contents(&versions_root);
+                            Ok::<usize, String>(removed)
+                        },
+                        move |s: &mut AppState, outcome| {
+                            let removed = outcome.unwrap_or(0);
+                            s.notify(s.ts(
+                                "status.version_cache_cleared",
+                                &[("removed", &removed.to_string())],
+                            ));
+                        },
+                    );
+                } else {
+                    let removed = remove_dir_contents(&versions_root);
+                    self.notify(self.ts(
+                        "status.version_cache_cleared",
+                        &[("removed", &removed.to_string())],
+                    ));
+                }
                 CommandResult::Ok
             }
             HostCommand::SettingsRefreshIconsNow => {

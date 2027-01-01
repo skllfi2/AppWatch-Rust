@@ -29,7 +29,7 @@ reqwest = { workspace = true }
 log = "0.4"
 env_logger = "0.11"
 
-tokio = { version = "1", features = ["full"] }
+tokio = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # Windows Media Foundation + WASAPI for Rune on Windows (needed by desktop-shell GPU/compositor).

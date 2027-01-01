@@ -99,7 +99,11 @@ windows = { version = "0.101", features = [
 
 # Infrastructure
 reqwest = { version = "0.13", features = ["json", "blocking"] }
-tokio = { version = "1", features = ["full"] }
+# O1: targeted tokio features instead of "full". The app uses the multi-thread
+# runtime + macros, async fs, io-util (AsyncRead/WriteExt), time (sleep/timeout)
+# and sync (Mutex/RwLock/broadcast). net/process/signal/io-std are not used
+# directly (reqwest brings its own runtime integration via feature unification).
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "time", "sync"] }
 flate2 = "1"
 sha2 = "0.11"
 hex = "0.4"
