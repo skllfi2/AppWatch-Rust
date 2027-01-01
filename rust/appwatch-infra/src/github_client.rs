@@ -281,21 +281,16 @@ impl GitHubClient {
         for attempt in 0..3 {
             for u in &urls {
                 match self.download_single(u, dest).await {
-                    Ok(()) => {
-                        // Verify digest if requested.
-                        if let Some(expected) = expected_digest {
-                            use sha2::{Digest, Sha256};
-                            let data =
-                                tokio::fs::read(dest).await.map_err(GitHubClientError::Io)?;
-                            let mut hasher = Sha256::new();
-                            hasher.update(&data);
-                            let actual = hex::encode(hasher.finalize());
-                            if !actual.eq_ignore_ascii_case(expected) {
-                                return Err(GitHubClientError::DigestMismatch {
-                                    expected: expected.to_string(),
-                                    actual,
-                                });
-                            }
+                    Ok(actual) => {
+                        // Verify digest if requested. The digest was streamed
+                        // during the download (C6) — no re-read of `dest`.
+                        if let Some(expected) = expected_digest
+                            && !actual.eq_ignore_ascii_case(expected)
+                        {
+                            return Err(GitHubClientError::DigestMismatch {
+                                expected: expected.to_string(),
+                                actual,
+                            });
                         }
                         return Ok(());
                     }
@@ -349,7 +344,12 @@ impl GitHubClient {
 
     // ── private helpers ──────────────────────────────────────────────
 
-    async fn download_single(&self, url: &str, dest: &Path) -> GitHubResult<()> {
+    /// Download `url` to `dest`, returning the computed SHA-256 hex digest.
+    ///
+    /// C6: the digest is streamed — each chunk is fed to the hasher as it is
+    /// written — so callers can verify the payload without a second read of
+    /// the file (the old verify re-read the whole asset into memory).
+    async fn download_single(&self, url: &str, dest: &Path) -> GitHubResult<String> {
         if !is_safe_url(url) {
             return Err(GitHubClientError::UnsafeUrl {
                 url: url.to_string(),
@@ -399,6 +399,9 @@ impl GitHubClient {
             .await
             .map_err(GitHubClientError::Io)?;
 
+        // C6: stream-hash the payload as it is written (no re-read later).
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
         let mut downloaded: u64 = 0;
         let mut overflow = false;
         while let Some(chunk) = response.chunk().await.map_err(GitHubClientError::Http)? {
@@ -407,6 +410,7 @@ impl GitHubClient {
                 overflow = true;
                 break;
             }
+            hasher.update(&chunk);
             file.write_all(&chunk)
                 .await
                 .map_err(GitHubClientError::Io)?;
@@ -425,7 +429,7 @@ impl GitHubClient {
         }
 
         file.flush().await.map_err(GitHubClientError::Io)?;
-        Ok(())
+        Ok(hex::encode(hasher.finalize()))
     }
 
     fn update_rate_limit(&mut self, headers: &HeaderMap) {

@@ -1,9 +1,9 @@
 //! AppWatch UI — Rune-based port of AppWatch.App (WinUI 3 replacement).
 //! Wave 4: Rune UI implementation.
 //!
-//! `AppState` now owns the real configuration (`AppConfig` via `JsonConfigStore`),
-//! resolved `AppPaths`, update history and journal, and dispatches host commands
-//! that persist to disk. Views no longer use demo/mock data.
+//! `AppState` owns the real configuration (`AppConfig`), resolved `AppPaths`,
+//! update history and journal, and dispatches host commands that persist to
+//! disk. Views no longer use demo/mock data.
 //!
 //! Real service wiring: `appwatch-infra` and `appwatch-platform` services are
 //! stored behind `Arc<Mutex<...>>` so they can be accessed from async dispatch
@@ -1349,7 +1349,8 @@ fn fetch_remote_catalog(url: &str) -> Result<String, String> {
     }
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("AppWatch")
+        // C5: real package version in the UA.
+        .user_agent(format!("AppWatch/{}", env!("CARGO_PKG_VERSION")))
         // S6: re-check every redirect hop — a catalog source cannot bounce
         // the fetch to cleartext http or an internal address mid-redirect.
         .redirect(reqwest::redirect::Policy::custom(|attempt| {

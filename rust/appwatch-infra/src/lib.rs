@@ -5,7 +5,6 @@
 
 pub mod background_monitor;
 pub mod catalog;
-pub mod config_store;
 pub mod file_store;
 pub mod github_client;
 pub mod sources;

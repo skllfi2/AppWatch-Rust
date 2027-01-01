@@ -10,8 +10,6 @@ pub fn parse_checksum_file(content: &str) -> HashMap<String, String> {
         return result;
     }
 
-    let _sha256_regex = regex_sha256();
-
     let lines: Vec<&str> = content
         .split(['\r', '\n'])
         .filter(|l| !l.is_empty())
@@ -218,10 +216,6 @@ fn is_hex_hash(s: &str) -> bool {
 
 fn is_hex_byte(b: u8) -> bool {
     b.is_ascii_hexdigit()
-}
-
-fn regex_sha256() -> &'static str {
-    r"\b[a-fA-F0-9]{64}\b"
 }
 
 #[cfg(test)]

@@ -27,7 +27,11 @@ impl FeedWebReleaseClient {
     /// hang the background monitor.
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
-            .user_agent("AppWatch/2.0 (Windows NT 10.0; Win64; x64)")
+            // C5: real package version in the UA (was a stale hardcoded 2.0).
+            .user_agent(format!(
+                "AppWatch/{} (Windows NT 10.0; Win64; x64)",
+                env!("CARGO_PKG_VERSION")
+            ))
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
                 if attempt.previous().len() > 10 {
                     attempt.error("too many redirects")

@@ -394,20 +394,13 @@ impl UpdateEngine {
             .await
             .map_err(|e| UpdateEngineError::DownloadFailed(e.to_string()))?;
 
-        let verified = if let Some(expected) = &expected_digest {
-            self.file_store
-                .verify_digest(&download_path, expected)
-                .await
-                .map_err(|e| match e {
-                    FileStoreError::DigestMismatch { expected, actual } => {
-                        UpdateEngineError::DigestMismatch { expected, actual }
-                    }
-                    e => UpdateEngineError::FileStore(e),
-                })?;
-            true
-        } else {
-            false
-        };
+        // C6: download_file_async already verified the streamed digest when one
+        // was provided (and errors on mismatch), so a successful return with an
+        // expected digest means the file is verified. The old second pass
+        // (file_store.verify_digest, which re-read the file) was redundant —
+        // and its DigestMismatch arm was unreachable, since a mismatch is
+        // caught during the download first.
+        let verified = expected_digest.is_some();
 
         if !verified && config.map(|c| c.strict_verification).unwrap_or(false) {
             let _ = std::fs::remove_file(&download_path);
