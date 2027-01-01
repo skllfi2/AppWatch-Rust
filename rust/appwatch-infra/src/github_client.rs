@@ -6,12 +6,53 @@
 //! Downloads support retry, resume, and mirror rotation.
 
 use appwatch_core::models::{AppConfig, ReleaseAsset, ReleaseInfo};
-use reqwest::header::{HeaderMap, IF_NONE_MATCH, USER_AGENT};
+use reqwest::header::{HeaderMap, HeaderValue, IF_NONE_MATCH, USER_AGENT};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::Duration;
 use thiserror::Error;
 use tokio::io::AsyncWriteExt;
+
+/// Whether `url` points at GitHub itself (api.github.com, github.com, or a
+/// `*.githubusercontent.com` CDN host) — the only hosts the GitHub PAT is
+/// sent to. Mirror/proxy hosts must never see it.
+fn is_github_host(url: &str) -> bool {
+    match reqwest::Url::parse(url) {
+        Ok(u) => match u.host_str() {
+            Some(h) => {
+                let h = h.to_ascii_lowercase();
+                h == "github.com"
+                    || h.ends_with(".github.com")
+                    || h.ends_with(".githubusercontent.com")
+            }
+            None => false,
+        },
+        Err(_) => false,
+    }
+}
+
+/// Build a client with the shared redirect policy (each hop re-checked by
+/// [`is_safe_url`] so a https response cannot bounce a download to cleartext)
+/// and bounded timeouts (S5: a slow/malicious endpoint must not hang the
+/// update flow or the background monitor forever).
+fn build_client(headers: HeaderMap) -> reqwest::Client {
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() > 10 {
+                attempt.error("too many redirects")
+            } else if is_safe_url(attempt.url().as_str()) {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(300))
+        .build()
+        .expect("reqwest client build failed")
+}
 
 /// Errors from GitHub API client operations.
 #[derive(Debug, Error)]
@@ -71,7 +112,11 @@ pub struct RateLimitInfo {
 
 /// GitHub API client.
 pub struct GitHubClient {
+    /// API + github.com downloads — carries the PAT (private-repo authorisation).
     client: reqwest::Client,
+    /// Mirror/proxy downloads — NEVER carries the PAT (S2: a third-party
+    /// mirror must not receive the user's GitHub token).
+    anon_client: reqwest::Client,
     etag_cache: HashMap<String, String>,
     rate_limit: RateLimitInfo,
     base_url: String,
@@ -80,32 +125,37 @@ pub struct GitHubClient {
 impl GitHubClient {
     /// Create a new GitHub client. `token` is an optional GitHub PAT.
     pub fn new(token: Option<String>) -> Self {
-        let mut headers = HeaderMap::new();
-        headers.insert(USER_AGENT, "AppWatch-Rust/0.1".parse().unwrap());
-        if let Some(ref t) = token {
-            headers.insert(
-                reqwest::header::AUTHORIZATION,
-                format!("Bearer {t}").parse().unwrap(),
-            );
+        // C5: report the real package version, not a hardcoded 0.1.
+        let user_agent = format!("AppWatch-Rust/{}", env!("CARGO_PKG_VERSION"));
+
+        // L3: a malformed token (control chars / newline from a hand-edited or
+        // imported config) must not panic the constructor — skip the header.
+        let mut auth_headers = HeaderMap::new();
+        if let Ok(ua) = HeaderValue::from_str(&user_agent) {
+            auth_headers.insert(USER_AGENT, ua);
+        }
+        if let Some(t) = token.as_deref() {
+            match HeaderValue::from_str(&format!("Bearer {}", t.trim())) {
+                Ok(v) => {
+                    auth_headers.insert(reqwest::header::AUTHORIZATION, v);
+                }
+                Err(_) => {
+                    tracing::warn!(
+                        "GitHub PAT rejected as a header value; proceeding unauthenticated"
+                    );
+                }
+            }
+        }
+
+        // The anon client shares the UA but never the PAT.
+        let mut anon_headers = HeaderMap::new();
+        if let Ok(ua) = HeaderValue::from_str(&user_agent) {
+            anon_headers.insert(USER_AGENT, ua);
         }
 
         Self {
-            client: reqwest::Client::builder()
-                .default_headers(headers)
-                // Redirects are re-checked: a https API response must not be
-                // able to bounce the download to cleartext http. Custom
-                // policies carry no built-in loop protection — cap the chain.
-                .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                    if attempt.previous().len() > 10 {
-                        attempt.error("too many redirects")
-                    } else if is_safe_url(attempt.url().as_str()) {
-                        attempt.follow()
-                    } else {
-                        attempt.stop()
-                    }
-                }))
-                .build()
-                .expect("reqwest client build failed"),
+            client: build_client(auth_headers),
+            anon_client: build_client(anon_headers),
             etag_cache: HashMap::new(),
             rate_limit: RateLimitInfo::default(),
             base_url: "https://api.github.com".to_string(),
@@ -187,15 +237,20 @@ impl GitHubClient {
             .map(|c| c.download_mirrors.clone())
             .unwrap_or_default();
 
-        // Build the list of URLs to try: primary first, then mirrors.
+        // Build the list of URLs to try: primary (github.com, PAT) first,
+        // then mirrors (anon client — see download_single).
         let mut urls: Vec<String> = vec![url.to_string()];
         if !mirrors.is_empty() {
-            // Extract filename from URL for mirror URLs.
-            let _file_name = url.split('/').next_back().unwrap_or("download");
             for mirror in &mirrors {
-                // Mirrors proxy github.com URLs; rewrite the host.
-                let rewritten = url.replace("github.com", mirror.trim_end_matches('/'));
-                urls.push(rewritten);
+                // Prefix-style proxies (ghfast.top, ghproxy.net): the mirror
+                // is prepended to the FULL github URL. The old host-replacement
+                // (`url.replace("github.com", mirror)`) produced
+                // "https://https://ghfast.top/…" for the shipped defaults —
+                // dead on arrival, so mirrors never actually worked.
+                let rewritten = format!("{}{}", mirror.trim_end_matches('/'), url);
+                if is_safe_url(&rewritten) {
+                    urls.push(rewritten);
+                }
             }
         }
 
@@ -282,8 +337,17 @@ impl GitHubClient {
                 .map_err(GitHubClientError::Io)?;
         }
 
-        let mut response = self
-            .client
+        // S2: the PAT rides as a default header on `client`. It must reach
+        // GitHub only — a mirror/proxy host gets the PAT-free client. (A
+        // github.com download keeps the PAT for private-repo authorisation;
+        // reqwest strips it again on the cross-origin redirect to the CDN.)
+        let client = if is_github_host(url) {
+            &self.client
+        } else {
+            &self.anon_client
+        };
+
+        let mut response = client
             .get(url)
             .send()
             .await
@@ -439,6 +503,31 @@ mod tests {
         assert!(!is_safe_url("javascript:alert(1)"));
         assert!(!is_safe_url("not a url"));
         assert!(!is_safe_url(""));
+    }
+
+    /// S2: only GitHub hosts get the PAT. Mirrors and any third party must
+    /// not — the anon client serves them.
+    #[test]
+    fn github_host_detection() {
+        assert!(is_github_host(
+            "https://github.com/o/r/releases/download/v1/app.zip"
+        ));
+        assert!(is_github_host("https://api.github.com/repos/o/r/releases"));
+        assert!(is_github_host(
+            "https://objects.githubusercontent.com/signed"
+        ));
+        assert!(is_github_host("https://raw.githubusercontent.com/o/r/f"));
+        assert!(is_github_host("https://GITHUB.com/o/r"));
+        // Mirrors / third parties — never GitHub.
+        assert!(!is_github_host(
+            "https://ghfast.top/https://github.com/o/r/app.zip"
+        ));
+        assert!(!is_github_host(
+            "https://ghproxy.net/https://github.com/o/r/app.zip"
+        ));
+        assert!(!is_github_host("https://github.com.evil.com/o/r/app.zip"));
+        assert!(!is_github_host("https://evil.com/app.zip"));
+        assert!(!is_github_host("not a url"));
     }
 
     #[test]

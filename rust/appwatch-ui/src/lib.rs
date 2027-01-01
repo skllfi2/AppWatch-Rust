@@ -2337,7 +2337,7 @@ impl AppState {
         // files, processes and the backup twice. The Releaser lives in
         // `gate_holders` until the done callback drops it.
         let gate_key = key.to_lowercase();
-        match self.update_gate.try_acquire(&key) {
+        match UpdateGate::try_acquire(&self.update_gate, &key) {
             Some(releaser) => {
                 self.gate_holders.insert(gate_key.clone(), releaser);
             }
