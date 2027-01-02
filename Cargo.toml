@@ -31,7 +31,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "0fe0c2272b7d25f808bae
     "dx12-backend",
     "desktop-shell",
     "devtools",
-    "hunspell",
+    # O2: hunspell trimmed — a release utility ships no spell-check.
     "json",
     "layer-effects",
     "media",
@@ -42,7 +42,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "0fe0c2272b7d25f808bae
     "tooling",
     "png",
     "accessibility",
-    "keys-overlay",
+    # O2: keys-overlay trimmed — no on-screen-keys UI.
     "tt-hinting",
     "autohint",
     "svg",
@@ -128,6 +128,11 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 panic = "abort"
+# O6: strip the symbol table from the distributed release binary (size win).
+# The unified optimization profile above is unchanged and still fleet-canonical;
+# strip is an appwatch-specific per-project addition (check-rune-consistency.ps1
+# does not enforce it). A debug/unstripped build remains available for diagnosis.
+strip = true
 
 [profile.dev]
 opt-level = 0
