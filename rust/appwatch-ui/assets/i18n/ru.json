@@ -395,6 +395,7 @@
   "status.update_all_failed": "Общее обновление не удалось: {error}",
   "status.updated_to": "Обновлено {app} до версии {version}",
   "status.updating_all": "Обновление всех приложений ({n})...",
+  "status.update_recovered": "Восстановлено {app} после прерванного обновления",
   "status.version_cache_cleared": "Очищено кэшированных версий: {removed}",
   "status.winget_found": "WinGet: доступно обновлений: {n}",
   "status.winget_install_failed": "Установка {package} через WinGet не удалась: {error}",

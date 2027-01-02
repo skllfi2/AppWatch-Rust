@@ -395,6 +395,7 @@
   "status.update_all_failed": "Update all failed: {error}",
   "status.updated_to": "Updated {app} to {version}",
   "status.updating_all": "Updating all {n} apps...",
+  "status.update_recovered": "Restored {app} after an interrupted update",
   "status.version_cache_cleared": "Cleared {removed} cached versions",
   "status.winget_found": "WinGet: {n} upgrades available",
   "status.winget_install_failed": "WinGet install {package} failed: {error}",

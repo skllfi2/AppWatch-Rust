@@ -354,6 +354,31 @@ impl UpdateEngine {
         Ok(result)
     }
 
+    /// L7: restore the most recent archived version into `install_dir`. Used by
+    /// startup recovery when an update was interrupted and left the install dir
+    /// missing. `list` is newest-first, so the first entry is the version that
+    /// was archived immediately before the interrupted update. Returns
+    /// `Ok(false)` when no archive exists (nothing to restore).
+    pub async fn rollback_to_latest_archive(
+        &self,
+        app_name: &str,
+        install_dir: &Path,
+    ) -> UpdateEngineResult<bool> {
+        let entries = self
+            .version_store
+            .list(app_name)
+            .await
+            .map_err(UpdateEngineError::VersionStore)?;
+        let Some(latest) = entries.into_iter().next() else {
+            return Ok(false);
+        };
+        self.version_store
+            .rollback(app_name, &latest.version, install_dir)
+            .await
+            .map_err(UpdateEngineError::VersionStore)?;
+        Ok(true)
+    }
+
     /// Download the chosen asset and verify its SHA-256 digest.
     ///
     /// Expected-digest resolution order: the API-provided asset digest, then
@@ -1531,6 +1556,62 @@ mod tests {
         assert!(install_dir.join("version.txt").exists());
         let contents = std::fs::read_to_string(install_dir.join("version.txt")).unwrap();
         assert_eq!(contents, "1.0.0");
+    }
+
+    /// L7: `rollback_to_latest_archive` restores the most recent archive into a
+    /// missing live directory — the startup-recovery path for an interrupted
+    /// update that left the install dir gone.
+    #[tokio::test]
+    async fn rollback_to_latest_archive_restores_archived_version() {
+        let root = TempDir::new().unwrap();
+        let version_store = VersionStore::new(root.path());
+
+        // Archive a "1.0.0" version from a source directory.
+        let source = root.path().join("source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("version.txt"), b"1.0.0").unwrap();
+        version_store
+            .archive("TestApp", "1.0.0", &source)
+            .await
+            .unwrap();
+
+        let engine = UpdateEngine::new(
+            GitHubClient::new(None),
+            FileStore::new(),
+            version_store,
+            root.path().join("staging"),
+        );
+
+        // The live install dir is missing (interrupted update) — restore it.
+        let live = root.path().join("install");
+        let rolled = engine
+            .rollback_to_latest_archive("TestApp", &live)
+            .await
+            .unwrap();
+        assert!(rolled);
+        assert_eq!(
+            std::fs::read_to_string(live.join("version.txt")).unwrap(),
+            "1.0.0"
+        );
+    }
+
+    /// L7: with no archive for the app, recovery is a no-op (`Ok(false)`), not
+    /// an error — there is simply nothing to restore.
+    #[tokio::test]
+    async fn rollback_to_latest_archive_without_archive_returns_false() {
+        let root = TempDir::new().unwrap();
+        let engine = UpdateEngine::new(
+            GitHubClient::new(None),
+            FileStore::new(),
+            VersionStore::new(root.path()),
+            root.path().join("staging"),
+        );
+        let live = root.path().join("install");
+        let rolled = engine
+            .rollback_to_latest_archive("NoSuchApp", &live)
+            .await
+            .unwrap();
+        assert!(!rolled);
     }
 
     #[tokio::test]

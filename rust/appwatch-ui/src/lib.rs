@@ -1339,6 +1339,23 @@ fn remove_dir_contents(dir: &std::path::Path) -> usize {
     removed
 }
 
+/// L7: resolve a tracked app's install directory (path macros expanded; default
+/// to `<install_root>/<name>` or `<apps_root>/<name>`). Mirrors the resolution
+/// in [`AppState::tracked_app_exe`], but as a free function so the background
+/// recovery task — which holds no `&self` — can use it.
+fn app_install_dir(app: &TrackedApp, apps_root: &str, install_root: Option<&str>) -> PathBuf {
+    appwatch_core::path_macro_resolver::PathMacroResolver::expand(
+        app.install_directory.as_deref(),
+        Some(apps_root),
+    )
+    .map(PathBuf::from)
+    .filter(|p| !p.as_os_str().is_empty())
+    .unwrap_or_else(|| match install_root {
+        Some(root) => PathBuf::from(root).join(&app.name),
+        None => PathBuf::from(apps_root).join(&app.name),
+    })
+}
+
 /// Download a remote catalog JSON document (blocking, used from a worker thread).
 fn fetch_remote_catalog(url: &str) -> Result<String, String> {
     // Scheme gate: catalog documents arrive over https only (loopback http
@@ -1997,7 +2014,82 @@ impl AppState {
             shared.set(self.autostart_enabled, self.language);
         }
         self.refresh_icons_async();
+        // L7: recover any update a previous crash/reboot interrupted, before
+        // the monitor starts checking.
+        self.recover_interrupted_updates_async();
         self.start_background_monitor();
+    }
+
+    /// L7: startup recovery for updates interrupted by a crash or reboot. The
+    /// journal records in-flight updates; a lingering `Applying`/`HealthCheck`
+    /// entry means the previous session died mid-apply. If that left the app's
+    /// install dir missing, restore the most recent archived version. Runs on a
+    /// background task (the rollback is blocking IO) and notifies the UI per
+    /// recovered app. No-op without a UI handle. Independent of
+    /// `auto_check_enabled` — recovery is about crashes, not update checks.
+    fn recover_interrupted_updates_async(&mut self) {
+        let Some(handle) = self.app_handle.clone() else {
+            return;
+        };
+        let journal = Arc::clone(&self.services.journal_store);
+        let engine = Arc::clone(&self.services.update_engine);
+        let apps = self.tracked_apps.clone();
+        let apps_root = self.paths.apps_root.to_string_lossy().to_string();
+        let install_root = self.config.install_root.clone();
+        spawn_async(
+            handle,
+            "appwatch recover updates",
+            move || async move {
+                let mut recovered: Vec<String> = Vec::new();
+                // Snapshot the pending entries, then release the journal lock.
+                let pending = {
+                    let j = journal.lock().await;
+                    match j.load().await {
+                        Ok(journal) => journal.pending,
+                        Err(_) => Vec::new(),
+                    }
+                };
+                for p in &pending {
+                    // Only Applying/HealthCheck touched the install dir; a
+                    // Downloading/Verifying entry left it untouched.
+                    if !matches!(p.stage, UpdateStage::Applying | UpdateStage::HealthCheck) {
+                        continue;
+                    }
+                    let Some(app) = apps
+                        .iter()
+                        .find(|a| a.name.eq_ignore_ascii_case(&p.app_key))
+                    else {
+                        continue;
+                    };
+                    let install_dir = app_install_dir(app, &apps_root, install_root.as_deref());
+                    if install_dir.exists() {
+                        // App present — the apply finished or never reached the
+                        // destructive replace; leave it alone.
+                        continue;
+                    }
+                    // Install dir is gone — restore the last archived version.
+                    let rolled = {
+                        let eng = engine.lock().await;
+                        eng.rollback_to_latest_archive(&app.name, &install_dir)
+                            .await
+                            .unwrap_or(false)
+                    };
+                    if rolled {
+                        recovered.push(app.name.clone());
+                    }
+                }
+                // Entries are processed/stale now — drop the whole journal.
+                let _ = journal.lock().await.clear().await;
+                Ok::<Vec<String>, String>(recovered)
+            },
+            move |s: &mut AppState, outcome| {
+                if let Ok(recovered) = outcome {
+                    for name in recovered {
+                        s.notify(s.ts("status.update_recovered", &[("app", &name)]));
+                    }
+                }
+            },
+        );
     }
 
     /// Start the periodic background update monitor on its own thread and
